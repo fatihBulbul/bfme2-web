@@ -1,0 +1,48 @@
+## Godot shadow maps as a presentation substitute for SAGE volume shadows (S-3304).
+## The scene's existing main object light supplies coverage; the shaders retain their retail lighting.
+extends RefCounted
+
+static func configure(sun: DirectionalLight3D, lighting: Dictionary, lod: int = 3) -> void:
+	var enabled := lod >= 2
+	if lighting.has("direction"):
+		var direction: Vector3 = lighting.direction
+		enabled = enabled and direction.is_finite() and direction.length_squared() > 0.00000001
+	sun.shadow_enabled = enabled
+	if enabled:
+		# RotWK's shadow map is MapSize² (ShadowMap INI block, retail 1024, RW 0x47B69E), at least 2048² at ShadowLOD
+		# UltraHigh (RW 0x47B2B5). PARALLEL_4_SPLITS gives each split a quarter of the atlas, so the edge is twice that.
+		# WebGL2 (Platform/Port layer): cap shadow atlas at 2048² (saves 75% fillrate vs 4096²) and use 1024² + 2 splits
+		# at Medium/Fast LOD so tablets and integrated GPUs stay smooth at 60 FPS.
+		if OS.has_feature("web"):
+			RenderingServer.directional_shadow_atlas_set_size(1024 if lod <= 2 else 2048, false)
+		else:
+			RenderingServer.directional_shadow_atlas_set_size(4096 if lod >= 4 else 2048, false)
+	if OS.has_feature("web") and lod <= 2:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_blend_splits = false
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_blend_splits = true
+	# SAGE world units: the tactical camera is hundreds of units above the ground.
+	sun.directional_shadow_max_distance = 4000.0
+	sun.directional_shadow_pancake_size = 0.0
+	sun.shadow_bias = 0.05
+	sun.shadow_normal_bias = 0.5
+	var packed := int(lighting.shadow_color) # GlobalLighting's ShadowColor (the engine's lighting report)
+	RenderingServer.global_shader_parameter_set("w3d_shadow", Vector4(
+		float((packed >> 16) & 255) / 255.0,
+		float((packed >> 8) & 255) / 255.0,
+		float(packed & 255) / 255.0, 1.0 if enabled else 0.0))
+	ClassDB.class_call_static("W3DInstancer", "set_shadow_maps_enabled", enabled)
+	# lane MAPCAST-1: RotWK's own shadow map (ShadowLOD High / UltraHigh) draws every visible object, so the models that throw no volume shadow
+	# (SHADOW_DECAL infantry, cavalry, trees; SHADOW_NONE) cast into the map too; at Medium only the volume casters' substitute is drawn
+	ClassDB.class_call_static("W3DInstancer", "set_retail_shadow_mapping", enabled and lod >= 3)
+	# lane BLOBSHADOW-1: retail's UseShadowDecals / UseShadowVolumes (ShadowLOD Low and Medium draw the SHADOW_DECAL blobs, Medium the volumes)
+	ClassDB.class_call_static("GameWorld", "set_shadow_decals", lod == 1 or lod == 2, lod == 2)
+
+static func disable() -> void:
+	RenderingServer.directional_shadow_atlas_set_size(4096, false) # Godot's default, so a later scene does not inherit ours
+	RenderingServer.global_shader_parameter_set("w3d_shadow", Vector4(1.0, 1.0, 1.0, 0.0))
+	ClassDB.class_call_static("W3DInstancer", "set_shadow_maps_enabled", false)
+	ClassDB.class_call_static("W3DInstancer", "set_retail_shadow_mapping", false)
+	ClassDB.class_call_static("GameWorld", "set_shadow_decals", false, false)

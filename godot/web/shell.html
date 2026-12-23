@@ -1,0 +1,4661 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>The Battle for Middle-earth II (v1.06)</title>
+		<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230c0b09'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23d8b25a' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23f6dc90' stroke-width='1.5' opacity='0.7'/%3E%3C/svg%3E">
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+	font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #000000;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+
+/* Pre-menu platform bridge overlay (only visible during Web first-run folder pick) */
+#bfme2-picker-overlay {
+	position: fixed;
+	left: 50%;
+	bottom: 36px;
+	transform: translateX(-50%);
+	z-index: 1000;
+	display: none;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 16px 24px;
+	background: rgba(18, 18, 22, 0.95);
+	border: 1px solid rgba(204, 170, 96, 0.55);
+	border-radius: 8px;
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+	width: min(640px, calc(100vw - 32px));
+	box-sizing: border-box;
+}
+
+#bfme2-picker-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 10px;
+}
+
+.bfme2-picker-sep {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	color: #9e9176;
+	font-size: 12px;
+}
+
+.bfme2-picker-sep::before, .bfme2-picker-sep::after {
+	content: '';
+	flex: 1;
+	height: 1px;
+	background: rgba(204, 170, 96, 0.25);
+}
+
+#bfme2-remote-row {
+	width: 100%;
+	display: flex;
+	gap: 8px;
+}
+
+#bfme2-remote-url {
+	flex: 1;
+	min-width: 0;
+	background: #101014;
+	border: 1px solid #6b5a33;
+	color: #f4e6c4;
+	font-size: 13px;
+	padding: 8px 10px;
+	border-radius: 5px;
+}
+
+#bfme2-remote-url:focus {
+	outline: none;
+	border-color: #c9a252;
+}
+
+#bfme2-remote-opts {
+	width: 100%;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 10px;
+	font-size: 12px;
+	color: #bfb39a;
+}
+
+#bfme2-remote-opts label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+}
+
+.bfme2-pick-btn {
+	appearance: none;
+	border: 1px solid #c9a252;
+	background: linear-gradient(180deg, #3a2e1a 0%, #241c10 100%);
+	color: #f4e6c4;
+	font-size: 14px;
+	font-weight: 600;
+	padding: 9px 18px;
+	border-radius: 5px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.bfme2-pick-btn:hover {
+	background: linear-gradient(180deg, #4f3e22 0%, #312615 100%);
+}
+
+.bfme2-pick-btn:disabled {
+	opacity: 0.5;
+	cursor: wait;
+}
+
+#bfme2-picker-status {
+	font-size: 13px;
+	color: #d6cbb5;
+	text-align: center;
+}
+/* Faz 4 platform layer: the WebRTC room chip (a room code / link; the game's own LAN lobby screens stay the original LanLobby.apt) */
+#bfme2-room {
+	position: fixed;
+	top: 30px;
+	right: 8px;
+	z-index: 1001;
+	font-size: 12px;
+	color: #f4e6c4;
+	font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+	user-select: none;
+}
+
+#bfme2-room-chip {
+	appearance: none;
+	border: 1px solid rgba(201, 162, 82, 0.6);
+	background: rgba(18, 18, 22, 0.72);
+	color: #f4e6c4;
+	font-size: 12px;
+	padding: 3px 9px;
+	border-radius: 10px;
+	cursor: pointer;
+	opacity: 0.55;
+}
+
+#bfme2-room-chip:hover, #bfme2-room.open #bfme2-room-chip {
+	opacity: 1;
+}
+
+#bfme2-room-panel {
+	display: none;
+	margin-top: 6px;
+	padding: 10px 12px;
+	width: 260px;
+	background: rgba(18, 18, 22, 0.94);
+	border: 1px solid rgba(204, 170, 96, 0.55);
+	border-radius: 8px;
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+}
+
+#bfme2-room.open #bfme2-room-panel {
+	display: block;
+}
+
+#bfme2-room-panel .row {
+	display: flex;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+
+#bfme2-room-panel input {
+	flex: 1;
+	min-width: 0;
+	background: #121214;
+	border: 1px solid #6b5a33;
+	color: #f4e6c4;
+	padding: 4px 6px;
+	border-radius: 4px;
+	text-transform: uppercase;
+}
+
+#bfme2-room-panel button {
+	appearance: none;
+	border: 1px solid #c9a252;
+	background: linear-gradient(180deg, #3a2e1a 0%, #241c10 100%);
+	color: #f4e6c4;
+	padding: 4px 8px;
+	border-radius: 4px;
+	cursor: pointer;
+	font-size: 12px;
+}
+
+#bfme2-room-info {
+	color: #d6cbb5;
+	line-height: 1.45;
+	white-space: pre-line;
+}
+
+.bfme2-gfx-row {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid rgba(204, 170, 96, 0.25);
+}
+
+.bfme2-gfx-label {
+	font-size: 11px;
+	color: #c9b996;
+	white-space: nowrap;
+}
+
+.bfme2-gfx-btn {
+	flex: 1;
+	padding: 5px 6px !important;
+	font-size: 11px !important;
+}
+
+.bfme2-gfx-btn.active {
+	color: #161108 !important;
+	background: linear-gradient(180deg, #f2d586 0%, #c89d42 100%) !important;
+	border-color: #fae5a5 !important;
+}
+
+/* Canlı indirme & yükleme yüzdesi ekranı (OPFS + WASM motor yüklemesi) */
+#bfme2-progress-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 2000;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	background: radial-gradient(circle at 50% 35%, rgba(28, 22, 14, 0.96) 0%, rgba(10, 10, 12, 0.98) 100%);
+	padding: 20px;
+	box-sizing: border-box;
+}
+
+#bfme2-progress-card {
+	width: min(560px, 100%);
+	padding: 24px 28px;
+	background: rgba(18, 18, 22, 0.96);
+	border: 1px solid rgba(204, 170, 96, 0.65);
+	border-radius: 10px;
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85);
+	color: #f4e6c4;
+	text-align: center;
+}
+
+#bfme2-progress-title {
+	font-size: 20px;
+	font-weight: 700;
+	color: #f3dc9b;
+	margin-bottom: 6px;
+}
+
+#bfme2-progress-sub {
+	font-size: 13px;
+	color: #cfc5b0;
+	margin-bottom: 16px;
+}
+
+#bfme2-progress-pct {
+	font-size: 36px;
+	font-weight: 700;
+	letter-spacing: 0.5px;
+	color: #f7e7ba;
+	margin-bottom: 10px;
+	font-variant-numeric: tabular-nums;
+}
+
+#bfme2-progress-track {
+	width: 100%;
+	height: 14px;
+	background: #141210;
+	border: 1px solid rgba(204, 170, 96, 0.45);
+	border-radius: 999px;
+	overflow: hidden;
+	margin-bottom: 12px;
+}
+
+#bfme2-progress-fill {
+	width: 0%;
+	height: 100%;
+	background: linear-gradient(90deg, #8e6b2a 0%, #e0b860 55%, #f4dc98 100%);
+	transition: width 0.15s ease-out;
+}
+
+#bfme2-progress-stats {
+	font-size: 13px;
+	color: #e6d8b5;
+	margin-bottom: 6px;
+	font-variant-numeric: tabular-nums;
+}
+
+#bfme2-progress-file {
+	font-size: 12px;
+	color: #a99d85;
+	margin-bottom: 14px;
+	min-height: 16px;
+	word-break: break-word;
+}
+
+#bfme2-progress-note {
+	font-size: 12px;
+	color: #8f846e;
+	line-height: 1.45;
+}
+
+#bfme2-progress-err {
+	display: none;
+	margin-top: 12px;
+	padding: 10px 12px;
+	background: rgba(110, 32, 32, 0.45);
+	border: 1px solid rgba(220, 100, 100, 0.55);
+	border-radius: 6px;
+	color: #ffd0c6;
+	font-size: 13px;
+	text-align: left;
+}
+
+.bfme2-link-btn {
+	background: none;
+	border: none;
+	color: #c9a252;
+	font-size: 12px;
+	text-decoration: underline;
+	cursor: pointer;
+	padding: 0;
+}
+
+/* Tablet/mobile native virtual keyboard input bar for APT text fields (e.g. LanLobby Nickname, Chat, Hero Name) */
+#bfme2-touch-kbd {
+	position: fixed;
+	top: max(10px, env(safe-area-inset-top));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 1200;
+	display: none;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	background: rgba(14, 13, 12, 0.96);
+	border: 1px solid rgba(212, 175, 95, 0.75);
+	border-radius: 10px;
+	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.78);
+	width: min(460px, calc(100vw - 24px));
+	box-sizing: border-box;
+}
+
+#bfme2-touch-input {
+	flex: 1;
+	min-width: 0;
+	padding: 9px 12px;
+	font-size: 16px;
+	color: #f6e7c2;
+	background: rgba(28, 25, 20, 0.96);
+	border: 1px solid rgba(204, 170, 96, 0.5);
+	border-radius: 6px;
+	outline: none;
+}
+
+#bfme2-touch-input:focus {
+	border-color: #f0cf7b;
+}
+
+#bfme2-touch-ok {
+	padding: 9px 14px;
+	font-size: 14px;
+	font-weight: 600;
+	color: #f6e7c2;
+	background: #3d311c;
+	border: 1px solid #cca85f;
+	border-radius: 6px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+#bfme2-touch-close {
+	padding: 9px 11px;
+	font-size: 14px;
+	color: #d8c8a0;
+	background: #231f19;
+	border: 1px solid rgba(204, 170, 96, 0.35);
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+/* Tablet / mobile in-game touch control dock (right edge, thumb-reachable, hidden on desktop mouse & menus) */
+#bfme2-touch-dock {
+	position: fixed;
+	right: max(10px, env(safe-area-inset-right));
+	top: 52%;
+	transform: translateY(-50%);
+	z-index: 950;
+	display: none;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	padding: 7px;
+	background: rgba(12, 11, 10, 0.86);
+	border: 1px solid rgba(204, 170, 96, 0.52);
+	border-radius: 12px;
+	box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65);
+	backdrop-filter: blur(6px);
+	-webkit-backdrop-filter: blur(6px);
+	user-select: none;
+	-webkit-user-select: none;
+	touch-action: manipulation;
+	width: 72px;
+	box-sizing: border-box;
+}
+
+#bfme2-touch-dock.collapsed {
+	width: auto;
+	padding: 5px;
+}
+
+#bfme2-touch-dock.collapsed .bfme2-td-body {
+	display: none;
+}
+
+.bfme2-td-body {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.bfme2-td-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 1px;
+	padding: 7px 4px;
+	min-height: 36px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.1;
+	color: #e6d7b0;
+	background: rgba(34, 29, 21, 0.92);
+	border: 1px solid rgba(204, 170, 96, 0.38);
+	border-radius: 8px;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.bfme2-td-btn:active {
+	transform: scale(0.95);
+	background: rgba(74, 58, 30, 0.95);
+}
+
+.bfme2-td-btn.active {
+	color: #161108;
+	background: linear-gradient(180deg, #f2d586 0%, #c89d42 100%);
+	border-color: #fae5a5;
+	box-shadow: 0 0 10px rgba(235, 195, 95, 0.45);
+}
+
+.bfme2-td-btn .ic {
+	font-size: 14px;
+	line-height: 1;
+}
+
+.bfme2-td-row {
+	display: flex;
+	gap: 4px;
+}
+
+.bfme2-td-row .bfme2-td-btn {
+	flex: 1;
+	min-height: 32px;
+	padding: 5px 2px;
+	font-size: 13px;
+}
+
+.bfme2-td-sep {
+	height: 1px;
+	background: rgba(204, 170, 96, 0.28);
+	margin: 1px 2px;
+}
+
+#bfme2-td-toggle {
+	min-height: 26px;
+	padding: 3px 6px;
+	font-size: 11px;
+	color: #cdb883;
+	background: rgba(24, 21, 16, 0.85);
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<progress id="status-progress" style="display:none;"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<div id="bfme2-progress-overlay">
+			<div id="bfme2-progress-card">
+				<div id="bfme2-progress-title">The Battle for Middle-earth II (v1.06)</div>
+				<div id="bfme2-progress-sub">Hazırlanıyor...</div>
+				<div id="bfme2-progress-pct">%0</div>
+				<div id="bfme2-progress-track"><div id="bfme2-progress-fill"></div></div>
+				<div id="bfme2-progress-stats">0 / 0 MiB</div>
+				<div id="bfme2-progress-file"></div>
+				<div id="bfme2-progress-note">Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.</div>
+				<div id="bfme2-progress-err"></div>
+			</div>
+		</div>
+
+		<div id="bfme2-room" style="display:none;">
+			<button id="bfme2-room-chip" type="button">Oda: yok</button>
+			<div id="bfme2-room-panel">
+				<div class="row"><button id="bfme2-room-create" type="button">Oda Oluştur</button><button id="bfme2-room-copy" type="button" disabled>Bağlantıyı Kopyala</button></div>
+				<div class="row"><input id="bfme2-room-code" maxlength="12" placeholder="ODA KODU" spellcheck="false" /><button id="bfme2-room-join" type="button">Katıl</button></div>
+				<div id="bfme2-room-info">Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.</div>
+				<div class="bfme2-gfx-row">
+					<span class="bfme2-gfx-label">Grafik:</span>
+					<button id="bfme2-gfx-fast" class="bfme2-gfx-btn" type="button">Akıcı</button>
+					<button id="bfme2-gfx-balanced" class="bfme2-gfx-btn" type="button">Dengeli</button>
+					<button id="bfme2-gfx-high" class="bfme2-gfx-btn" type="button">Yüksek</button>
+				</div>
+			</div>
+		</div>
+		<div id="bfme2-touch-kbd" role="dialog" aria-label="Metin Girişi">
+			<input id="bfme2-touch-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="Takma ad / metin yazın..." />
+			<button id="bfme2-touch-ok" type="button">Tamam</button>
+			<button id="bfme2-touch-close" type="button" aria-label="Kapat">✕</button>
+		</div>
+		<div id="bfme2-touch-dock" aria-label="Dokunmatik Oyun Kontrolleri">
+			<button id="bfme2-td-toggle" class="bfme2-td-btn" type="button" title="Kontrolleri Gizle/Göster">✕ Gizle</button>
+			<div class="bfme2-td-body">
+				<button id="bfme2-td-select" class="bfme2-td-btn active" type="button"><span class="ic">👆</span>Seç</button>
+				<button id="bfme2-td-order" class="bfme2-td-btn" type="button"><span class="ic">⚔️</span>Emir</button>
+				<button id="bfme2-td-pan" class="bfme2-td-btn" type="button"><span class="ic">✋</span>Kamera</button>
+				<div class="bfme2-td-sep"></div>
+				<button id="bfme2-td-attack" class="bfme2-td-btn" type="button">Saldır</button>
+				<button id="bfme2-td-stop" class="bfme2-td-btn" type="button">Dur</button>
+				<button id="bfme2-td-home" class="bfme2-td-btn" type="button">Kale</button>
+				<div class="bfme2-td-sep"></div>
+				<div class="bfme2-td-row">
+					<button id="bfme2-td-zin" class="bfme2-td-btn" type="button" title="Yakınlaş">+</button>
+					<button id="bfme2-td-zout" class="bfme2-td-btn" type="button" title="Uzaklaş">−</button>
+				</div>
+				<div class="bfme2-td-row">
+					<button id="bfme2-td-rot" class="bfme2-td-btn" type="button" title="Kamerayı Döndür">↺</button>
+					<button id="bfme2-td-esc" class="bfme2-td-btn" type="button" title="Menü">☰</button>
+				</div>
+			</div>
+		</div>
+		<div id="bfme2-picker-overlay">
+			<div id="bfme2-picker-buttons">
+				<button id="bfme2-pick-dir-btn" class="bfme2-pick-btn" type="button">BFME2 v1.06 Klasörünü Seç...</button>
+				<button id="bfme2-reconnect-btn" class="bfme2-pick-btn" type="button" style="display:none;">Kayıtlı Klasörü Yeniden Bağla</button>
+			</div>
+			<div class="bfme2-picker-sep">veya Uzak URL'den Bağlan (Cloudflare R2 / HTTP Range)</div>
+			<div id="bfme2-remote-row">
+				<input id="bfme2-remote-url" type="url" placeholder="https://pub-xxxx.r2.dev  (veya .../manifest.json)" spellcheck="false" />
+				<button id="bfme2-remote-btn" class="bfme2-pick-btn" type="button">URL'den Bağlan</button>
+			</div>
+			<div id="bfme2-remote-opts">
+				<label><input id="bfme2-remote-auto" type="checkbox" checked /> Otomatik bağlan</label>
+				<label><input id="bfme2-remote-quick" type="checkbox" /> Hızlı başlat (ilk haritada takılabilir)</label>
+				<span><button id="bfme2-clear-cache-btn" class="bfme2-link-btn" type="button" style="display:none;">Önbelleği Temizle</button></span>
+			</div>
+			<div id="bfme2-picker-status">Önerilen: Uzak URL ilk seferde yerel disk önbelleğine (OPFS) iner; sonrasında PC hızında, sıfır donmayla açılır.</div>
+			<input id="bfme2-webkit-input" type="file" webkitdirectory directory multiple style="display:none;" />
+		</div>
+
+		<script>
+// BFME2WasmChunks + BFME2AssetVersions (Platform/Port layer):
+// 1) Appends content-hash ?v=<sha256> to same-origin static assets so browsers never serve stale disk-cached WASM/PCK/JS after a deploy.
+// 2) Transparently reassembles >25 MiB static assets (e.g. Godot's index.side.wasm split into <=20 MiB parts for Cloudflare Pages / Workers Static Assets).
+(function () {
+	const assetVersions = (window.BFME2_ASSET_VERSIONS = /*__BFME2_ASSET_VERSIONS__*/{});
+	const origFetch = window.fetch.bind(window);
+	let chunkManifest = null;
+	const ua = navigator.userAgent || '';
+	const isWebKit = /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua)
+		|| (/AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua));
+	const isIosIpad = /iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS/i.test(ua)
+		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
+
+	function reportBootStage(sub, file, err) {
+		if (!window.BFME2Progress || !window.__bfme2Booting) return;
+		const opts = {};
+		if (sub !== undefined) opts.sub = sub;
+		if (file !== undefined) opts.file = file;
+		if (err !== undefined) opts.error = err;
+		window.BFME2Progress.show(opts);
+	}
+
+	// WebKit (Safari / iPadOS Chrome CriOS) frequently hangs or rejects WebAssembly.instantiateStreaming
+	// when Godot's Preloader passes a cloned synthetic ReadableStream Response (response.clone().body).
+	// Falling back to arrayBuffer() + WebAssembly.instantiate() eliminates the silent %100 hang.
+	if (isWebKit && typeof WebAssembly !== 'undefined') {
+		const origInst = WebAssembly.instantiate.bind(WebAssembly);
+		const origCompile = WebAssembly.compile.bind(WebAssembly);
+		WebAssembly.instantiateStreaming = async function (source, importObject) {
+			try {
+				reportBootStage('WebAssembly modülü derleniyor (WebKit güvenli mod)...', 'WebAssembly.instantiate');
+				const resp = await source;
+				if (!resp || typeof resp.arrayBuffer !== 'function') {
+					throw new Error('Geçersiz WebAssembly Response nesnesi');
+				}
+				const buf = await resp.arrayBuffer();
+				return await origInst(buf, importObject);
+			} catch (err) {
+				const msg = 'WebAssembly başlatma hatası: ' + String(err && err.message ? err.message : err);
+				console.error(msg, err);
+				reportBootStage('Oyun motoru başlatılamadı', '', msg);
+				throw err;
+			}
+		};
+		WebAssembly.compileStreaming = async function (source) {
+			try {
+				const resp = await source;
+				const buf = await resp.arrayBuffer();
+				return await origCompile(buf);
+			} catch (err) {
+				const msg = 'WebAssembly derleme hatası: ' + String(err && err.message ? err.message : err);
+				console.error(msg, err);
+				reportBootStage('Oyun motoru derlenemedi', '', msg);
+				throw err;
+			}
+		};
+	}
+
+	function versionizeUrl(rawUrl) {
+		if (!rawUrl || !assetVersions) return rawUrl;
+		try {
+			const u = new URL(rawUrl, window.location.href);
+			if (u.origin !== window.location.origin) return rawUrl;
+			const base = u.pathname.split('/').pop();
+			const v = base && Object.prototype.hasOwnProperty.call(assetVersions, base) ? assetVersions[base] : '';
+			if (v && !u.searchParams.has('v')) {
+				u.searchParams.set('v', v);
+				return u.toString();
+			}
+		} catch (_) {}
+		return rawUrl;
+	}
+
+	function lookupEntry(input) {
+		if (!chunkManifest) return null;
+		const rawUrl = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+		if (!rawUrl) return null;
+		try {
+			const u = new URL(rawUrl, window.location.href);
+			if (u.origin !== window.location.origin) return null;
+			const base = u.pathname.split('/').pop();
+			if (base && Object.prototype.hasOwnProperty.call(chunkManifest, base)) {
+				return { baseDir: u.pathname.slice(0, u.pathname.length - base.length), entry: chunkManifest[base] };
+			}
+		} catch (_) {}
+		return null;
+	}
+
+	window.fetch = function (input, init) {
+		const hit = lookupEntry(input);
+		if (hit) {
+			const { baseDir, entry } = hit;
+			const parts = entry.parts || [];
+			const totalMiB = entry.totalSize ? (entry.totalSize / (1024 * 1024)).toFixed(1) : '40.4';
+			reportBootStage(
+				'Motor çekirdeği indiriliyor (index.side.wasm)...',
+				`0/${parts.length} parça (${totalMiB} MiB)`
+			);
+			return (async () => {
+				try {
+					let merged;
+					if (isIosIpad && entry.totalSize > 0) {
+						// Sequential download directly into a single pre-allocated buffer on iOS/iPadOS
+						// to avoid 2x peak RAM (~81 MiB -> ~40 MiB) under iPadOS Jetsam limits.
+						merged = new Uint8Array(entry.totalSize);
+						let off = 0;
+						for (let i = 0; i < parts.length; i++) {
+							reportBootStage(
+								'Motor çekirdeği indiriliyor (index.side.wasm)...',
+								`Parça ${i + 1}/${parts.length} indiriliyor (${(off / (1024 * 1024)).toFixed(1)} / ${totalMiB} MiB)...`
+							);
+							const r = await origFetch(versionizeUrl(baseDir + parts[i]), init);
+							if (!r.ok) {
+								throw new Error(`Failed loading chunk ${parts[i]}: HTTP ${r.status}`);
+							}
+							const ab = await r.arrayBuffer();
+							merged.set(new Uint8Array(ab), off);
+							off += ab.byteLength;
+						}
+						if (off !== merged.byteLength) {
+							merged = merged.subarray(0, off);
+						}
+					} else {
+						let doneCount = 0;
+						const bufs = await Promise.all(parts.map(async (name) => {
+							const r = await origFetch(versionizeUrl(baseDir + name), init);
+							if (!r.ok) {
+								throw new Error(`Failed loading chunk ${name}: HTTP ${r.status}`);
+							}
+							const ab = await r.arrayBuffer();
+							doneCount++;
+							reportBootStage(
+								'Motor çekirdeği indiriliyor (index.side.wasm)...',
+								`${doneCount}/${parts.length} parça indirildi (${totalMiB} MiB)`
+							);
+							return ab;
+						}));
+						let total = 0;
+						for (let i = 0; i < bufs.length; i++) total += bufs[i].byteLength;
+						merged = new Uint8Array(total);
+						let off = 0;
+						for (let i = 0; i < bufs.length; i++) {
+							merged.set(new Uint8Array(bufs[i]), off);
+							off += bufs[i].byteLength;
+							bufs[i] = null;
+						}
+					}
+					reportBootStage('Motor çekirdeği derleniyor (index.side.wasm)...', `${(merged.byteLength / (1024 * 1024)).toFixed(1)} MiB hazır`);
+					const headers = new Headers({
+						'Content-Type': entry.contentType || 'application/wasm',
+						'Content-Length': String(merged.byteLength),
+					});
+					return new Response(merged, { status: 200, statusText: 'OK', headers });
+				} catch (err) {
+					const msg = 'Motor parçası indirilemedi: ' + String(err && err.message ? err.message : err);
+					reportBootStage('Oyun motoru yüklenemedi', '', msg);
+					throw err;
+				}
+			})();
+		}
+		const rawUrl = typeof input === 'string'
+			? input
+			: (input instanceof URL ? input.toString() : (input && input.url ? input.url : ''));
+		if (rawUrl && rawUrl.includes('openbfme.') && rawUrl.includes('.wasm')) {
+			reportBootStage('Oyun kütüphanesi indiriliyor (openbfme.wasm)...', '16.8 MiB indiriliyor ve derleniyor...');
+		}
+		if (typeof input === 'string') {
+			return origFetch(versionizeUrl(input), init);
+		}
+		if (input instanceof URL) {
+			return origFetch(versionizeUrl(input.toString()), init);
+		}
+		if (input && typeof input === 'object' && typeof input.url === 'string') {
+			const nextUrl = versionizeUrl(input.url);
+			if (nextUrl !== input.url) {
+				return origFetch(new Request(nextUrl, input), init);
+			}
+		}
+		return origFetch(input, init);
+	};
+
+	if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype && XMLHttpRequest.prototype.open) {
+		const origOpen = XMLHttpRequest.prototype.open;
+		XMLHttpRequest.prototype.open = function (method, url) {
+			if (typeof url === 'string' && String(method || '').toUpperCase() === 'GET') {
+				arguments[1] = versionizeUrl(url);
+			}
+			return origOpen.apply(this, arguments);
+		};
+	}
+
+	window.BFME2WasmChunks = {
+		async init() {
+			try {
+				const resp = await origFetch(versionizeUrl('./bfme2-chunks.json'), { cache: 'no-store' });
+				if (resp.ok) {
+					const data = await resp.json();
+					if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+						chunkManifest = data;
+						console.log('BFME2WasmChunks active:', Object.keys(data).join(', '), 'versions:', assetVersions);
+						return true;
+					}
+				}
+			} catch (_) {}
+			return false;
+		},
+	};
+}());
+
+// BFME2WebFS: Platform/Port file bridge (File System Access API / webkitdirectory / HTTP Range ->
+// Dedicated I/O Web Worker + SharedArrayBuffer -> Emscripten custom FS mounted at /bfme2).
+// Never loads the 3.5 GB archive set into RAM; reads exact byte ranges on demand.
+(function () {
+	const SAB_HEADER_BYTES = 64;
+	const SAB_DATA_BYTES = 8 * 1024 * 1024; // 8 MiB transfer window
+	const SEQ_CACHE_BYTES = 2 * 1024 * 1024; // 2 MiB sequential read-ahead (avoids multi-GB over-reads across 109 .big archives)
+	const LRU_BLOCK_BYTES = 64 * 1024; // 64 KiB random-access cache block
+	const IS_MOBILE_MEM_BUDGET = /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent || '')
+		|| (/Macintosh/i.test(navigator.userAgent || '') && Number(navigator.maxTouchPoints || 0) > 1);
+	const LRU_MAX_BLOCKS = IS_MOBILE_MEM_BUDGET ? 512 : 1536; // 32 MiB on iOS/iPadOS/Android, 96 MiB on Desktop (cuts mid-game audio/W3D stutters)
+	const REMOTE_WHOLE_FILE_MAX = 60 * 1024 * 1024;
+	const OPFS_DIR_NAME = 'bfme2-106-cache-v1';
+	const SPARSE_BLOCK_BYTES = 256 * 1024; // 256 KiB persistent OPFS sparse block for large archives
+	const BIG_HEADER_PREFETCH_BYTES = 2 * 1024 * 1024; // Pre-cache first 2 MiB (BIGF directory table) of big .big files
+	const DEFAULT_MTIME_MS = 1159228800000; // 2006-09-26T00:00:00Z
+	// WebKit (Safari + all iOS/iPadOS browsers including Chrome CriOS) proxies Worker FileReaderSync,
+	// async OPFS getFileHandle(), and sync XMLHttpRequest through the main thread, which deadlocks when
+	// workerReadSync() spins on the main thread. Pre-opening OPFS SyncAccessHandles (and tiny <=256 KiB
+	// files into worker RAM) before Godot starts makes serveLoop() 100% synchronous POSIX pread().
+	const IS_WEBKIT_ENGINE = (
+		/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(navigator.userAgent || '')
+		|| (/AppleWebKit/i.test(navigator.userAgent || '') && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(navigator.userAgent || ''))
+	);
+
+	function showProgressOverlay(opts) {
+		const el = document.getElementById('bfme2-progress-overlay');
+		if (!el) return;
+		el.style.display = 'flex';
+		if (opts.title !== undefined) {
+			const t = document.getElementById('bfme2-progress-title');
+			if (t) t.textContent = opts.title;
+		}
+		if (opts.sub !== undefined) {
+			const s = document.getElementById('bfme2-progress-sub');
+			if (s) s.textContent = opts.sub;
+		}
+		if (opts.pct !== undefined) {
+			const clamped = Math.max(0, Math.min(100, opts.pct));
+			const p = document.getElementById('bfme2-progress-pct');
+			const f = document.getElementById('bfme2-progress-fill');
+			if (p) p.textContent = '%' + (clamped >= 100 ? '100' : clamped.toFixed(1));
+			if (f) f.style.width = clamped.toFixed(2) + '%';
+		}
+		if (opts.stats !== undefined) {
+			const st = document.getElementById('bfme2-progress-stats');
+			if (st) st.textContent = opts.stats;
+		}
+		if (opts.file !== undefined) {
+			const fl = document.getElementById('bfme2-progress-file');
+			if (fl) fl.textContent = opts.file;
+		}
+		if (opts.note !== undefined) {
+			const nt = document.getElementById('bfme2-progress-note');
+			if (nt) nt.textContent = opts.note;
+		}
+		const errEl = document.getElementById('bfme2-progress-err');
+		if (errEl) {
+			if (opts.error) {
+				errEl.style.display = 'block';
+				errEl.textContent = opts.error;
+			} else if (opts.error === '') {
+				errEl.style.display = 'none';
+				errEl.textContent = '';
+			}
+		}
+	}
+
+	function hideProgressOverlay() {
+		const el = document.getElementById('bfme2-progress-overlay');
+		if (el) el.style.display = 'none';
+	}
+
+	window.BFME2Progress = { show: showProgressOverlay, hide: hideProgressOverlay };
+
+	function formatEta(seconds) {
+		if (!isFinite(seconds) || seconds <= 0) return '--';
+		const s = Math.ceil(seconds);
+		if (s < 60) return `~${s} sn`;
+		const m = Math.floor(s / 60);
+		const rem = s % 60;
+		return `~${m} dk ${rem} sn`;
+	}
+
+	const OPFS_DL_WORKER_SOURCE = `
+'use strict';
+const OPFS_DIR = '${OPFS_DIR_NAME}';
+const DONE_META_NAME = '__done_manifest__.json';
+
+function safeKey(rel) {
+	return rel.replace(/\\//g, '__');
+}
+
+async function readDoneMap(dir) {
+	try {
+		const fh = await dir.getFileHandle(DONE_META_NAME);
+		const f = await fh.getFile();
+		const parsed = JSON.parse(await f.text());
+		return parsed && typeof parsed === 'object' ? parsed : {};
+	} catch (_) {
+		return {};
+	}
+}
+
+async function writeDoneMap(dir, map) {
+	const fh = await dir.getFileHandle(DONE_META_NAME, { create: true });
+	const ah = await fh.createSyncAccessHandle();
+	try {
+		const enc = new TextEncoder().encode(JSON.stringify(map));
+		ah.truncate(0);
+		ah.write(enc, { at: 0 });
+		ah.flush();
+	} finally {
+		ah.close();
+	}
+}
+
+let metaWriteChain = Promise.resolve();
+function queueWriteDoneMap(dir, map) {
+	const snapshot = Object.assign({}, map);
+	metaWriteChain = metaWriteChain.then(() => writeDoneMap(dir, snapshot)).catch(() => {});
+	return metaWriteChain;
+}
+
+self.onmessage = async function (ev) {
+	const msg = ev.data;
+	if (!msg || msg.type !== 'sync') return;
+	try {
+		const root = await navigator.storage.getDirectory();
+		const dir = await root.getDirectoryHandle(OPFS_DIR, { create: true });
+		const doneMap = await readDoneMap(dir);
+		const jobs = msg.jobs || [];
+		const headerJobs = msg.headerJobs || [];
+		const totalBytes = jobs.reduce((acc, j) => acc + j.size, 0)
+			+ headerJobs.reduce((acc, h) => acc + h.headerBytes, 0);
+		const totalFiles = jobs.length + headerJobs.length;
+
+		// Check already-cached whole files (instant resume across reloads!)
+		const pending = [];
+		let cachedBytes = 0;
+		let doneFiles = 0;
+		for (const job of jobs) {
+			const rec = doneMap[job.path];
+			let alreadyOk = false;
+			if (rec && rec.size === job.size) {
+				try {
+					const fh = await dir.getFileHandle(safeKey(job.path));
+					const f = await fh.getFile();
+					if (f.size === job.size) alreadyOk = true;
+				} catch (_) {}
+			}
+			if (alreadyOk) {
+				cachedBytes += job.size;
+				doneFiles++;
+			} else {
+				pending.push(job);
+			}
+		}
+
+		// Check already-cached sparse BIGF headers for large archives
+		const pendingHeaders = [];
+		const SPARSE_BLK = ${SPARSE_BLOCK_BYTES};
+		for (const hj of headerJobs) {
+			const rec = doneMap[hj.path];
+			let ok = false;
+			if (rec && rec.size === hj.size) {
+				ok = true;
+			} else if (rec && rec.sparseHeader === hj.headerBytes && rec.totalSize === hj.size) {
+				try {
+					const bfh = await dir.getFileHandle(safeKey(hj.path) + '.__bmap');
+					const bf = await bfh.getFile();
+					if (bf.size >= Math.ceil(hj.size / SPARSE_BLK)) ok = true;
+				} catch (_) {}
+			}
+			if (ok) {
+				cachedBytes += hj.headerBytes;
+				doneFiles++;
+			} else {
+				pendingHeaders.push(hj);
+			}
+		}
+
+		let downloadedBytes = 0;
+		let currentLabel = (pending.length === 0 && pendingHeaders.length === 0) ? 'Tüm temel dosyalar yerel önbellekte hazır!' : '';
+		const tStart = performance.now();
+		let lastEmit = 0;
+
+		function emitProgress(force) {
+			const now = performance.now();
+			if (!force && now - lastEmit < 150) return;
+			lastEmit = now;
+			const elapsedSec = Math.max(0.1, (now - tStart) / 1000);
+			const speedBps = downloadedBytes / elapsedSec;
+			self.postMessage({
+				type: 'progress',
+				doneBytes: cachedBytes + downloadedBytes,
+				totalBytes,
+				doneFiles,
+				totalFiles,
+				speedBps,
+				currentFile: currentLabel,
+				resumedBytes: cachedBytes,
+			});
+		}
+
+		emitProgress(true);
+
+		if (pending.length > 0 || pendingHeaders.length > 0) {
+			pending.sort((a, b) => a.size - b.size);
+			let nextIdx = 0;
+			let nextHdrIdx = 0;
+			let dirtyMeta = 0;
+			let firstErr = null;
+			const concurrency = 6;
+
+			async function downloadHeaderJob(hj) {
+				const sk = safeKey(hj.path);
+				const numBlocks = Math.ceil(hj.size / SPARSE_BLK);
+				const hdrBlocks = Math.ceil(hj.headerBytes / SPARSE_BLK);
+				let lastErr = null;
+				for (let attempt = 0; attempt < 3; attempt++) {
+					let ah = null;
+					let bmah = null;
+					let written = 0;
+					try {
+						currentLabel = hj.path + ' (dizin başlığı)';
+						const srcUrl = (hj.partUrls && hj.partUrls.length > 0) ? hj.partUrls[0] : hj.url;
+						const fetchUrl = hj.chunkGet && hj.sliceBase
+							? (hj.sliceBase + '__r/0/' + hj.headerBytes + '/' + hj.firstRelEncoded)
+							: srcUrl;
+						const resp = await fetch(fetchUrl, {
+							mode: 'cors',
+							headers: (hj.chunkGet && hj.sliceBase) ? {} : { Range: 'bytes=0-' + (hj.headerBytes - 1) },
+						});
+						if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status + ' (' + hj.path + ' header)');
+						const buf = new Uint8Array(await resp.arrayBuffer());
+						const got = Math.min(buf.byteLength, hj.headerBytes);
+						const fh = await dir.getFileHandle(sk, { create: true });
+						ah = await fh.createSyncAccessHandle();
+						if (ah.getSize() < hj.size) {
+							ah.truncate(hj.size);
+						}
+						ah.write(buf.subarray(0, got), { at: 0 });
+						ah.flush();
+						ah.close();
+						ah = null;
+
+						const bfh = await dir.getFileHandle(sk + '.__bmap', { create: true });
+						bmah = await bfh.createSyncAccessHandle();
+						let bmap = new Uint8Array(numBlocks);
+						if (bmah.getSize() === numBlocks) {
+							bmah.read(bmap, { at: 0 });
+						} else {
+							bmah.truncate(numBlocks);
+						}
+						for (let b = 0; b < hdrBlocks; b++) bmap[b] = 1;
+						bmah.write(bmap, { at: 0 });
+						bmah.flush();
+						bmah.close();
+						bmah = null;
+
+						written = got;
+						downloadedBytes += got;
+						doneMap[hj.path] = { sparseHeader: hj.headerBytes, totalSize: hj.size, mtime: hj.mtime };
+						doneFiles++;
+						await queueWriteDoneMap(dir, doneMap);
+						emitProgress(true);
+						return;
+					} catch (err) {
+						if (ah) { try { ah.close(); } catch (_) {} }
+						if (bmah) { try { bmah.close(); } catch (_) {} }
+						downloadedBytes = Math.max(0, downloadedBytes - written);
+						lastErr = err;
+						await new Promise((r) => setTimeout(r, (attempt + 1) * 1000));
+					}
+				}
+				throw lastErr || new Error('Başlık indirme başarısız: ' + hj.path);
+			}
+
+			async function downloadJob(job) {
+				const sk = safeKey(job.path);
+				const urls = job.urls;
+				let lastErr = null;
+				for (let attempt = 0; attempt < 3; attempt++) {
+					let ah = null;
+					let writtenThisAttempt = 0;
+					try {
+						const fh = await dir.getFileHandle(sk, { create: true });
+						ah = await fh.createSyncAccessHandle();
+						ah.truncate(0);
+						let fileOffset = 0;
+						for (let uIdx = 0; uIdx < urls.length; uIdx++) {
+							currentLabel = urls.length > 1
+								? (job.path + ' (parça ' + (uIdx + 1) + '/' + urls.length + ')')
+								: job.path;
+							const resp = await fetch(urls[uIdx], { mode: 'cors' });
+							if (!resp.ok || !resp.body) {
+								throw new Error('HTTP ' + resp.status + ' (' + job.path + ')');
+							}
+							const reader = resp.body.getReader();
+							while (true) {
+								const { done, value } = await reader.read();
+								if (done) break;
+								if (value && value.byteLength > 0) {
+									ah.write(value, { at: fileOffset });
+									fileOffset += value.byteLength;
+									writtenThisAttempt += value.byteLength;
+									downloadedBytes += value.byteLength;
+									emitProgress(false);
+								}
+							}
+						}
+						if (fileOffset !== job.size) {
+							throw new Error('Boyut uyuşmazlığı: ' + job.path + ' (' + fileOffset + ' != ' + job.size + ')');
+						}
+						ah.flush();
+						ah.close();
+						ah = null;
+						doneMap[job.path] = { size: job.size, mtime: job.mtime };
+						doneFiles++;
+						dirtyMeta++;
+						if (dirtyMeta >= 10 || job.size >= 10 * 1024 * 1024) {
+							dirtyMeta = 0;
+							await queueWriteDoneMap(dir, doneMap);
+						}
+						emitProgress(true);
+						return;
+					} catch (err) {
+						if (ah) { try { ah.close(); } catch (_) {} }
+						downloadedBytes = Math.max(0, downloadedBytes - writtenThisAttempt);
+						lastErr = err;
+						await new Promise((r) => setTimeout(r, (attempt + 1) * 1000));
+					}
+				}
+				throw lastErr || new Error('İndirme başarısız: ' + job.path);
+			}
+
+			const runners = [];
+			for (let w = 0; w < concurrency; w++) {
+				runners.push((async () => {
+					while (!firstErr) {
+						if (nextIdx < pending.length) {
+							const job = pending[nextIdx++];
+							try { await downloadJob(job); } catch (err) { firstErr = err; return; }
+						} else if (nextHdrIdx < pendingHeaders.length) {
+							const hj = pendingHeaders[nextHdrIdx++];
+							try { await downloadHeaderJob(hj); } catch (err) { firstErr = err; return; }
+						} else {
+							return;
+						}
+					}
+				})());
+			}
+			await Promise.all(runners);
+			await queueWriteDoneMap(dir, doneMap);
+			if (firstErr) {
+				throw firstErr;
+			}
+		}
+
+		emitProgress(true);
+		self.postMessage({ type: 'done', totalBytes, totalFiles, cachedBytes });
+	} catch (err) {
+		self.postMessage({ type: 'error', message: String(err && err.message ? err.message : err) });
+	}
+};
+`;
+
+	const WORKER_SOURCE = `
+'use strict';
+const OPFS_DIR = '${OPFS_DIR_NAME}';
+const SPARSE_BLK = ${SPARSE_BLOCK_BYTES};
+let ctrl = null;
+let offView = null;
+let dataView = null;
+let localBuf = null;
+let mode = '';
+let files = [];
+let reader = null;
+let opfsDir = null;
+let opfsMemCache = new Map(); // fileId -> Uint8Array (WebKit preloaded small <=256 KiB OPFS files)
+let opfsSyncMap = new Map(); // fileId -> FileSystemSyncAccessHandle (WebKit pre-opened sync handles; 0 main-thread IPC!)
+let opfsFileCache = new Map(); // fileId -> { file, ah: null, bmah: null, bmap: null } (Chromium lock-free full OPFS File handles)
+let opfsHandles = new Map(); // fileId -> { ah, bmah, bmap } (sparse sync access handles only, max 16 open)
+const MAX_OPEN_OPFS = 16;
+
+function closeAllOpfs() {
+	opfsMemCache.clear();
+	for (const ah of opfsSyncMap.values()) {
+		try { if (ah) ah.close(); } catch (_) {}
+	}
+	opfsSyncMap.clear();
+	opfsFileCache.clear();
+	for (const rec of opfsHandles.values()) {
+		try { if (rec.ah) rec.ah.close(); } catch (_) {}
+		try { if (rec.bmah) rec.bmah.close(); } catch (_) {}
+	}
+	opfsHandles.clear();
+}
+
+async function getOpfsRec(fileId) {
+	const entry = files[fileId];
+	if (!entry.sparse) {
+		let frec = opfsFileCache.get(fileId);
+		if (frec) return frec;
+		// Shared lock-free read handle via File + FileReaderSync: safe across page reloads and multiple tabs,
+		// and holds no OS exclusive lock so all ~109 .big archives stay cached without async IPC eviction stalls!
+		const fh = await opfsDir.getFileHandle(entry.opfsName, { create: false });
+		const file = await fh.getFile();
+		frec = { file, ah: null, bmah: null, bmap: null };
+		opfsFileCache.set(fileId, frec);
+		return frec;
+	}
+	let rec = opfsHandles.get(fileId);
+	if (rec) {
+		opfsHandles.delete(fileId);
+		opfsHandles.set(fileId, rec);
+		return rec;
+	}
+	if (opfsHandles.size >= MAX_OPEN_OPFS) {
+		const oldestId = opfsHandles.keys().next().value;
+		const old = opfsHandles.get(oldestId);
+		opfsHandles.delete(oldestId);
+		try { if (old.ah) old.ah.close(); } catch (_) {}
+		try { if (old.bmah) old.bmah.close(); } catch (_) {}
+	}
+	const fh = await opfsDir.getFileHandle(entry.opfsName, { create: true });
+	const ah = await fh.createSyncAccessHandle();
+	let bmah = null;
+	let bmap = null;
+	const numBlocks = Math.ceil(entry.size / SPARSE_BLK);
+	if (ah.getSize() < entry.size) ah.truncate(entry.size);
+	const bfh = await opfsDir.getFileHandle(entry.opfsName + '.__bmap', { create: true });
+	bmah = await bfh.createSyncAccessHandle();
+	bmap = new Uint8Array(numBlocks);
+	if (bmah.getSize() === numBlocks) {
+		bmah.read(bmap, { at: 0 });
+	} else {
+		bmah.truncate(numBlocks);
+		bmah.write(bmap, { at: 0 });
+	}
+	rec = { file: null, ah, bmah, bmap };
+	opfsHandles.set(fileId, rec);
+	return rec;
+}
+
+function fetchSliceSync(entry, rStart, rLen) {
+	function oneFetch(url, sliceBase, relEncoded, off, len) {
+		for (let attempt = 0; attempt < 3; attempt++) {
+			try {
+				const xhr = new XMLHttpRequest();
+				if (entry.chunkGet && sliceBase && relEncoded) {
+					xhr.open('GET', sliceBase + '__r/' + off + '/' + len + '/' + relEncoded, false);
+				} else {
+					xhr.open('GET', url, false);
+					xhr.setRequestHeader('Range', 'bytes=' + off + '-' + (off + len - 1));
+				}
+				xhr.responseType = 'arraybuffer';
+				xhr.send(null);
+				if (xhr.status === 206 || (entry.chunkGet && xhr.status === 200)) {
+					const bytes = new Uint8Array(xhr.response);
+					return bytes.subarray(0, Math.min(bytes.byteLength, len));
+				} else if (xhr.status === 200) {
+					const bytes = new Uint8Array(xhr.response);
+					return bytes.subarray(off, Math.min(bytes.byteLength, off + len));
+				}
+			} catch (_) {}
+		}
+		return null;
+	}
+	if (entry.partUrls && entry.partSize > 0) {
+		const out = new Uint8Array(rLen);
+		let cur = rStart;
+		let rem = rLen;
+		let dst = 0;
+		while (rem > 0) {
+			const pIdx = Math.floor(cur / entry.partSize);
+			const pOff = cur - pIdx * entry.partSize;
+			const take = Math.min(rem, entry.partSize - pOff);
+			const pUrl = entry.partUrls[pIdx];
+			const pRel = entry.partRelEncoded ? entry.partRelEncoded[pIdx] : '';
+			if (!pUrl) return null;
+			const sl = oneFetch(pUrl, entry.sliceBase, pRel, pOff, take);
+			if (!sl || sl.byteLength === 0) return null;
+			out.set(sl, dst);
+			dst += sl.byteLength;
+			cur += sl.byteLength;
+			rem -= sl.byteLength;
+			if (sl.byteLength < take) break;
+		}
+		return out.subarray(0, dst);
+	}
+	return oneFetch(entry.url, entry.sliceBase, entry.relEncoded, rStart, rLen);
+}
+
+self.onmessage = async function (ev) {
+	const msg = ev.data;
+	if (msg.type === 'init') {
+		ctrl = new Int32Array(msg.sab, 0, 16);
+		offView = new Float64Array(msg.sab, 16, 1);
+		dataView = new Uint8Array(msg.sab, ${SAB_HEADER_BYTES}, ${SAB_DATA_BYTES});
+		localBuf = new Uint8Array(${SAB_DATA_BYTES});
+		mode = msg.mode;
+		files = msg.files;
+		if (mode === 'files') {
+			reader = new FileReaderSync();
+		} else if (mode === 'opfs') {
+			reader = new FileReaderSync();
+			const root = await navigator.storage.getDirectory();
+			opfsDir = await root.getDirectoryHandle(OPFS_DIR);
+			if (msg.preloadSyncOpfs) {
+				const SMALL_LIMIT = 262144; // 256 KiB
+				for (let i = 0; i < files.length; i++) {
+					const e = files[i];
+					if (!e || e.sparse || !e.opfsName) continue;
+					let fh = null;
+					try {
+						fh = await opfsDir.getFileHandle(e.opfsName, { create: false });
+					} catch (_) {
+						continue;
+					}
+					if (e.size <= SMALL_LIMIT) {
+						try {
+							const f = await fh.getFile();
+							const ab = await f.arrayBuffer();
+							opfsMemCache.set(i, new Uint8Array(ab));
+							continue;
+						} catch (_) {}
+					}
+					let ah = null;
+					for (let attempt = 0; attempt < 12; attempt++) {
+						try {
+							ah = await fh.createSyncAccessHandle();
+							break;
+						} catch (err) {
+							if (attempt === 11) {
+								console.warn('BFME2WebFS SyncAccessHandle open failed:', e.opfsName, err);
+							} else {
+								await new Promise((r) => setTimeout(r, 120));
+							}
+						}
+					}
+					if (ah) {
+						opfsSyncMap.set(i, ah);
+					}
+				}
+				console.log('BFME2WebFS WebKit OPFS preload: ' + opfsSyncMap.size + ' sync handles, ' + opfsMemCache.size + ' small RAM files');
+			}
+		}
+		self.postMessage({ type: 'ready' });
+		serveLoop();
+	}
+};
+
+async function serveLoop() {
+	while (true) {
+		Atomics.wait(ctrl, 0, 0);
+		const st = Atomics.load(ctrl, 0);
+		if (st === 4) {
+			closeAllOpfs();
+			return;
+		}
+		if (st !== 1) {
+			continue;
+		}
+		const fileId = Atomics.load(ctrl, 1);
+		const reqLen = Atomics.load(ctrl, 2);
+		const offset = offView[0];
+		try {
+			const entry = files[fileId];
+			if (!entry || reqLen < 0 || offset < 0) {
+				Atomics.store(ctrl, 3, 0);
+				Atomics.store(ctrl, 0, 3);
+				Atomics.notify(ctrl, 0);
+				continue;
+			}
+			if (reqLen === 0 || offset >= entry.size) {
+				Atomics.store(ctrl, 3, 0);
+				Atomics.store(ctrl, 0, 2);
+				Atomics.notify(ctrl, 0);
+				continue;
+			}
+			const clamped = Math.min(reqLen, entry.size - offset, ${SAB_DATA_BYTES});
+			if (mode === 'opfs') {
+				const mem = opfsMemCache.get(fileId);
+				if (mem) {
+					const avail = Math.max(0, mem.byteLength - offset);
+					const take = Math.min(clamped, avail);
+					if (take > 0) dataView.set(mem.subarray(offset, offset + take), 0);
+					Atomics.store(ctrl, 3, take);
+					Atomics.store(ctrl, 0, 2);
+					Atomics.notify(ctrl, 0);
+					continue;
+				}
+				const syncAh = opfsSyncMap.get(fileId);
+				if (syncAh) {
+					const n = syncAh.read(localBuf.subarray(0, clamped), { at: offset });
+					if (n > 0) dataView.set(localBuf.subarray(0, n), 0);
+					Atomics.store(ctrl, 3, n);
+					Atomics.store(ctrl, 0, 2);
+					Atomics.notify(ctrl, 0);
+					continue;
+				}
+				const rec = await getOpfsRec(fileId);
+				if (entry.sparse && rec.bmap) {
+					const firstBlk = Math.floor(offset / SPARSE_BLK);
+					const lastBlk = Math.floor((offset + clamped - 1) / SPARSE_BLK);
+					let ok = true;
+					let bIdx = firstBlk;
+					while (bIdx <= lastBlk) {
+						if (rec.bmap[bIdx] === 1) {
+							bIdx++;
+							continue;
+						}
+						let runEnd = bIdx;
+						while (runEnd < lastBlk && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 4) {
+							runEnd++;
+						}
+						const rStart = bIdx * SPARSE_BLK;
+						const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
+						const sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+						if (!sl || sl.byteLength === 0) {
+							ok = false;
+							break;
+						}
+						rec.ah.write(sl, { at: rStart });
+						for (let k = bIdx; k <= runEnd; k++) rec.bmap[k] = 1;
+						rec.bmah.write(rec.bmap.subarray(bIdx, runEnd + 1), { at: bIdx });
+						rec.ah.flush();
+						rec.bmah.flush();
+						bIdx = runEnd + 1;
+					}
+					if (!ok) {
+						Atomics.store(ctrl, 3, 0);
+						Atomics.store(ctrl, 0, 3);
+						Atomics.notify(ctrl, 0);
+						continue;
+					}
+				}
+				if (rec.file) {
+					const slice = rec.file.slice(offset, offset + clamped);
+					const ab = reader.readAsArrayBuffer(slice);
+					const bytes = new Uint8Array(ab);
+					dataView.set(bytes, 0);
+					Atomics.store(ctrl, 3, bytes.byteLength);
+					Atomics.store(ctrl, 0, 2);
+					Atomics.notify(ctrl, 0);
+				} else {
+					const n = rec.ah.read(localBuf.subarray(0, clamped), { at: offset });
+					dataView.set(localBuf.subarray(0, n), 0);
+					Atomics.store(ctrl, 3, n);
+					Atomics.store(ctrl, 0, 2);
+					Atomics.notify(ctrl, 0);
+				}
+			} else if (mode === 'files') {
+				const slice = entry.file.slice(offset, offset + clamped);
+				const ab = reader.readAsArrayBuffer(slice);
+				const bytes = new Uint8Array(ab);
+				dataView.set(bytes, 0);
+				Atomics.store(ctrl, 3, bytes.byteLength);
+				Atomics.store(ctrl, 0, 2);
+				Atomics.notify(ctrl, 0);
+			} else if (mode === 'http') {
+				function fetchRangeOnce(url, rStart, rLen) {
+					for (let attempt = 0; attempt < 3; attempt++) {
+						try {
+							const xhr = new XMLHttpRequest();
+							xhr.open('GET', url, false);
+							xhr.setRequestHeader('Range', 'bytes=' + rStart + '-' + (rStart + rLen - 1));
+							xhr.responseType = 'arraybuffer';
+							xhr.send(null);
+							if (xhr.status === 206) {
+								const bytes = new Uint8Array(xhr.response);
+								return bytes.subarray(0, Math.min(bytes.byteLength, rLen));
+							} else if (xhr.status === 200) {
+								const bytes = new Uint8Array(xhr.response);
+								return bytes.subarray(rStart, Math.min(bytes.byteLength, rStart + rLen));
+							}
+						} catch (_) {}
+					}
+					return null;
+				}
+				let ok = true;
+				let totalGot = 0;
+				if (entry.partUrls && entry.partSize > 0) {
+					let curOff = offset;
+					let rem = clamped;
+					while (rem > 0) {
+						const pIdx = Math.floor(curOff / entry.partSize);
+						const pOff = curOff - pIdx * entry.partSize;
+						const pRem = entry.partSize - pOff;
+						const take = Math.min(rem, pRem);
+						const pUrl = entry.partUrls[pIdx];
+						if (!pUrl) { ok = false; break; }
+						const slice = fetchRangeOnce(pUrl, pOff, take);
+						if (!slice || slice.byteLength === 0) { ok = false; break; }
+						dataView.set(slice, totalGot);
+						totalGot += slice.byteLength;
+						curOff += slice.byteLength;
+						rem -= slice.byteLength;
+						if (slice.byteLength < take) break;
+					}
+				} else {
+					const slice = fetchRangeOnce(entry.url, offset, clamped);
+					if (slice) {
+						dataView.set(slice, 0);
+						totalGot = slice.byteLength;
+					} else {
+						ok = false;
+					}
+				}
+				if (ok) {
+					Atomics.store(ctrl, 3, totalGot);
+					Atomics.store(ctrl, 0, 2);
+					Atomics.notify(ctrl, 0);
+				} else {
+					Atomics.store(ctrl, 3, 0);
+					Atomics.store(ctrl, 0, 3);
+					Atomics.notify(ctrl, 0);
+				}
+			} else {
+				Atomics.store(ctrl, 3, 0);
+				Atomics.store(ctrl, 0, 3);
+				Atomics.notify(ctrl, 0);
+			}
+		} catch (err) {
+			console.error('BFME2WebFS worker read exception:', fileId, offset, reqLen, err);
+			Atomics.store(ctrl, 3, 0);
+			Atomics.store(ctrl, 0, 3);
+			Atomics.notify(ctrl, 0);
+		}
+	}
+}
+`;
+
+	const IDB_NAME = 'bfme2-web-fs';
+	const IDB_STORE = 'handles';
+	const IDB_KEY = 'bfme2-106';
+
+	function openHandleDB() {
+		return new Promise((resolve, reject) => {
+			if (!('indexedDB' in window)) {
+				resolve(null);
+				return;
+			}
+			const req = indexedDB.open(IDB_NAME, 1);
+			req.onupgradeneeded = () => {
+				const db = req.result;
+				if (!db.objectStoreNames.contains(IDB_STORE)) {
+					db.createObjectStore(IDB_STORE);
+				}
+			};
+			req.onsuccess = () => resolve(req.result);
+			req.onerror = () => resolve(null);
+		});
+	}
+
+	async function saveDirHandle(handle) {
+		try {
+			const db = await openHandleDB();
+			if (!db) return;
+			await new Promise((resolve) => {
+				const tx = db.transaction(IDB_STORE, 'readwrite');
+				tx.objectStore(IDB_STORE).put(handle, IDB_KEY);
+				tx.oncomplete = () => resolve();
+				tx.onerror = () => resolve();
+			});
+			db.close();
+		} catch (_) {}
+	}
+
+	async function loadDirHandle() {
+		try {
+			const db = await openHandleDB();
+			if (!db) return null;
+			const handle = await new Promise((resolve) => {
+				const tx = db.transaction(IDB_STORE, 'readonly');
+				const r = tx.objectStore(IDB_STORE).get(IDB_KEY);
+				r.onsuccess = () => resolve(r.result || null);
+				r.onerror = () => resolve(null);
+			});
+			db.close();
+			return handle;
+		} catch (_) {
+			return null;
+		}
+	}
+
+	async function collectDirectoryHandle(dirHandle, prefix, out) {
+		for await (const [name, handle] of dirHandle.entries()) {
+			const rel = prefix ? (prefix + '/' + name) : name;
+			if (handle.kind === 'directory') {
+				await collectDirectoryHandle(handle, rel, out);
+			} else if (handle.kind === 'file') {
+				const file = await handle.getFile();
+				out.push({
+					path: rel,
+					size: file.size,
+					mtime: file.lastModified || DEFAULT_MTIME_MS,
+					file: file,
+				});
+			}
+		}
+	}
+
+	const state = {
+		ready: false,
+		source: 'none', // 'none' | 'http-range' | 'fs-access' | 'webkitdirectory'
+		generation: 0,
+		mountedGeneration: -1,
+		fileCount: 0,
+		bigCount: 0,
+		totalBytes: 0,
+		lastError: '',
+		hasSavedHandle: false,
+		savedHandle: null,
+		worker: null,
+		workerUrl: null,
+		sab: null,
+		ctrl: null,
+		offView: null,
+		dataView: null,
+		entries: [], // { id, path, size, mtime }
+		simdataCache: [], // optional "<64-hex-sha256>\t<32-hex-md5>" lines from manifest.json
+		// Small bounded read caches
+		seqCache: { fileId: -1, start: 0, len: 0, buf: new Uint8Array(SEQ_CACHE_BYTES) },
+		lruMap: new Map(), // key "fileId:blockIdx" -> Uint8Array
+		wholeFiles: new Map(), // fileId -> Uint8Array (hot <=60 MiB remote archives prefetched in parallel)
+		sparseIds: new Set(), // fileIds backed by on-demand sparse OPFS (avoid 8 MiB read-ahead)
+		stats: { workerCalls: 0, bytesFromWorker: 0, cacheHits: 0 },
+	};
+
+	function resetCaches() {
+		state.seqCache.fileId = -1;
+		state.seqCache.start = 0;
+		state.seqCache.len = 0;
+		state.lruMap.clear();
+		state.wholeFiles.clear();
+		state.sparseIds.clear();
+	}
+
+	function shutdownWorker() {
+		if (state.worker) {
+			try {
+				if (state.ctrl) {
+					Atomics.store(state.ctrl, 0, 4);
+					Atomics.notify(state.ctrl, 0);
+				}
+				state.worker.terminate();
+			} catch (_) {}
+			state.worker = null;
+		}
+		resetCaches();
+	}
+
+	window.addEventListener('pagehide', shutdownWorker);
+	window.addEventListener('beforeunload', shutdownWorker);
+
+	function startWorker(mode, workerFiles) {
+		shutdownWorker();
+		if (typeof SharedArrayBuffer === 'undefined') {
+			throw new Error('SharedArrayBuffer unavailable (COOP/COEP headers required)');
+		}
+		if (!state.sab) {
+			state.sab = new SharedArrayBuffer(SAB_HEADER_BYTES + SAB_DATA_BYTES);
+			state.ctrl = new Int32Array(state.sab, 0, 16);
+			state.offView = new Float64Array(state.sab, 16, 1);
+			state.dataView = new Uint8Array(state.sab, SAB_HEADER_BYTES, SAB_DATA_BYTES);
+		}
+		Atomics.store(state.ctrl, 0, 0);
+		if (!state.workerUrl) {
+			state.workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }));
+		}
+		const worker = new Worker(state.workerUrl);
+		state.worker = worker;
+		return new Promise((resolve, reject) => {
+			worker.onmessage = (ev) => {
+				if (ev.data && ev.data.type === 'ready') {
+					resolve();
+				}
+			};
+			worker.onerror = (err) => reject(err);
+			worker.postMessage({
+				type: 'init',
+				sab: state.sab,
+				mode: mode,
+				files: workerFiles,
+				preloadSyncOpfs: IS_WEBKIT_ENGINE,
+			});
+		});
+	}
+
+	function workerReadSync(fileId, offset, reqLen) {
+		const clamped = Math.min(reqLen, SAB_DATA_BYTES);
+		if (clamped <= 0) return 0;
+		Atomics.store(state.ctrl, 1, fileId);
+		Atomics.store(state.ctrl, 2, clamped);
+		state.offView[0] = offset;
+		Atomics.store(state.ctrl, 0, 1);
+		Atomics.notify(state.ctrl, 0);
+		let st = Atomics.load(state.ctrl, 0);
+		while (st === 1) {
+			st = Atomics.load(state.ctrl, 0);
+		}
+		const got = Atomics.load(state.ctrl, 3);
+		Atomics.store(state.ctrl, 0, 0);
+		state.stats.workerCalls++;
+		if (st !== 2) {
+			throw new Error('BFME2WebFS worker read failed (fileId=' + fileId + ', offset=' + offset + ', len=' + clamped + ')');
+		}
+		state.stats.bytesFromWorker += got;
+		return got;
+	}
+
+	function readBytesSync(fileId, fileSize, position, outView) {
+		let remaining = outView.byteLength;
+		let pos = position;
+		let dstOff = 0;
+
+		const whole = state.wholeFiles.get(fileId);
+		if (whole) {
+			const avail = whole.byteLength - pos;
+			if (avail <= 0) return 0;
+			const take = Math.min(remaining, avail);
+			outView.set(whole.subarray(pos, pos + take), 0);
+			state.stats.cacheHits++;
+			return take;
+		}
+
+		const isRemoteHttp = (state.source === 'http-remote') || state.sparseIds.has(fileId);
+
+		// Sequential cache hit check
+		const sc = state.seqCache;
+		if (!isRemoteHttp && sc.fileId === fileId && pos >= sc.start && pos < sc.start + sc.len) {
+			const avail = (sc.start + sc.len) - pos;
+			const take = Math.min(remaining, avail);
+			outView.set(sc.buf.subarray(pos - sc.start, pos - sc.start + take), dstOff);
+			pos += take;
+			dstOff += take;
+			remaining -= take;
+			state.stats.cacheHits++;
+		}
+		if (remaining === 0) return dstOff;
+
+		// Local disk / local dev server: ramp up to full 8 MiB read-ahead for fast MD5 scan.
+		// Remote internet R2: never over-fetch 8 MiB on random .big entry reads (saves ~10x bandwidth!).
+		if (!isRemoteHttp) {
+			const isSeqContinuation = (sc.fileId === fileId && pos === sc.start + sc.len);
+			if (isSeqContinuation) {
+				while (remaining > 0) {
+					const fetchLen = Math.min(SEQ_CACHE_BYTES, fileSize - pos);
+					if (fetchLen <= 0) break;
+					const got = workerReadSync(fileId, pos, fetchLen);
+					if (got <= 0) break;
+					sc.fileId = fileId;
+					sc.start = pos;
+					sc.len = got;
+					sc.buf.set(state.dataView.subarray(0, got), 0);
+					const take = Math.min(remaining, got);
+					outView.set(sc.buf.subarray(0, take), dstOff);
+					pos += take;
+					dstOff += take;
+					remaining -= take;
+				}
+				return dstOff;
+			}
+
+			// Start of file or large random read: fetch exact request (min 256 KiB so sequential streams warm up cleanly)
+			if (pos === 0 || remaining >= 262144) {
+				while (remaining > 0) {
+					const want = Math.min(Math.max(remaining, 262144), SEQ_CACHE_BYTES, fileSize - pos);
+					if (want <= 0) break;
+					const got = workerReadSync(fileId, pos, want);
+					if (got <= 0) break;
+					sc.fileId = fileId;
+					sc.start = pos;
+					sc.len = got;
+					sc.buf.set(state.dataView.subarray(0, got), 0);
+					const take = Math.min(remaining, got);
+					outView.set(sc.buf.subarray(0, take), dstOff);
+					pos += take;
+					dstOff += take;
+					remaining -= take;
+				}
+				return dstOff;
+			}
+		} else if (remaining >= LRU_BLOCK_BYTES) {
+			// Remote HTTP large read: fetch exact requested span (no 8 MiB over-fetch!)
+			while (remaining > 0) {
+				const want = Math.min(remaining, SAB_DATA_BYTES, fileSize - pos);
+				if (want <= 0) break;
+				const got = workerReadSync(fileId, pos, want);
+				if (got <= 0) break;
+				outView.set(state.dataView.subarray(0, got), dstOff);
+				pos += got;
+				dstOff += got;
+				remaining -= got;
+			}
+			return dstOff;
+		}
+
+		// Small random-access read: 64 KiB aligned LRU block cache (64 MiB capacity)
+		while (remaining > 0 && pos < fileSize) {
+			const blockIdx = Math.floor(pos / LRU_BLOCK_BYTES);
+			const blockStart = blockIdx * LRU_BLOCK_BYTES;
+			const key = fileId + ':' + blockIdx;
+			let block = state.lruMap.get(key);
+			if (block) {
+				state.lruMap.delete(key);
+				state.lruMap.set(key, block);
+				state.stats.cacheHits++;
+			} else {
+				const fetchLen = Math.min(LRU_BLOCK_BYTES, fileSize - blockStart);
+				const got = workerReadSync(fileId, blockStart, fetchLen);
+				if (got <= 0) break;
+				block = new Uint8Array(got);
+				block.set(state.dataView.subarray(0, got), 0);
+				if (state.lruMap.size >= LRU_MAX_BLOCKS) {
+					const oldestKey = state.lruMap.keys().next().value;
+					state.lruMap.delete(oldestKey);
+				}
+				state.lruMap.set(key, block);
+			}
+			const inBlock = pos - blockStart;
+			const avail = block.byteLength - inBlock;
+			if (avail <= 0) break;
+			const take = Math.min(remaining, avail);
+			outView.set(block.subarray(inBlock, inBlock + take), dstOff);
+			pos += take;
+			dstOff += take;
+			remaining -= take;
+		}
+		return dstOff;
+	}
+
+	function createEmscriptenFSBackend(FS, ERRNO_CODES) {
+		const ENOENT = (ERRNO_CODES && ERRNO_CODES.ENOENT) || 44;
+		const EINVAL = (ERRNO_CODES && ERRNO_CODES.EINVAL) || 28;
+		const EACCES = (ERRNO_CODES && ERRNO_CODES.EACCES) || 2;
+
+		function makeAttr(node) {
+			const isDir = FS.isDir(node.mode);
+			const size = isDir ? 4096 : (node.bfme2Size || 0);
+			const t = new Date(node.bfme2Mtime || DEFAULT_MTIME_MS);
+			return {
+				dev: 42,
+				ino: node.id,
+				mode: node.mode,
+				nlink: 1,
+				uid: 0,
+				gid: 0,
+				rdev: 0,
+				size: size,
+				atime: t,
+				mtime: t,
+				ctime: t,
+				blksize: 4096,
+				blocks: Math.ceil(size / 4096),
+			};
+		}
+
+		const dirNodeOps = {
+			getattr: makeAttr,
+			lookup(parent, name) {
+				const child = parent.contents && parent.contents[name];
+				if (!child) {
+					throw new FS.ErrnoError(ENOENT);
+				}
+				return child;
+			},
+			readdir(node) {
+				return ['.', '..', ...Object.keys(node.contents || {})];
+			},
+			mknod() { throw new FS.ErrnoError(EACCES); },
+			rename() { throw new FS.ErrnoError(EACCES); },
+			unlink() { throw new FS.ErrnoError(EACCES); },
+			rmdir() { throw new FS.ErrnoError(EACCES); },
+			symlink() { throw new FS.ErrnoError(EACCES); },
+		};
+
+		const dirStreamOps = {
+			llseek(stream, offset, whence) {
+				let position = offset;
+				if (whence === 1) position += stream.position;
+				if (position < 0) throw new FS.ErrnoError(EINVAL);
+				return position;
+			},
+		};
+
+		const fileNodeOps = {
+			getattr: makeAttr,
+		};
+
+		const fileStreamOps = {
+			llseek(stream, offset, whence) {
+				let position = offset;
+				if (whence === 1) position += stream.position;
+				else if (whence === 2) position += (stream.node.bfme2Size || 0);
+				if (position < 0) throw new FS.ErrnoError(EINVAL);
+				return position;
+			},
+			read(stream, buffer, offset, length, position) {
+				const fileSize = stream.node.bfme2Size || 0;
+				if (position >= fileSize || length <= 0) return 0;
+				const toRead = Math.min(length, fileSize - position);
+				const outView = new Uint8Array(buffer.buffer, buffer.byteOffset + offset, toRead);
+				return readBytesSync(stream.node.bfme2Id, fileSize, position, outView);
+			},
+		};
+
+		return {
+			mount(mount) {
+				const root = FS.createNode(null, '/', 16895 /* S_IFDIR | 0777 */, 0);
+				root.mount = mount;
+				root.contents = {};
+				root.bfme2Mtime = DEFAULT_MTIME_MS;
+				root.node_ops = dirNodeOps;
+				root.stream_ops = dirStreamOps;
+
+				const entries = mount.opts.entries || [];
+				for (let i = 0; i < entries.length; i++) {
+					const e = entries[i];
+					const parts = e.path.replace(/\\/g, '/').split('/').filter(Boolean);
+					if (parts.length === 0) continue;
+					let cur = root;
+					for (let j = 0; j < parts.length - 1; j++) {
+						const seg = parts[j];
+						let next = cur.contents[seg];
+						if (!next) {
+							next = FS.createNode(cur, seg, 16895, 0);
+							next.contents = {};
+							next.bfme2Mtime = DEFAULT_MTIME_MS;
+							next.node_ops = dirNodeOps;
+							next.stream_ops = dirStreamOps;
+							cur.contents[seg] = next;
+						}
+						cur = next;
+					}
+					const leaf = parts[parts.length - 1];
+					const fnode = FS.createNode(cur, leaf, 33133 /* S_IFREG | 0555 */, 0);
+					fnode.bfme2Id = e.id;
+					fnode.bfme2Size = e.size;
+					fnode.bfme2Mtime = e.mtime || DEFAULT_MTIME_MS;
+					fnode.node_ops = fileNodeOps;
+					fnode.stream_ops = fileStreamOps;
+					cur.contents[leaf] = fnode;
+				}
+				return root;
+			},
+		};
+	}
+
+	async function activateFileList(rawFiles, sourceName) {
+		const entries = [];
+		const workerFiles = [];
+		let bigCount = 0;
+		let totalBytes = 0;
+		for (let i = 0; i < rawFiles.length; i++) {
+			const f = rawFiles[i];
+			const rel = f.path.replace(/\\/g, '/').replace(/^\/+/, '');
+			if (!rel) continue;
+			const id = entries.length;
+			const md5 = (typeof f.md5 === 'string' && /^[0-9a-f]{32}$/i.test(f.md5)) ? f.md5.toLowerCase() : '';
+			entries.push({
+				id: id,
+				path: rel,
+				size: f.size,
+				mtime: f.mtime || DEFAULT_MTIME_MS,
+				md5: md5,
+			});
+			workerFiles.push({
+				file: f.file,
+				size: f.size,
+			});
+			if (rel.toLowerCase().endsWith('.big')) bigCount++;
+			totalBytes += f.size;
+		}
+		await startWorker('files', workerFiles);
+		state.entries = entries;
+		state.fileCount = entries.length;
+		state.bigCount = bigCount;
+		state.totalBytes = totalBytes;
+		state.source = sourceName;
+		state.ready = entries.length > 0;
+		state.lastError = '';
+		state.generation++;
+		console.log(`BFME2WebFS ready (${sourceName}): ${entries.length} files (${bigCount} .big, ${(totalBytes / (1024 * 1024)).toFixed(1)} MiB lazy on-demand)`);
+	}
+
+	const REMOTE_URL_LS_KEY = 'bfme2_remote_data_url';
+	const REMOTE_AUTO_LS_KEY = 'bfme2_remote_data_auto';
+
+	function resolveRemoteEndpoints(rawInput) {
+		let trimmed = String(rawInput || '').trim();
+		if (!trimmed) throw new Error('Lütfen geçerli bir https:// URL girin.');
+		if (!/^https?:\/\//i.test(trimmed)) {
+			trimmed = 'https://' + trimmed;
+		}
+		const u = new URL(trimmed);
+		let manifestUrl;
+		let filesBaseUrl;
+		if (u.pathname.toLowerCase().endsWith('.json')) {
+			manifestUrl = u.toString();
+			const dirPath = u.pathname.slice(0, u.pathname.lastIndexOf('/') + 1);
+			filesBaseUrl = u.origin + dirPath;
+		} else {
+			const cleanBase = u.origin + u.pathname.replace(/\/+$/, '');
+			manifestUrl = cleanBase + '/manifest.json';
+			filesBaseUrl = cleanBase + '/';
+		}
+		return { manifestUrl, filesBaseUrl, normalized: trimmed };
+	}
+
+	async function activateHttpManifest(manifest, filesBaseUrl, sourceName) {
+		const entries = [];
+		const workerFiles = [];
+		const base = (filesBaseUrl || (window.location.origin + '/__bfme2_fs__/files/')).replace(/\/+$/, '') + '/';
+		let bigCount = 0;
+		let totalBytes = 0;
+		const list = manifest.files || [];
+		for (let i = 0; i < list.length; i++) {
+			const f = list[i];
+			const rel = f.path.replace(/\\/g, '/').replace(/^\/+/, '');
+			if (!rel) continue;
+			const encodedPath = rel.split('/').map(encodeURIComponent).join('/');
+			const id = entries.length;
+			const md5 = (typeof f.md5 === 'string' && /^[0-9a-f]{32}$/i.test(f.md5)) ? f.md5.toLowerCase() : '';
+			entries.push({
+				id: id,
+				path: rel,
+				size: f.size,
+				mtime: f.mtime || DEFAULT_MTIME_MS,
+				md5: md5,
+			});
+			if (Array.isArray(f.parts) && f.parts.length > 0 && f.partSize > 0) {
+				workerFiles.push({
+					partUrls: f.parts.map((p) => {
+						const pr = String(p).replace(/\\/g, '/').replace(/^\/+/, '');
+						return base + pr.split('/').map(encodeURIComponent).join('/');
+					}),
+					partSize: f.partSize,
+					size: f.size,
+				});
+			} else {
+				workerFiles.push({
+					url: base + encodedPath,
+					size: f.size,
+				});
+			}
+			if (rel.toLowerCase().endsWith('.big')) bigCount++;
+			totalBytes += f.size;
+		}
+		await startWorker('http', workerFiles);
+		state.entries = entries;
+		state.simdataCache = Array.isArray(manifest.simdataCache) ? manifest.simdataCache.filter((s) => typeof s === 'string') : [];
+		state.fileCount = entries.length;
+		state.bigCount = bigCount;
+		state.totalBytes = totalBytes;
+		state.source = sourceName || 'http-range';
+		state.ready = entries.length > 0;
+		state.lastError = '';
+		state.generation++;
+		console.log(`BFME2WebFS ready (${state.source}): ${entries.length} files (${bigCount} .big, ${(totalBytes / (1024 * 1024)).toFixed(1)} MiB lazy on-demand)`);
+
+		// For remote internet R2/HTTP sources, prefetch small hot archives (ini.big, _patch*, Maps.big,
+		// Data1.big, apt/*, lang/English*, Bases, Window, Libraries) in parallel (6 connections) so menu
+		// and map loading skip hundreds of sequential HTTP Range round-trips.
+		if (state.source === 'http-remote') {
+			const hotJobs = [];
+			for (let i = 0; i < entries.length; i++) {
+				const e = entries[i];
+				const wf = workerFiles[i];
+				if (!wf || !wf.url || e.size <= 0 || e.size > REMOTE_WHOLE_FILE_MAX) continue;
+				const low = e.path.toLowerCase();
+				const isHot = low === 'ini.big' || low === 'maps.big' || low === 'data1.big'
+					|| low === 'window.big' || low === 'libraries.big' || low === 'bases.big'
+					|| low === 'menuexport.big' || low === 'mpgamesetup.big' || low === 'gi.dat'
+					|| low.startsWith('_patch') || low.startsWith('apt/')
+					|| (low.startsWith('lang/english') && !low.includes('audio'));
+				if (isHot) {
+					hotJobs.push({ id: e.id, path: e.path, url: wf.url, size: e.size });
+				}
+			}
+			// Run 6 parallel downloads before mounting so the main-thread sync worker loop never starves them.
+			const genSnap = state.generation;
+			const totalHotBytes = hotJobs.reduce((acc, j) => acc + j.size, 0);
+			let doneHotBytes = 0;
+			let doneHotFiles = 0;
+			let nextIdx = 0;
+			const tHot = performance.now();
+			const workers = [];
+			for (let w = 0; w < 6; w++) {
+				workers.push((async () => {
+					while (nextIdx < hotJobs.length && state.generation === genSnap) {
+						const job = hotJobs[nextIdx++];
+						for (let attempt = 0; attempt < 3; attempt++) {
+							try {
+								const r = await fetch(job.url, { mode: 'cors' });
+								if (r.ok && state.generation === genSnap) {
+									const buf = new Uint8Array(await r.arrayBuffer());
+									if (buf.byteLength === job.size) {
+										state.wholeFiles.set(job.id, buf);
+										doneHotFiles++;
+										doneHotBytes += job.size;
+										setPickerStatus(`Uzak temel arşivler indiriliyor: ${doneHotFiles}/${hotJobs.length} (${(doneHotBytes / (1024 * 1024)).toFixed(1)}/${(totalHotBytes / (1024 * 1024)).toFixed(1)} MiB)...`);
+										break;
+									}
+								}
+							} catch (_) {}
+						}
+					}
+				})());
+			}
+			await Promise.all(workers);
+			console.log(`BFME2WebFS hot prefetch complete: ${state.wholeFiles.size}/${hotJobs.length} archives (${(doneHotBytes / (1024 * 1024)).toFixed(1)} MiB) in ${((performance.now() - tHot) / 1000).toFixed(1)}s`);
+		}
+	}
+
+	async function hasOpfsSupport() {
+		try {
+			if (!navigator.storage || typeof navigator.storage.getDirectory !== 'function') return false;
+			const root = await navigator.storage.getDirectory();
+			return Boolean(root && typeof root.getDirectoryHandle === 'function');
+		} catch (_) {
+			return false;
+		}
+	}
+
+	async function checkOpfsCacheInfo() {
+		try {
+			if (!(await hasOpfsSupport())) return { exists: false, files: 0 };
+			const root = await navigator.storage.getDirectory();
+			const dir = await root.getDirectoryHandle(OPFS_DIR_NAME);
+			const fh = await dir.getFileHandle('__done_manifest__.json');
+			const f = await fh.getFile();
+			const map = JSON.parse(await f.text());
+			return { exists: true, files: Object.keys(map || {}).length };
+		} catch (_) {
+			return { exists: false, files: 0 };
+		}
+	}
+
+	async function clearOpfsCache() {
+		try {
+			shutdownWorker();
+			const root = await navigator.storage.getDirectory();
+			await root.removeEntry(OPFS_DIR_NAME, { recursive: true });
+			setPickerStatus('Yerel OPFS önbelleği temizlendi.');
+			const btn = document.getElementById('bfme2-clear-cache-btn');
+			if (btn) btn.style.display = 'none';
+			return true;
+		} catch (err) {
+			setPickerStatus('Önbellek temizlenemedi: ' + String(err && err.message ? err.message : err));
+			return false;
+		}
+	}
+
+	function isUnusedDesktopFile(rel) {
+		const low = rel.toLowerCase();
+		return low.endsWith('.exe') || low.endsWith('.dll') || low.endsWith('.bik') || low.endsWith('.vp6')
+			|| low.endsWith('.msi') || low.endsWith('.pdf') || low.endsWith('.hlp') || low.endsWith('.chm')
+			|| low.startsWith('support/');
+	}
+
+	function isQuickBootCoreFile(rel, size) {
+		const low = rel.toLowerCase();
+		if (size <= 0 || isUnusedDesktopFile(rel)) return false;
+		if (size <= REMOTE_WHOLE_FILE_MAX) {
+			if (low === 'ini.big' || low === 'maps.big' || low === 'data1.big'
+				|| low === 'window.big' || low === 'libraries.big' || low === 'bases.big'
+				|| low === 'menuexport.big' || low === 'mpgamesetup.big' || low === 'gi.dat'
+				|| low.startsWith('_patch') || low.startsWith('apt/')
+				|| low.startsWith('data/cursors/')
+				|| (low.startsWith('lang/english') && !low.includes('audio'))) {
+				return true;
+			}
+			if (size <= 4 * 1024 * 1024) return true;
+		}
+		return false;
+	}
+
+	async function probeChunkGetSupport(base) {
+		try {
+			const r = await fetch(base, { mode: 'cors', cache: 'no-store' });
+			if (r.ok) {
+				const j = await r.json();
+				return Boolean(j && j.chunkGet);
+			}
+		} catch (_) {}
+		return false;
+	}
+
+	async function syncRemoteToOpfsAndActivate(manifest, filesBaseUrl, fullDownload) {
+		const base = filesBaseUrl.replace(/\/+$/, '') + '/';
+		const chunkGet = await probeChunkGetSupport(base);
+		const entries = [];
+		const workerFiles = [];
+		const dlJobs = [];
+		const headerJobs = [];
+		let bigCount = 0;
+		let totalBytes = 0;
+		const list = manifest.files || [];
+		for (let i = 0; i < list.length; i++) {
+			const f = list[i];
+			const rel = f.path.replace(/\\/g, '/').replace(/^\/+/, '');
+			if (!rel) continue;
+			const md5 = (typeof f.md5 === 'string' && /^[0-9a-f]{32}$/i.test(f.md5)) ? f.md5.toLowerCase() : '';
+			const id = entries.length;
+			entries.push({
+				id: id,
+				path: rel,
+				size: f.size,
+				mtime: f.mtime || DEFAULT_MTIME_MS,
+				md5: md5,
+			});
+			const opfsName = rel.replace(/\//g, '__');
+			const relEncoded = rel.split('/').map(encodeURIComponent).join('/');
+			const hasParts = Array.isArray(f.parts) && f.parts.length > 0 && f.partSize > 0;
+			const partRelsEncoded = hasParts
+				? f.parts.map((p) => String(p).replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/'))
+				: null;
+			const urls = hasParts
+				? partRelsEncoded.map((pe) => base + pe)
+				: [base + relEncoded];
+
+			const downloadWhole = !isUnusedDesktopFile(rel) && (fullDownload || isQuickBootCoreFile(rel, f.size));
+			if (downloadWhole) {
+				workerFiles.push({ opfsName: opfsName, size: f.size, sparse: false });
+				dlJobs.push({ path: rel, size: f.size, mtime: f.mtime || DEFAULT_MTIME_MS, urls: urls });
+			} else {
+				workerFiles.push({
+					opfsName: opfsName,
+					size: f.size,
+					sparse: true,
+					chunkGet: chunkGet,
+					sliceBase: base,
+					relEncoded: relEncoded,
+					url: base + relEncoded,
+					partUrls: hasParts ? urls : null,
+					partRelEncoded: partRelsEncoded,
+					partSize: hasParts ? f.partSize : 0,
+				});
+				if (rel.toLowerCase().endsWith('.big') && f.size > 0) {
+					const hdrBytes = Math.min(f.size, BIG_HEADER_PREFETCH_BYTES);
+					headerJobs.push({
+						path: rel,
+						size: f.size,
+						mtime: f.mtime || DEFAULT_MTIME_MS,
+						headerBytes: hdrBytes,
+						chunkGet: chunkGet,
+						sliceBase: base,
+						firstRelEncoded: hasParts ? partRelsEncoded[0] : relEncoded,
+						url: base + relEncoded,
+						partUrls: hasParts ? urls : null,
+						partSize: hasParts ? f.partSize : 0,
+					});
+				}
+			}
+			if (rel.toLowerCase().endsWith('.big')) bigCount++;
+			totalBytes += f.size;
+		}
+
+		try {
+			if (navigator.storage && navigator.storage.persist) {
+				await navigator.storage.persist();
+			}
+		} catch (_) {}
+
+		const bootBytes = dlJobs.reduce((a, j) => a + j.size, 0) + headerJobs.reduce((a, h) => a + h.headerBytes, 0);
+		showProgressOverlay({
+			title: 'The Battle for Middle-earth II (v1.06)',
+			sub: fullDownload
+				? 'Oyun dosyaları yerel disk önbelleğine (OPFS) indiriliyor (tek seferlik)...'
+				: 'Hızlı Başlat: temel arşivler yerel önbelleğe (OPFS) hazırlanıyor...',
+			pct: 0,
+			stats: `0.0 / ${(bootBytes / (1024 * 1024)).toFixed(1)} MiB`,
+			file: 'Önbellek kontrol ediliyor...',
+			note: fullDownload
+				? 'Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.'
+				: 'Hızlı Başlat yalnızca ~224 MiB temel dosyaları indirir; yeni harita/ırk açılırken eksik parçalar internetten çekildiği için takılma yaşanabilir.',
+			error: '',
+		});
+
+		const dlUrl = URL.createObjectURL(new Blob([OPFS_DL_WORKER_SOURCE], { type: 'application/javascript' }));
+		const dlWorker = new Worker(dlUrl);
+		try {
+			await new Promise((resolve, reject) => {
+				dlWorker.onmessage = (ev) => {
+					const m = ev.data;
+					if (!m) return;
+					if (m.type === 'progress') {
+						const pct = m.totalBytes > 0 ? (m.doneBytes / m.totalBytes) * 100 : 100;
+						const doneMiB = (m.doneBytes / (1024 * 1024)).toFixed(1);
+						const totMiB = (m.totalBytes / (1024 * 1024)).toFixed(1);
+						const speedMiB = (m.speedBps / (1024 * 1024));
+						const remBytes = Math.max(0, m.totalBytes - m.doneBytes);
+						const etaStr = speedMiB > 0.05 ? formatEta(remBytes / m.speedBps) : '--';
+						const speedStr = speedMiB > 0.01 ? `${speedMiB.toFixed(1)} MiB/s` : 'hazırlanıyor';
+						showProgressOverlay({
+							sub: remBytes === 0
+								? 'Temel oyun dosyaları hazır — oyun başlatılıyor...'
+								: (fullDownload ? 'Tüm oyun dosyaları cihaza indiriliyor...' : 'Hızlı Başlat: temel dosyalar indiriliyor...'),
+							pct: pct,
+							stats: `${doneMiB} / ${totMiB} MiB  •  ${speedStr}  •  Kalan: ${etaStr}  •  ${m.doneFiles}/${m.totalFiles} dosya`,
+							file: m.currentFile ? `Aktif: ${m.currentFile}` : '',
+						});
+					} else if (m.type === 'done') {
+						console.log(`BFME2WebFS OPFS sync complete (${fullDownload ? 'full' : 'quick'}, chunkGet=${chunkGet}): ${m.totalFiles} items (${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB, cached=${(m.cachedBytes / (1024 * 1024)).toFixed(1)} MiB)`);
+						resolve();
+					} else if (m.type === 'error') {
+						reject(new Error(m.message || 'OPFS indirme hatası'));
+					}
+				};
+				dlWorker.onerror = (err) => reject(new Error(err.message || 'OPFS Worker hatası'));
+				dlWorker.postMessage({ type: 'sync', jobs: dlJobs, headerJobs: headerJobs });
+			});
+		} finally {
+			dlWorker.terminate();
+			URL.revokeObjectURL(dlUrl);
+		}
+
+		await startWorker('opfs', workerFiles);
+		state.sparseIds.clear();
+		for (let i = 0; i < workerFiles.length; i++) {
+			if (workerFiles[i].sparse) state.sparseIds.add(i);
+		}
+		state.entries = entries;
+		state.simdataCache = Array.isArray(manifest.simdataCache) ? manifest.simdataCache.filter((s) => typeof s === 'string') : [];
+		state.fileCount = entries.length;
+		state.bigCount = bigCount;
+		state.totalBytes = totalBytes;
+		state.source = fullDownload ? 'opfs-full' : 'opfs-quick';
+		state.ready = entries.length > 0;
+		state.lastError = '';
+		state.generation++;
+		console.log(`BFME2WebFS ready (${state.source}): ${entries.length} files (${bigCount} .big, boot=${(bootBytes / (1024 * 1024)).toFixed(1)} MiB, chunkGet=${chunkGet})`);
+	}
+
+	async function connectRemoteUrl(rawInput, savePref) {
+		const pickBtn = document.getElementById('bfme2-pick-dir-btn');
+		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
+		const remoteBtn = document.getElementById('bfme2-remote-btn');
+		if (pickBtn) pickBtn.disabled = true;
+		if (reconnBtn) reconnBtn.disabled = true;
+		if (remoteBtn) remoteBtn.disabled = true;
+		try {
+			const { manifestUrl, filesBaseUrl, normalized } = resolveRemoteEndpoints(rawInput);
+			setPickerStatus('Uzak manifest.json indiriliyor...');
+			showProgressOverlay({
+				title: 'The Battle for Middle-earth II (v1.06)',
+				sub: 'Uzak dosya listesi (manifest.json) kontrol ediliyor...',
+				pct: 0,
+				stats: normalized,
+				file: '',
+				error: '',
+			});
+			let resp;
+			try {
+				resp = await fetch(manifestUrl, { mode: 'cors', cache: 'no-store' });
+			} catch (err) {
+				throw new Error('URL erişilemedi (CORS eksik veya bağlantı hatası). R2 CORS ayarlarında AllowedOrigins ve AllowedHeaders: ["Range"] ekli olmalı.');
+			}
+			if (!resp.ok) {
+				throw new Error(`manifest.json bulunamadı (HTTP ${resp.status}). Klasör kökünde manifest.json olduğundan emin olun.`);
+			}
+			const manifest = await resp.json();
+			if (!manifest || !Array.isArray(manifest.files) || manifest.files.length === 0) {
+				throw new Error('manifest.json geçersiz veya dosya listesi boş.');
+			}
+			const effectiveBase = (typeof manifest.filesBase === 'string' && manifest.filesBase.trim())
+				? new URL(manifest.filesBase, manifestUrl).toString()
+				: filesBaseUrl;
+
+			// Default: full OPFS persistent disk cache (1-time download, then PC-speed 0-stutter boot).
+			// Optional: ?quick=1 or checkbox for ~224 MiB quick boot, or ?stream=1 for direct HTTP streaming.
+			const params = new URLSearchParams(window.location.search);
+			const forceStream = !IS_WEBKIT_ENGINE && params.get('stream') === '1';
+			const quickCb = document.getElementById('bfme2-remote-quick');
+			const quickMode = !IS_WEBKIT_ENGINE && (params.get('quick') === '1' || Boolean(quickCb && quickCb.checked));
+			const fullDownload = !quickMode;
+			const canOpfs = !forceStream && (await hasOpfsSupport());
+
+			if (canOpfs) {
+				await syncRemoteToOpfsAndActivate(manifest, effectiveBase, fullDownload);
+			} else {
+				// Fallback: verify HTTP 206 Range + CORS for streaming mode
+				const probeItem = manifest.files.find((f) => f && f.size >= 32 && String(f.path || '').toLowerCase().endsWith('.big'))
+					|| manifest.files.find((f) => f && f.size >= 16);
+				if (probeItem) {
+					setPickerStatus('HTTP 206 Range + CORS desteği doğrulanıyor...');
+					const targetRel = (Array.isArray(probeItem.parts) && probeItem.parts.length > 0)
+						? String(probeItem.parts[0])
+						: String(probeItem.path);
+					const rel = targetRel.replace(/\\/g, '/').replace(/^\/+/, '');
+					const encoded = rel.split('/').map(encodeURIComponent).join('/');
+					const probeUrl = effectiveBase.replace(/\/+$/, '') + '/' + encoded;
+					const pResp = await fetch(probeUrl, {
+						mode: 'cors',
+						cache: 'no-store',
+						headers: { Range: 'bytes=0-15' },
+					});
+					if (pResp.status !== 206) {
+						throw new Error(`Sunucu HTTP 206 Partial Content döndürmedi (HTTP ${pResp.status}).`);
+					}
+				}
+				await activateHttpManifest(manifest, effectiveBase, 'http-remote');
+			}
+
+			if (savePref !== false) {
+				try {
+					localStorage.setItem(REMOTE_URL_LS_KEY, normalized);
+					const autoCb = document.getElementById('bfme2-remote-auto');
+					localStorage.setItem(REMOTE_AUTO_LS_KEY, !autoCb || autoCb.checked ? '1' : '0');
+				} catch (_) {}
+			}
+			setPickerStatus(`${state.bigCount} .big arşivi hazır — oyun açılıyor...`);
+			return true;
+		} catch (err) {
+			state.lastError = String(err && err.message ? err.message : err);
+			setPickerStatus('Hata: ' + state.lastError);
+			showProgressOverlay({
+				sub: 'Uzak dosya bağlantısında hata oluştu',
+				error: state.lastError,
+			});
+			setTimeout(() => {
+				if (!state.ready) hideProgressOverlay();
+			}, 4500);
+			console.error('BFME2WebFS connectRemoteUrl error:', err);
+			return false;
+		} finally {
+			if (pickBtn) pickBtn.disabled = false;
+			if (reconnBtn) reconnBtn.disabled = false;
+			if (remoteBtn) remoteBtn.disabled = false;
+		}
+	}
+
+	function setPickerStatus(msg) {
+		const el = document.getElementById('bfme2-picker-status');
+		if (el) el.textContent = msg;
+	}
+
+	function updateOverlayButtons() {
+		const reconn = document.getElementById('bfme2-reconnect-btn');
+		if (reconn) {
+			reconn.style.display = state.hasSavedHandle ? 'inline-block' : 'none';
+		}
+	}
+
+	async function pickFolderInteractive() {
+		const pickBtn = document.getElementById('bfme2-pick-dir-btn');
+		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
+		if (pickBtn) pickBtn.disabled = true;
+		if (reconnBtn) reconnBtn.disabled = true;
+		try {
+			if (typeof window.showDirectoryPicker === 'function') {
+				setPickerStatus('BFME2 v1.06 kurulum klasörünü seçin...');
+				const handle = await window.showDirectoryPicker({ id: 'bfme2-106', mode: 'read' });
+				setPickerStatus('Klasör taranıyor (dosyalar RAM\'e kopyalanmıyor)...');
+				const collected = [];
+				await collectDirectoryHandle(handle, '', collected);
+				await activateFileList(collected, 'fs-access');
+				state.savedHandle = handle;
+				state.hasSavedHandle = true;
+				await saveDirHandle(handle);
+				setPickerStatus(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`);
+			} else {
+				const input = document.getElementById('bfme2-webkit-input');
+				if (input) {
+					input.value = '';
+					input.click();
+				}
+			}
+		} catch (err) {
+			if (err && err.name === 'AbortError') {
+				setPickerStatus('Klasör seçimi iptal edildi. Tekrar denemek için düğmeye tıklayın.');
+			} else {
+				state.lastError = String(err && err.message ? err.message : err);
+				setPickerStatus('Hata: ' + state.lastError);
+				console.error('BFME2WebFS pickFolder error:', err);
+			}
+		} finally {
+			if (pickBtn) pickBtn.disabled = false;
+			if (reconnBtn) reconnBtn.disabled = false;
+			updateOverlayButtons();
+		}
+	}
+
+	async function reconnectSavedFolder() {
+		if (!state.savedHandle) return;
+		const pickBtn = document.getElementById('bfme2-pick-dir-btn');
+		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
+		if (pickBtn) pickBtn.disabled = true;
+		if (reconnBtn) reconnBtn.disabled = true;
+		try {
+			const perm = await state.savedHandle.requestPermission({ mode: 'read' });
+			if (perm !== 'granted') {
+				setPickerStatus('Okuma izni verilmedi.');
+				return;
+			}
+			setPickerStatus('Kayıtlı klasör taranıyor...');
+			const collected = [];
+			await collectDirectoryHandle(state.savedHandle, '', collected);
+			await activateFileList(collected, 'fs-access');
+			setPickerStatus(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`);
+		} catch (err) {
+			state.lastError = String(err && err.message ? err.message : err);
+			setPickerStatus('Yeniden bağlanma hatası: ' + state.lastError);
+		} finally {
+			if (pickBtn) pickBtn.disabled = false;
+			if (reconnBtn) reconnBtn.disabled = false;
+		}
+	}
+
+	window.addEventListener('DOMContentLoaded', () => {
+		const pickBtn = document.getElementById('bfme2-pick-dir-btn');
+		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
+		const wkInput = document.getElementById('bfme2-webkit-input');
+		const remoteInput = document.getElementById('bfme2-remote-url');
+		const remoteBtn = document.getElementById('bfme2-remote-btn');
+		const remoteAuto = document.getElementById('bfme2-remote-auto');
+		if (pickBtn) pickBtn.addEventListener('click', pickFolderInteractive);
+		if (reconnBtn) reconnBtn.addEventListener('click', reconnectSavedFolder);
+		if (remoteInput) {
+			try {
+				const params = new URLSearchParams(window.location.search);
+				const qData = params.get('data');
+				const savedUrl = localStorage.getItem(REMOTE_URL_LS_KEY) || '';
+				remoteInput.value = qData || savedUrl;
+				if (remoteAuto) {
+					const savedAuto = localStorage.getItem(REMOTE_AUTO_LS_KEY);
+					remoteAuto.checked = savedAuto === null ? true : savedAuto === '1';
+				}
+			} catch (_) {}
+			remoteInput.addEventListener('keydown', (ev) => {
+				if (ev.key === 'Enter') {
+					ev.preventDefault();
+					connectRemoteUrl(remoteInput.value, true).then((ok) => {
+						if (ok) hideProgressOverlay();
+					});
+				}
+			});
+		}
+		if (remoteBtn) {
+			remoteBtn.addEventListener('click', () => {
+				connectRemoteUrl(remoteInput ? remoteInput.value : '', true).then((ok) => {
+					if (ok) hideProgressOverlay();
+				});
+			});
+		}
+		const clearCacheBtn = document.getElementById('bfme2-clear-cache-btn');
+		if (clearCacheBtn) {
+			checkOpfsCacheInfo().then((info) => {
+				if (info.exists && info.files > 0) {
+					clearCacheBtn.style.display = 'inline';
+					clearCacheBtn.textContent = `Önbelleği Temizle (${info.files} dosya)`;
+				}
+			});
+			clearCacheBtn.addEventListener('click', clearOpfsCache);
+		}
+		if (wkInput) {
+			wkInput.addEventListener('change', async () => {
+				const files = Array.from(wkInput.files || []);
+				if (!files.length) return;
+				setPickerStatus('Klasör taranıyor...');
+				const collected = files.map((file) => {
+					const fullRel = file.webkitRelativePath || file.name;
+					const slash = fullRel.indexOf('/');
+					const rel = slash >= 0 ? fullRel.slice(slash + 1) : fullRel;
+					return {
+						path: rel,
+						size: file.size,
+						mtime: file.lastModified || DEFAULT_MTIME_MS,
+						file: file,
+					};
+				});
+				await activateFileList(collected, 'webkitdirectory');
+				setPickerStatus(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`);
+			});
+		}
+	});
+
+	window.BFME2WebFS = {
+		async initAuto() {
+			// 1. Check local dev/test HTTP Range manifest first
+			try {
+				const resp = await fetch('/__bfme2_fs__/manifest.json', { cache: 'no-store' });
+				if (resp.ok) {
+					const manifest = await resp.json();
+					if (manifest && Array.isArray(manifest.files) && manifest.files.length > 0) {
+						await activateHttpManifest(manifest, window.location.origin + '/__bfme2_fs__/files/', 'http-range');
+						return true;
+					}
+				}
+			} catch (_) {}
+
+			// 2. Check ?data=https://... URL parameter (e.g. personal Cloudflare R2 bucket)
+			try {
+				const params = new URLSearchParams(window.location.search);
+				const qData = (params.get('data') || '').trim();
+				if (qData) {
+					const ok = await connectRemoteUrl(qData, false);
+					if (ok) return true;
+				}
+			} catch (_) {}
+
+			// 3. Check saved remote URL with auto-connect enabled
+			try {
+				const savedUrl = (localStorage.getItem(REMOTE_URL_LS_KEY) || '').trim();
+				const savedAuto = localStorage.getItem(REMOTE_AUTO_LS_KEY);
+				if (savedUrl && savedAuto === '1') {
+					const ok = await connectRemoteUrl(savedUrl, false);
+					if (ok) return true;
+				}
+			} catch (_) {}
+
+			// 4. Check IndexedDB saved FileSystemDirectoryHandle
+			try {
+				const handle = await loadDirHandle();
+				if (handle) {
+					state.savedHandle = handle;
+					state.hasSavedHandle = true;
+					updateOverlayButtons();
+					if (typeof handle.queryPermission === 'function') {
+						const perm = await handle.queryPermission({ mode: 'read' });
+						if (perm === 'granted') {
+							const collected = [];
+							await collectDirectoryHandle(handle, '', collected);
+							await activateFileList(collected, 'fs-access');
+							return true;
+						}
+					}
+				}
+			} catch (_) {}
+			return false;
+		},
+
+		ensureMounted(FS, ERRNO_CODES) {
+			if (!state.ready || state.entries.length === 0) {
+				return false;
+			}
+			if (state.mountedGeneration === state.generation) {
+				return true;
+			}
+			try {
+				try {
+					FS.stat('/bfme2');
+				} catch (_) {
+					FS.mkdir('/bfme2');
+				}
+				try {
+					FS.unmount('/bfme2');
+				} catch (_) {}
+				const backend = createEmscriptenFSBackend(FS, ERRNO_CODES);
+				FS.mount(backend, { entries: state.entries }, '/bfme2');
+				// Pre-seed user://retail-md5-cache.tsv from remote manifest md5 digests so
+				// first-time remote R2 launch validates BIGF headers immediately without downloading all 3.5 GB.
+				// C++ MountRetailArchives still enforces pinned sizes, policy md5 equality, BIGF directory tables,
+				// and entry-checked Data1.big; any mismatch is automatically rehashed fail-closed.
+				try {
+					const md5Lines = [];
+					for (let i = 0; i < state.entries.length; i++) {
+						const e = state.entries[i];
+						if (e.md5 && e.md5.length === 32) {
+							const mtimeNs = (BigInt(Math.trunc(e.mtime || DEFAULT_MTIME_MS)) * 1000000n).toString();
+							md5Lines.push(`${e.md5}\t${e.size}\t${mtimeNs}\t/bfme2/${e.path}`);
+						}
+					}
+					if (md5Lines.length > 0) {
+						const dirs = ['/userfs', '/userfs/godot', '/userfs/godot/app_userdata', '/userfs/godot/app_userdata/OpenBFME'];
+						for (const d of dirs) {
+							try { FS.mkdir(d); } catch (_) {}
+						}
+						const cachePath = '/userfs/godot/app_userdata/OpenBFME/retail-md5-cache.tsv';
+						let existing = '';
+						try {
+							existing = FS.readFile(cachePath, { encoding: 'utf8' });
+						} catch (_) {}
+						const seen = new Set(existing.split('\n').filter(Boolean));
+						let added = 0;
+						for (const line of md5Lines) {
+							if (!seen.has(line)) {
+								seen.add(line);
+								added++;
+							}
+						}
+						if (added > 0) {
+							FS.writeFile(cachePath, Array.from(seen).join('\n') + '\n');
+							console.log(`BFME2WebFS pre-seeded ${added} md5 cache entries for instant remote mount`);
+						}
+					}
+					if (state.simdataCache && state.simdataCache.length > 0) {
+						const dirs = ['/userfs', '/userfs/godot', '/userfs/godot/app_userdata', '/userfs/godot/app_userdata/OpenBFME'];
+						for (const d of dirs) {
+							try { FS.mkdir(d); } catch (_) {}
+						}
+						const simPath = '/userfs/godot/app_userdata/OpenBFME/simdata-cache.tsv';
+						let existingSim = '';
+						try {
+							existingSim = FS.readFile(simPath, { encoding: 'utf8' });
+						} catch (_) {}
+						const seenSim = new Set(existingSim.split('\n').filter(Boolean));
+						let addedSim = 0;
+						for (const rawLine of state.simdataCache) {
+							const line = String(rawLine || '').trim();
+							if (/^[0-9a-f]{64}\t[0-9a-f]{32}$/i.test(line) && !seenSim.has(line)) {
+								seenSim.add(line);
+								addedSim++;
+							}
+						}
+						if (addedSim > 0) {
+							FS.writeFile(simPath, Array.from(seenSim).join('\n') + '\n');
+							console.log(`BFME2WebFS pre-seeded ${addedSim} simdata cache entry (skips 1 GB W3D.big full-scan on first match)`);
+						}
+					}
+				} catch (cacheErr) {
+					console.warn('BFME2WebFS md5 cache pre-seed skipped:', cacheErr);
+				}
+				state.mountedGeneration = state.generation;
+				console.log(`BFME2WebFS mounted /bfme2 (gen ${state.generation}, ${state.entries.length} files, ${state.bigCount} .big)`);
+				return true;
+			} catch (err) {
+				state.lastError = String(err && err.message ? err.message : err);
+				console.error('BFME2WebFS mount error:', err);
+				return false;
+			}
+		},
+
+		setPickerVisible(visible) {
+			const el = document.getElementById('bfme2-picker-overlay');
+			if (el) {
+				el.style.display = visible ? 'flex' : 'none';
+			}
+			updateOverlayButtons();
+		},
+
+		getState() {
+			return JSON.stringify({
+				ready: state.ready,
+				source: state.source,
+				generation: state.generation,
+				fileCount: state.fileCount,
+				bigCount: state.bigCount,
+				totalBytes: state.totalBytes,
+				hasSavedHandle: state.hasSavedHandle,
+				lastError: state.lastError,
+				workerCalls: state.stats.workerCalls,
+				bytesFromWorker: state.stats.bytesFromWorker,
+				cacheHits: state.stats.cacheHits,
+			});
+		},
+
+		pickFolder: pickFolderInteractive,
+		reconnectSavedFolder: reconnectSavedFolder,
+		connectRemoteUrl: connectRemoteUrl,
+		clearOpfsCache: clearOpfsCache,
+	};
+}());
+
+// BFME2Net (Faz 4 — Platform/Port layer): Virtual LAN over WebRTC DataChannels.
+// Backs GameNetwork/Transport.cpp's UDP class (via GameNetwork/WebRtcSocketBridge.h) so the
+// original BFME2 v1.06 LANAPI (LanLobby.apt, ports 8086..8093 + broadcast) and lockstep
+// Transport run unchanged between browsers without a game server.
+//
+// Signaling modes:
+//   1. HTTP signaling (default: same-origin /__bfme2_sig__ or custom ?sig=https://... Cloudflare Worker)
+//   2. Serverless BroadcastChannel fallback (same-browser tabs when no HTTP signaling endpoint is present)
+(function () {
+	const MAX_QUEUE_PER_SOCKET = 2048;
+	const VIRTUAL_NET_PREFIX = (10 << 24) | (77 << 16); // 10.77.0.N
+	const BROADCAST_IP = 0xFFFFFFFF;
+	const LOOPBACK_IP = 0x7F000001;
+	const DEFAULT_ICE_SERVERS = [
+		{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+	];
+
+	let getHeap = null;
+	let nextSocketId = 1;
+	let nextEphemeralPort = 49152;
+	const sockets = new Map(); // id -> { id, port, queue: [] }
+	const portToId = new Map(); // port -> id
+
+	const net = {
+		room: '',
+		mode: 'none', // 'none' | 'http' | 'broadcast'
+		sigBase: '/__bfme2_sig__',
+		sigExplicit: false,
+		iceMode: 'auto', // 'auto' | 'off' | 'relay'
+		iceServers: DEFAULT_ICE_SERVERS,
+		turnEnabled: false,
+		myPeerId: '',
+		myNum: 0,
+		myIp: 0,
+		pollTimer: null,
+		statsTimer: null,
+		bc: null,
+		peers: new Map(), // peerId -> { peerId, num, ip, pc, dc, pendingIce: [], iceRestarts: 0, localTypes: Set, remoteTypes: Set, selectedPair: null }
+		ipToPeer: new Map(), // virtualIp -> peer
+		stats: { txPackets: 0, rxPackets: 0, txBytes: 0, rxBytes: 0, dropped: 0 },
+	};
+
+	function ipToText(ip) {
+		const u = ip >>> 0;
+		return ((u >>> 24) & 255) + '.' + ((u >>> 16) & 255) + '.' + ((u >>> 8) & 255) + '.' + (u & 255);
+	}
+
+	function numToIp(num) {
+		return (VIRTUAL_NET_PREFIX | (num & 0xFF)) >>> 0;
+	}
+
+	function randomCode(len) {
+		const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+		const rnd = new Uint8Array(len);
+		crypto.getRandomValues(rnd);
+		let out = '';
+		for (let i = 0; i < len; i++) out += chars[rnd[i] % chars.length];
+		return out;
+	}
+
+	function openPeerCount() {
+		let n = 0;
+		for (const p of net.peers.values()) {
+			if (p.dc && p.dc.readyState === 'open') n++;
+		}
+		return n;
+	}
+
+	function parseCandidateType(candStr) {
+		if (!candStr) return '';
+		const m = /\btyp\s+(host|srflx|prflx|relay)\b/i.exec(String(candStr));
+		return m ? m[1].toLowerCase() : '';
+	}
+
+	function describeTransport(pair) {
+		if (!pair) return 'bağlandı';
+		const lt = pair.localType || '';
+		const rt = pair.remoteType || '';
+		let label = 'P2P';
+		if (lt === 'relay' || rt === 'relay') label = 'TURN Aktarmalı (relay)';
+		else if (lt === 'srflx' || rt === 'srflx' || lt === 'prflx' || rt === 'prflx') label = 'Doğrudan P2P (STUN)';
+		else if (lt === 'host' && rt === 'host') label = 'Yerel Ağ (host)';
+		if (typeof pair.rttMs === 'number' && isFinite(pair.rttMs)) {
+			label += ` — ${Math.round(pair.rttMs)} ms`;
+		}
+		return label;
+	}
+
+	async function refreshPeerStats() {
+		let changed = false;
+		for (const p of net.peers.values()) {
+			if (!p.pc || p.pc.connectionState === 'closed') continue;
+			try {
+				const report = await p.pc.getStats();
+				const localCands = new Map();
+				const remoteCands = new Map();
+				let activePair = null;
+				report.forEach((stat) => {
+					if (stat.type === 'local-candidate') localCands.set(stat.id, stat);
+					else if (stat.type === 'remote-candidate') remoteCands.set(stat.id, stat);
+					else if (stat.type === 'candidate-pair' && (stat.selected || stat.state === 'succeeded')) {
+						if (!activePair || stat.selected || (stat.nominated && !activePair.nominated)) {
+							activePair = stat;
+						}
+					}
+				});
+				if (activePair) {
+					const lc = localCands.get(activePair.localCandidateId);
+					const rc = remoteCands.get(activePair.remoteCandidateId);
+					const nextPair = {
+						localType: lc ? lc.candidateType : '',
+						remoteType: rc ? rc.candidateType : '',
+						protocol: lc ? lc.protocol : '',
+						rttMs: typeof activePair.currentRoundTripTime === 'number' ? activePair.currentRoundTripTime * 1000 : null,
+					};
+					if (JSON.stringify(p.selectedPair) !== JSON.stringify(nextPair)) {
+						p.selectedPair = nextPair;
+						changed = true;
+					}
+				}
+			} catch (_) {}
+		}
+		if (changed) updateRoomUI();
+	}
+
+	function updateRoomUI(extraMsg) {
+		const chip = document.getElementById('bfme2-room-chip');
+		const copyBtn = document.getElementById('bfme2-room-copy');
+		const codeInput = document.getElementById('bfme2-room-code');
+		const info = document.getElementById('bfme2-room-info');
+		const openPeers = openPeerCount();
+		if (chip) {
+			if (!net.room) {
+				chip.textContent = 'Oda: yok';
+			} else {
+				chip.textContent = `Oda: ${net.room} (${openPeers + 1} oyuncu)`;
+			}
+		}
+		if (copyBtn) {
+			copyBtn.disabled = !net.room;
+		}
+		if (codeInput && net.room && document.activeElement !== codeInput) {
+			codeInput.value = net.room;
+		}
+		if (info) {
+			if (extraMsg) {
+				info.textContent = extraMsg;
+			} else if (!net.room) {
+				info.textContent = 'Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.';
+			} else {
+				const peerLines = [];
+				for (const p of net.peers.values()) {
+					const st = p.dc && p.dc.readyState === 'open'
+						? describeTransport(p.selectedPair)
+						: (p.pc ? `ICE: ${p.pc.iceConnectionState}` : 'bekliyor');
+					peerLines.push(`  #${p.num} (${ipToText(p.ip)}): ${st}`);
+				}
+				const turnTag = net.turnEnabled ? ' + TURN' : '';
+				info.textContent =
+					`Oda: ${net.room} (${net.mode}${turnTag})\n` +
+					`Sanal IP: ${ipToText(net.myIp)} | Açık WebRTC: ${openPeers}/${net.peers.size}\n` +
+					(peerLines.length ? peerLines.join('\n') + '\n' : '') +
+					`Oyunda Çok Oyunculu → Ağ (LAN) ekranından maç kurun veya katılın.`;
+			}
+		}
+	}
+
+	function deliverLocal(fromIp, fromPort, dstPort, bytes) {
+		const targetId = portToId.get(dstPort & 0xFFFF);
+		if (!targetId) return;
+		const sock = sockets.get(targetId);
+		if (!sock) return;
+		if (sock.queue.length >= MAX_QUEUE_PER_SOCKET) {
+			net.stats.dropped++;
+			return;
+		}
+		sock.queue.push({
+			fromIp: fromIp >>> 0,
+			fromPort: fromPort & 0xFFFF,
+			bytes: bytes,
+		});
+		net.stats.rxPackets++;
+		net.stats.rxBytes += bytes.byteLength;
+	}
+
+	function onDataChannelMessage(peer, data) {
+		let bytes;
+		if (data instanceof ArrayBuffer) {
+			bytes = new Uint8Array(data);
+		} else if (ArrayBuffer.isView(data)) {
+			bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+		} else {
+			return;
+		}
+		if (bytes.byteLength < 4) return;
+		const srcPort = bytes[0] | (bytes[1] << 8);
+		const dstPort = bytes[2] | (bytes[3] << 8);
+		const payload = bytes.subarray(4);
+		deliverLocal(peer.ip, srcPort, dstPort, payload);
+	}
+
+	function attachDataChannel(peer, dc) {
+		peer.dc = dc;
+		dc.binaryType = 'arraybuffer';
+		dc.onopen = () => {
+			console.log(`BFME2Net: DataChannel open with peer #${peer.num} (${ipToText(peer.ip)}, room ${net.room})`);
+			refreshPeerStats();
+			updateRoomUI();
+		};
+		dc.onclose = () => {
+			console.log(`BFME2Net: DataChannel closed with peer #${peer.num} (${ipToText(peer.ip)})`);
+			updateRoomUI();
+		};
+		dc.onerror = (err) => {
+			console.warn(`BFME2Net: DataChannel error with peer #${peer.num}:`, err);
+		};
+		dc.onmessage = (ev) => onDataChannelMessage(peer, ev.data);
+	}
+
+	// ---- Reliable ordered 'bfme2-sync' DataChannel for WebRTC LAN live rejoin ----
+	const RESUME_KEY_PREFIX = 'bfme2_mp_resume_v1:';
+	const PEER_NUM_KEY_PREFIX = 'bfme2_peer_num_v1:';
+	const RESUME_MAX_AGE_MS = 10 * 60 * 1000;
+	const SYNC_CHUNK_CHARS = 40000;
+	let syncMsgSeq = 1;
+	const syncState = {
+		activeProbe: null,       // { gameId, slot, generation } while rejoining
+		pendingProbes: [],       // [{ peerNum, gameId, slot, generation }] for live host/peer
+		incomingJournal: null,   // latest { peerNum, gameId, frame, journalB64 } for rejoining peer
+		liveEvents: [],          // [{ peerNum, gameId, slot }]
+		rxChunks: new Map(),     // peerNum:id -> { total, received, parts[] }
+	};
+
+	function getStableClientId() {
+		try {
+			let id = sessionStorage.getItem('bfme2_client_id');
+			if (!id) {
+				id = (crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : (Date.now().toString(36) + Math.random().toString(36).slice(2))).slice(0, 24);
+				sessionStorage.setItem('bfme2_client_id', id);
+			}
+			return id;
+		} catch (_) {
+			return '';
+		}
+	}
+
+	function resumeStorageKey(roomCode) {
+		const code = String(roomCode || net.room || '').trim().toUpperCase();
+		return code ? (RESUME_KEY_PREFIX + code) : '';
+	}
+
+	function readStoredResume(roomCode) {
+		const key = resumeStorageKey(roomCode);
+		if (!key) return null;
+		try {
+			const raw = localStorage.getItem(key);
+			if (!raw) return null;
+			const obj = JSON.parse(raw);
+			if (!obj || typeof obj !== 'object' || !obj.startB64 || !obj.gameId) return null;
+			if (Date.now() - Number(obj.savedAt || 0) > RESUME_MAX_AGE_MS) {
+				localStorage.removeItem(key);
+				return null;
+			}
+			return obj;
+		} catch (_) {
+			return null;
+		}
+	}
+
+	function sendSyncObject(peer, obj) {
+		if (!peer || !peer.syncDc || peer.syncDc.readyState !== 'open') return false;
+		const text = JSON.stringify(obj);
+		try {
+			if (text.length <= SYNC_CHUNK_CHARS) {
+				peer.syncDc.send(text);
+				return true;
+			}
+			const id = syncMsgSeq++;
+			const total = Math.ceil(text.length / SYNC_CHUNK_CHARS);
+			for (let i = 0; i < total; i++) {
+				const slice = text.slice(i * SYNC_CHUNK_CHARS, (i + 1) * SYNC_CHUNK_CHARS);
+				peer.syncDc.send(JSON.stringify({ _chunk: 1, id: id, idx: i, total: total, data: slice }));
+			}
+			return true;
+		} catch (err) {
+			console.warn('BFME2Net sync send error:', err);
+			return false;
+		}
+	}
+
+	function handleSyncObject(peer, msg) {
+		if (!msg || typeof msg !== 'object') return;
+		if (msg._chunk) {
+			const k = `${peer.num}:${msg.id}`;
+			let entry = syncState.rxChunks.get(k);
+			if (!entry) {
+				entry = { total: msg.total, received: 0, parts: new Array(msg.total) };
+				syncState.rxChunks.set(k, entry);
+			}
+			if (msg.idx >= 0 && msg.idx < entry.total && entry.parts[msg.idx] === undefined) {
+				entry.parts[msg.idx] = msg.data;
+				entry.received++;
+			}
+			if (entry.received >= entry.total) {
+				syncState.rxChunks.delete(k);
+				try {
+					handleSyncObject(peer, JSON.parse(entry.parts.join('')));
+				} catch (e) {
+					console.warn('BFME2Net sync reassemble error:', e);
+				}
+			}
+			return;
+		}
+		if (msg.type === 'rejoin-probe') {
+			syncState.pendingProbes.push({
+				peerNum: peer.num,
+				gameId: String(msg.gameId || ''),
+				slot: Number(msg.slot) | 0,
+				generation: Number(msg.generation) | 0,
+			});
+			console.log(`BFME2Net: received rejoin-probe from peer #${peer.num} (slot ${msg.slot}, gen ${msg.generation})`);
+		} else if (msg.type === 'rejoin-journal') {
+			syncState.incomingJournal = {
+				peerNum: peer.num,
+				gameId: String(msg.gameId || ''),
+				frame: Number(msg.frame) | 0,
+				journalB64: String(msg.journalB64 || ''),
+			};
+		} else if (msg.type === 'rejoin-live') {
+			syncState.liveEvents.push({
+				peerNum: peer.num,
+				gameId: String(msg.gameId || ''),
+				slot: Number(msg.slot) | 0,
+			});
+		}
+	}
+
+	function attachSyncChannel(peer, dc) {
+		peer.syncDc = dc;
+		dc.onopen = () => {
+			console.log(`BFME2Net: SyncChannel open with peer #${peer.num} (room ${net.room})`);
+			if (syncState.activeProbe) {
+				sendSyncObject(peer, {
+					type: 'rejoin-probe',
+					gameId: syncState.activeProbe.gameId,
+					slot: syncState.activeProbe.slot,
+					generation: syncState.activeProbe.generation,
+				});
+			}
+		};
+		dc.onmessage = (ev) => {
+			if (typeof ev.data !== 'string') return;
+			try {
+				handleSyncObject(peer, JSON.parse(ev.data));
+			} catch (_) {}
+		};
+	}
+
+	async function sendSignal(targetPeerId, type, payload) {
+		if (!net.room || !net.myPeerId) return;
+		if (net.mode === 'http') {
+			try {
+				await fetch(net.sigBase + '/signal', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						room: net.room,
+						peerId: net.myPeerId,
+						to: targetPeerId,
+						type: type,
+						payload: payload,
+					}),
+				});
+			} catch (err) {
+				console.warn('BFME2Net signal error:', err);
+			}
+		} else if (net.mode === 'broadcast' && net.bc) {
+			net.bc.postMessage({
+				kind: 'sig',
+				room: net.room,
+				from: net.myPeerId,
+				fromNum: net.myNum,
+				to: targetPeerId,
+				type: type,
+				payload: payload,
+			});
+		}
+	}
+
+	function removePeer(peerId) {
+		const p = net.peers.get(peerId);
+		if (!p) return;
+		net.peers.delete(peerId);
+		if (net.ipToPeer.get(p.ip) === p) {
+			net.ipToPeer.delete(p.ip);
+		}
+		try { if (p.syncDc) p.syncDc.close(); } catch (_) {}
+		try { if (p.dc) p.dc.close(); } catch (_) {}
+		try { if (p.pc) p.pc.close(); } catch (_) {}
+		updateRoomUI();
+	}
+
+	function ensurePeer(peerId, peerNum) {
+		if (!peerId || peerId === net.myPeerId) return null;
+		let peer = net.peers.get(peerId);
+		if (peer) return peer;
+
+		const ip = numToIp(peerNum);
+		const oldByIp = net.ipToPeer.get(ip);
+		if (oldByIp && oldByIp.peerId !== peerId) {
+			removePeer(oldByIp.peerId);
+		}
+		const rtcConfig = { iceServers: net.iceServers };
+		if (net.iceMode === 'relay') {
+			rtcConfig.iceTransportPolicy = 'relay';
+		}
+		const pc = new RTCPeerConnection(rtcConfig);
+		peer = {
+			peerId: peerId,
+			num: peerNum,
+			ip: ip,
+			pc: pc,
+			dc: null,
+			syncDc: null,
+			pendingIce: [],
+			iceRestarts: 0,
+			localTypes: new Set(),
+			remoteTypes: new Set(),
+			selectedPair: null,
+		};
+		net.peers.set(peerId, peer);
+		net.ipToPeer.set(ip, peer);
+
+		pc.onicecandidate = (ev) => {
+			if (ev.candidate) {
+				const typ = ev.candidate.type || parseCandidateType(ev.candidate.candidate);
+				if (typ) peer.localTypes.add(typ);
+				sendSignal(peerId, 'ice', ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+			}
+		};
+		pc.ondatachannel = (ev) => {
+			if (ev.channel && ev.channel.label === 'bfme2-sync') {
+				attachSyncChannel(peer, ev.channel);
+			} else {
+				attachDataChannel(peer, ev.channel);
+			}
+		};
+		pc.oniceconnectionstatechange = () => {
+			const st = pc.iceConnectionState;
+			if (st === 'connected' || st === 'completed') {
+				refreshPeerStats();
+			} else if (st === 'failed' && net.myNum > 0 && net.myNum < peerNum && peer.iceRestarts < 2) {
+				peer.iceRestarts++;
+				console.warn(`BFME2Net: ICE failed with peer #${peer.num}, restarting ICE (#${peer.iceRestarts})`);
+				pc.createOffer({ iceRestart: true })
+					.then((offer) => pc.setLocalDescription(offer))
+					.then(() => sendSignal(peerId, 'offer', pc.localDescription))
+					.catch((err) => console.warn('BFME2Net ICE restart error:', err));
+			}
+			updateRoomUI();
+		};
+		pc.onconnectionstatechange = () => {
+			if (pc.connectionState === 'connected') {
+				refreshPeerStats();
+			}
+			if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+				updateRoomUI();
+			}
+		};
+
+		// Deterministic offerer rule: lower peerNum creates both UDP-like and reliable sync DataChannels.
+		if (net.myNum > 0 && net.myNum < peerNum) {
+			const dc = pc.createDataChannel('bfme2-udp', { ordered: false, maxRetransmits: 0 });
+			attachDataChannel(peer, dc);
+			const sdc = pc.createDataChannel('bfme2-sync', { ordered: true });
+			attachSyncChannel(peer, sdc);
+			pc.createOffer()
+				.then((offer) => pc.setLocalDescription(offer))
+				.then(() => sendSignal(peerId, 'offer', pc.localDescription))
+				.catch((err) => console.warn('BFME2Net offer error:', err));
+		}
+		updateRoomUI();
+		return peer;
+	}
+
+	async function flushPendingIce(peer) {
+		if (!peer.pc.remoteDescription || !peer.pendingIce.length) return;
+		const list = peer.pendingIce.splice(0);
+		for (const cand of list) {
+			try {
+				await peer.pc.addIceCandidate(cand);
+			} catch (err) {
+				console.warn('BFME2Net addIceCandidate error:', err);
+			}
+		}
+	}
+
+	async function handleSignalMessage(msg) {
+		if (!msg || !msg.type) return;
+		if (msg.type === 'peer-joined') {
+			ensurePeer(msg.peerId, msg.peerNum);
+			return;
+		}
+		if (msg.type === 'peer-left') {
+			removePeer(msg.peerId);
+			return;
+		}
+		if (msg.type === 'offer') {
+			const peer = ensurePeer(msg.from, msg.fromNum);
+			if (!peer) return;
+			try {
+				await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.payload));
+				await flushPendingIce(peer);
+				const answer = await peer.pc.createAnswer();
+				await peer.pc.setLocalDescription(answer);
+				await sendSignal(msg.from, 'answer', peer.pc.localDescription);
+			} catch (err) {
+				console.warn('BFME2Net handle offer error:', err);
+			}
+			return;
+		}
+		if (msg.type === 'answer') {
+			const peer = net.peers.get(msg.from);
+			if (!peer) return;
+			try {
+				await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.payload));
+				await flushPendingIce(peer);
+			} catch (err) {
+				console.warn('BFME2Net handle answer error:', err);
+			}
+			return;
+		}
+		if (msg.type === 'ice') {
+			const peer = net.peers.get(msg.from);
+			if (!peer || !msg.payload) return;
+			const rtyp = msg.payload.type || parseCandidateType(msg.payload.candidate);
+			if (rtyp) peer.remoteTypes.add(rtyp);
+			const cand = new RTCIceCandidate(msg.payload);
+			if (peer.pc.remoteDescription) {
+				try {
+					await peer.pc.addIceCandidate(cand);
+				} catch (err) {
+					console.warn('BFME2Net addIceCandidate error:', err);
+				}
+			} else {
+				peer.pendingIce.push(cand);
+			}
+		}
+	}
+
+	function schedulePoll() {
+		if (net.mode !== 'http' || !net.room || !net.myPeerId) return;
+		const interval = openPeerCount() > 0 && openPeerCount() === net.peers.size ? 2500 : 120;
+		net.pollTimer = setTimeout(async () => {
+			if (net.mode !== 'http' || !net.room || !net.myPeerId) return;
+			try {
+				const url = `${net.sigBase}/poll?room=${encodeURIComponent(net.room)}&peerId=${encodeURIComponent(net.myPeerId)}`;
+				const resp = await fetch(url, { cache: 'no-store' });
+				if (resp.ok) {
+					const data = await resp.json();
+					if (data && Array.isArray(data.messages)) {
+						for (const m of data.messages) {
+							await handleSignalMessage(m);
+						}
+					}
+				} else if (resp.status === 404) {
+					// Never tear down active P2P WebRTC DataChannels during a live match!
+					if (openPeerCount() > 0) {
+						console.warn(`BFME2Net: signaling returned 404 while ${openPeerCount()} P2P channel(s) are open; keeping live WebRTC session intact.`);
+						return;
+					}
+					const savedRoom = net.room;
+					console.warn(`BFME2Net: signaling session expired (404), rejoining room ${savedRoom}...`);
+					setTimeout(() => {
+						if (net.room === savedRoom && net.mode === 'http' && openPeerCount() === 0) {
+							joinRoom(savedRoom);
+						}
+					}, 1000);
+					return;
+				}
+			} catch (_) {}
+			schedulePoll();
+		}, interval);
+	}
+
+	function leaveRoomSync() {
+		if (net.pollTimer) {
+			clearTimeout(net.pollTimer);
+			net.pollTimer = null;
+		}
+		if (net.statsTimer) {
+			clearInterval(net.statsTimer);
+			net.statsTimer = null;
+		}
+		if (net.mode === 'http' && net.room && net.myPeerId) {
+			try {
+				navigator.sendBeacon(
+					net.sigBase + '/leave',
+					new Blob([JSON.stringify({ room: net.room, peerId: net.myPeerId })], { type: 'application/json' })
+				);
+			} catch (_) {}
+		}
+		if (net.bc) {
+			try {
+				net.bc.postMessage({ kind: 'leave', room: net.room, peerId: net.myPeerId });
+				net.bc.close();
+			} catch (_) {}
+			net.bc = null;
+		}
+		for (const pid of Array.from(net.peers.keys())) {
+			removePeer(pid);
+		}
+		net.room = '';
+		net.mode = 'none';
+		net.myPeerId = '';
+		net.myNum = 0;
+		net.myIp = 0;
+		updateRoomUI();
+	}
+
+	function joinBroadcastFallback(roomCode) {
+		if (typeof BroadcastChannel === 'undefined') {
+			updateRoomUI('Signaling sunucusuna ulaşılamadı ve BroadcastChannel desteklenmiyor.');
+			return false;
+		}
+		const peerId = randomCode(12);
+		// Pick a deterministic-ish random peerNum in 2..240; collide-free on hello
+		const rnd = new Uint8Array(1);
+		crypto.getRandomValues(rnd);
+		const myNum = 2 + (rnd[0] % 230);
+		net.room = roomCode;
+		net.mode = 'broadcast';
+		net.myPeerId = peerId;
+		net.myNum = myNum;
+		net.myIp = numToIp(myNum);
+		const bc = new BroadcastChannel('bfme2-webrtc-room-' + roomCode);
+		net.bc = bc;
+		bc.onmessage = (ev) => {
+			const m = ev.data;
+			if (!m || m.room !== net.room) return;
+			if (m.kind === 'hello' && m.peerId !== net.myPeerId) {
+				bc.postMessage({ kind: 'welcome', room: net.room, to: m.peerId, peerId: net.myPeerId, peerNum: net.myNum });
+				ensurePeer(m.peerId, m.peerNum);
+			} else if (m.kind === 'welcome' && m.to === net.myPeerId) {
+				ensurePeer(m.peerId, m.peerNum);
+			} else if (m.kind === 'leave' && m.peerId !== net.myPeerId) {
+				removePeer(m.peerId);
+			} else if (m.kind === 'sig' && m.to === net.myPeerId) {
+				handleSignalMessage(m);
+			}
+		};
+		bc.postMessage({ kind: 'hello', room: net.room, peerId: net.myPeerId, peerNum: net.myNum });
+		console.log(`BFME2Net joined room ${roomCode} (broadcast fallback) as #${myNum} (${ipToText(net.myIp)})`);
+		updateRoomUI();
+		return true;
+	}
+
+	async function resolveDeployConfig() {
+		if (net.sigExplicit) return;
+		try {
+			const resp = await fetch('/bfme2-deploy.json', { cache: 'no-store' });
+			if (resp.ok) {
+				const cfg = await resp.json();
+				if (cfg && typeof cfg.signalingBase === 'string' && cfg.signalingBase.trim()) {
+					net.sigBase = cfg.signalingBase.trim().replace(/\/+$/, '');
+				}
+			}
+		} catch (_) {}
+	}
+
+	async function fetchDynamicIceServers() {
+		if (net.iceMode === 'off') {
+			net.iceServers = [];
+			net.turnEnabled = false;
+			return;
+		}
+		try {
+			const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+			const tid = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+			const resp = await fetch(net.sigBase + '/ice', {
+				cache: 'no-store',
+				signal: ctrl ? ctrl.signal : undefined,
+			});
+			if (tid) clearTimeout(tid);
+			if (resp.ok) {
+				const data = await resp.json();
+				if (data && data.ok && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+					net.iceServers = data.iceServers;
+					net.turnEnabled = Boolean(data.turnEnabled);
+					console.log(`BFME2Net ICE config loaded: ${net.iceServers.length} server group(s), turnEnabled=${net.turnEnabled}`);
+					return;
+				}
+			}
+		} catch (_) {}
+		net.iceServers = DEFAULT_ICE_SERVERS;
+		net.turnEnabled = false;
+	}
+
+	async function joinRoom(rawCode) {
+		const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+		if (code.length < 2) {
+			updateRoomUI('Geçerli bir oda kodu girin (en az 2 karakter).');
+			return false;
+		}
+		leaveRoomSync();
+		updateRoomUI(`Oda ${code} bağlanıyor...`);
+		await resolveDeployConfig();
+		await fetchDynamicIceServers();
+
+		let preferredNum = 0;
+		try {
+			const storedResume = readStoredResume(code);
+			if (storedResume && storedResume.peerNum) {
+				preferredNum = Number(storedResume.peerNum) | 0;
+			} else {
+				preferredNum = Number(sessionStorage.getItem(PEER_NUM_KEY_PREFIX + code) || 0) | 0;
+			}
+		} catch (_) {}
+		const clientId = getStableClientId();
+
+		try {
+			const resp = await fetch(net.sigBase + '/join', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ room: code, preferredNum: preferredNum, clientId: clientId }),
+			});
+			if (resp.ok) {
+				const data = await resp.json();
+				if (data && data.ok) {
+					net.room = data.room;
+					net.mode = 'http';
+					net.myPeerId = data.peerId;
+					net.myNum = data.peerNum;
+					net.myIp = numToIp(data.peerNum);
+					try { sessionStorage.setItem(PEER_NUM_KEY_PREFIX + net.room, String(net.myNum)); } catch (_) {}
+					console.log(`BFME2Net joined room ${net.room} (http, sig=${net.sigBase}) as #${net.myNum} (${ipToText(net.myIp)}), existing peers: ${(data.peers || []).length}`);
+					for (const p of (data.peers || [])) {
+						ensurePeer(p.peerId, p.peerNum);
+					}
+					updateRoomUI();
+					schedulePoll();
+					net.statsTimer = setInterval(refreshPeerStats, 3000);
+					return true;
+				}
+			}
+		} catch (err) {
+			console.warn('BFME2Net HTTP signaling unavailable, trying BroadcastChannel fallback:', err);
+		}
+		return joinBroadcastFallback(code);
+	}
+
+	function setRoomUrl(code) {
+		try {
+			const u = new URL(window.location.href);
+			if (code) u.searchParams.set('room', code);
+			else u.searchParams.delete('room');
+			window.history.replaceState(null, '', u.toString());
+			return u.toString();
+		} catch (_) {
+			return window.location.href;
+		}
+	}
+
+	window.addEventListener('beforeunload', leaveRoomSync);
+
+	window.addEventListener('DOMContentLoaded', () => {
+		const params = new URLSearchParams(window.location.search);
+		const customSig = params.get('sig');
+		if (customSig) {
+			net.sigBase = customSig.replace(/\/+$/, '');
+			net.sigExplicit = true;
+		}
+		const iceParam = params.get('ice');
+		if (iceParam === 'off') {
+			net.iceMode = 'off';
+			net.iceServers = [];
+		} else if (iceParam === 'relay') {
+			net.iceMode = 'relay';
+		}
+
+		const root = document.getElementById('bfme2-room');
+		const chip = document.getElementById('bfme2-room-chip');
+		const createBtn = document.getElementById('bfme2-room-create');
+		const copyBtn = document.getElementById('bfme2-room-copy');
+		const joinBtn = document.getElementById('bfme2-room-join');
+		const codeInput = document.getElementById('bfme2-room-code');
+
+		if (chip && root) {
+			chip.addEventListener('click', () => root.classList.toggle('open'));
+		}
+		if (createBtn) {
+			createBtn.addEventListener('click', () => {
+				const code = randomCode(6);
+				setRoomUrl(code);
+				if (codeInput) codeInput.value = code;
+				joinRoom(code);
+			});
+		}
+		if (joinBtn) {
+			joinBtn.addEventListener('click', () => {
+				const code = (codeInput ? codeInput.value : '').trim().toUpperCase();
+				if (code) {
+					setRoomUrl(code);
+					joinRoom(code);
+				}
+			});
+		}
+		if (copyBtn) {
+			copyBtn.addEventListener('click', async () => {
+				if (!net.room) return;
+				const url = setRoomUrl(net.room);
+				try {
+					await navigator.clipboard.writeText(url);
+					updateRoomUI(`Oda bağlantısı kopyalandı: ${net.room}`);
+				} catch (_) {
+					updateRoomUI(`Bağlantı: ${url}`);
+				}
+			});
+		}
+
+		const autoRoom = params.get('room');
+		if (autoRoom) {
+			if (codeInput) codeInput.value = autoRoom.trim().toUpperCase();
+			joinRoom(autoRoom);
+		}
+	});
+
+	window.BFME2Net = {
+		installHeap(fn) {
+			getHeap = fn;
+		},
+
+		bind(port) {
+			let p = (port | 0) & 0xFFFF;
+			if (p === 0) {
+				for (let tries = 0; tries < 16384; tries++) {
+					const cand = nextEphemeralPort;
+					nextEphemeralPort = nextEphemeralPort >= 65000 ? 49152 : nextEphemeralPort + 1;
+					if (!portToId.has(cand)) {
+						p = cand;
+						break;
+					}
+				}
+				if (p === 0) return -1;
+			} else if (portToId.has(p)) {
+				return -1;
+			}
+			const id = nextSocketId++;
+			sockets.set(id, { id: id, port: p, queue: [] });
+			portToId.set(p, id);
+			return id;
+		},
+
+		close(id) {
+			const sock = sockets.get(id);
+			if (!sock) return;
+			sockets.delete(id);
+			if (portToId.get(sock.port) === id) {
+				portToId.delete(sock.port);
+			}
+		},
+
+		port(id) {
+			const sock = sockets.get(id);
+			return sock ? sock.port : 0;
+		},
+
+		localIp() {
+			return net.myIp >>> 0;
+		},
+
+		send(id, dstIp, dstPort, dataPtr, size) {
+			const sock = sockets.get(id);
+			if (!sock || !getHeap) return 0;
+			const ip = dstIp >>> 0;
+			const port = dstPort & 0xFFFF;
+			const len = size >>> 0;
+			const heap = getHeap();
+			// Copy out of SharedArrayBuffer before DataChannel.send (WebRTC rejects shared views)
+			const payload = heap.slice(dataPtr >>> 0, (dataPtr >>> 0) + len);
+
+			if (ip === LOOPBACK_IP || (net.myIp !== 0 && ip === net.myIp)) {
+				deliverLocal(net.myIp || LOOPBACK_IP, sock.port, port, payload);
+				net.stats.txPackets++;
+				net.stats.txBytes += len;
+				return 1;
+			}
+
+			const frame = new Uint8Array(4 + len);
+			frame[0] = sock.port & 0xFF;
+			frame[1] = (sock.port >>> 8) & 0xFF;
+			frame[2] = port & 0xFF;
+			frame[3] = (port >>> 8) & 0xFF;
+			frame.set(payload, 4);
+
+			if (ip === BROADCAST_IP) {
+				for (const peer of net.peers.values()) {
+					if (peer.dc && peer.dc.readyState === 'open') {
+						try {
+							peer.dc.send(frame);
+							net.stats.txPackets++;
+							net.stats.txBytes += len;
+						} catch (_) {}
+					}
+				}
+				return 1;
+			}
+
+			const peer = net.ipToPeer.get(ip);
+			if (peer && peer.dc && peer.dc.readyState === 'open') {
+				try {
+					peer.dc.send(frame);
+					net.stats.txPackets++;
+					net.stats.txBytes += len;
+				} catch (_) {}
+			}
+			return 1;
+		},
+
+		recv(id, dataPtr, capacity, metaPtr) {
+			const sock = sockets.get(id);
+			if (!sock || !sock.queue.length || !getHeap) return -1;
+			const pkt = sock.queue.shift();
+			const heap = getHeap();
+			const n = Math.min(pkt.bytes.byteLength, capacity >>> 0);
+			heap.set(pkt.bytes.subarray(0, n), dataPtr >>> 0);
+			const dv = new DataView(heap.buffer, heap.byteOffset + (metaPtr >>> 0), 8);
+			dv.setUint32(0, pkt.fromIp >>> 0, true);
+			dv.setUint32(4, pkt.fromPort >>> 0, true);
+			return n;
+		},
+
+		joinRoom: joinRoom,
+		leaveRoom: leaveRoomSync,
+		getDefaultNick() {
+			try {
+				const saved = (localStorage.getItem('bfme2_lan_nickname') || '').trim();
+				if (saved) return saved.slice(0, 12);
+			} catch (_) {}
+			if (net.myNum > 0) {
+				return ('Player ' + net.myNum).slice(0, 12);
+			}
+			let randNum = 0;
+			try {
+				randNum = Number(sessionStorage.getItem('bfme2_lan_rand_num') || 0) | 0;
+				if (!randNum) {
+					randNum = 100 + Math.floor(Math.random() * 900);
+					sessionStorage.setItem('bfme2_lan_rand_num', String(randNum));
+				}
+			} catch (_) {
+				randNum = 100 + Math.floor(Math.random() * 900);
+			}
+			return ('Player ' + randNum).slice(0, 12);
+		},
+		saveNick(nick) {
+			try {
+				const clean = String(nick || '').trim().slice(0, 12);
+				if (clean && !/^Player\s+\d+$/i.test(clean)) {
+					localStorage.setItem('bfme2_lan_nickname', clean);
+				}
+			} catch (_) {}
+		},
+		setChipVisible(visible) {
+			const el = document.getElementById('bfme2-room');
+			if (el) el.style.display = visible ? 'block' : 'none';
+		},
+		saveResume(jsonStr) {
+			try {
+				const obj = JSON.parse(String(jsonStr || '{}'));
+				const code = String(obj.room || net.room || '').trim().toUpperCase();
+				if (!code || !obj.startB64 || !obj.gameId) return 0;
+				obj.room = code;
+				obj.peerNum = net.myNum || Number(obj.peerNum || 0) || 1;
+				obj.savedAt = Date.now();
+				localStorage.setItem(RESUME_KEY_PREFIX + code, JSON.stringify(obj));
+				try { sessionStorage.setItem(PEER_NUM_KEY_PREFIX + code, String(obj.peerNum)); } catch (_) {}
+				return 1;
+			} catch (e) {
+				console.warn('BFME2Net saveResume error:', e);
+				return 0;
+			}
+		},
+		updateResumeJournal(frame, journalB64) {
+			const key = resumeStorageKey(net.room);
+			if (!key || !journalB64) return 0;
+			try {
+				const raw = localStorage.getItem(key);
+				if (!raw) return 0;
+				const obj = JSON.parse(raw);
+				obj.lastFrame = Number(frame) | 0;
+				obj.journalB64 = String(journalB64);
+				obj.savedAt = Date.now();
+				localStorage.setItem(key, JSON.stringify(obj));
+				return 1;
+			} catch (_) {
+				return 0;
+			}
+		},
+		clearResume() {
+			const key = resumeStorageKey(net.room);
+			if (key) {
+				try { localStorage.removeItem(key); } catch (_) {}
+			}
+			syncState.activeProbe = null;
+			return 1;
+		},
+		getResumeState() {
+			const params = new URLSearchParams(window.location.search);
+			const room = String(net.room || params.get('room') || '').trim().toUpperCase();
+			const obj = readStoredResume(room);
+			if (!obj) return '';
+			return JSON.stringify(obj);
+		},
+		bumpResumeGeneration() {
+			const key = resumeStorageKey(net.room);
+			if (!key) return 2;
+			try {
+				const raw = localStorage.getItem(key);
+				if (!raw) return 2;
+				const obj = JSON.parse(raw);
+				obj.generation = Math.max(2, (Number(obj.generation || 1) | 0) + 1);
+				obj.savedAt = Date.now();
+				localStorage.setItem(key, JSON.stringify(obj));
+				return obj.generation;
+			} catch (_) {
+				return 2;
+			}
+		},
+		sendRejoinProbe(gameId, slot, generation) {
+			syncState.activeProbe = {
+				gameId: String(gameId || ''),
+				slot: Number(slot) | 0,
+				generation: Number(generation) | 0,
+			};
+			let sent = 0;
+			for (const peer of net.peers.values()) {
+				if (sendSyncObject(peer, {
+					type: 'rejoin-probe',
+					gameId: syncState.activeProbe.gameId,
+					slot: syncState.activeProbe.slot,
+					generation: syncState.activeProbe.generation,
+				})) {
+					sent++;
+				}
+			}
+			return sent;
+		},
+		clearRejoinProbe() {
+			syncState.activeProbe = null;
+		},
+		takePendingRejoinProbes() {
+			if (!syncState.pendingProbes.length) return '';
+			const out = syncState.pendingProbes.splice(0);
+			return JSON.stringify(out);
+		},
+		sendRejoinJournalTo(peerNum, gameId, frame, journalB64) {
+			const ip = numToIp(Number(peerNum) | 0);
+			const peer = net.ipToPeer.get(ip);
+			if (!peer) return 0;
+			return sendSyncObject(peer, {
+				type: 'rejoin-journal',
+				gameId: String(gameId || ''),
+				frame: Number(frame) | 0,
+				journalB64: String(journalB64 || ''),
+			}) ? 1 : 0;
+		},
+		takeIncomingJournal() {
+			if (!syncState.incomingJournal) return '';
+			const out = syncState.incomingJournal;
+			syncState.incomingJournal = null;
+			return JSON.stringify(out);
+		},
+		sendRejoinLive(gameId, slot) {
+			syncState.activeProbe = null;
+			let sent = 0;
+			for (const peer of net.peers.values()) {
+				if (sendSyncObject(peer, {
+					type: 'rejoin-live',
+					gameId: String(gameId || ''),
+					slot: Number(slot) | 0,
+				})) {
+					sent++;
+				}
+			}
+			return sent;
+		},
+		takeRejoinLiveEvents() {
+			if (!syncState.liveEvents.length) return '';
+			const out = syncState.liveEvents.splice(0);
+			return JSON.stringify(out);
+		},
+		syncPeerCount() {
+			let n = 0;
+			for (const p of net.peers.values()) {
+				if (p.syncDc && p.syncDc.readyState === 'open') n++;
+			}
+			return n;
+		},
+		getState() {
+			const peers = [];
+			for (const p of net.peers.values()) {
+				peers.push({
+					num: p.num,
+					ip: ipToText(p.ip),
+					pcState: p.pc ? p.pc.connectionState : 'none',
+					iceState: p.pc ? p.pc.iceConnectionState : 'none',
+					gatheringState: p.pc ? p.pc.iceGatheringState : 'none',
+					dcState: p.dc ? p.dc.readyState : 'none',
+					localCandidateTypes: Array.from(p.localTypes || []),
+					remoteCandidateTypes: Array.from(p.remoteTypes || []),
+					selectedPair: p.selectedPair || null,
+					iceRestarts: p.iceRestarts || 0,
+				});
+			}
+			return JSON.stringify({
+				room: net.room,
+				mode: net.mode,
+				sigBase: net.sigBase,
+				iceMode: net.iceMode,
+				turnEnabled: net.turnEnabled,
+				myNum: net.myNum,
+				myIp: net.myIp,
+				myIpText: net.myIp ? ipToText(net.myIp) : '',
+				openPeers: openPeerCount(),
+				peers: peers,
+				sockets: Array.from(sockets.values()).map((s) => ({ id: s.id, port: s.port, queued: s.queue.length })),
+				stats: net.stats,
+			});
+		},
+	};
+}());
+		</script>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+
+// Allow URL query parameters to forward Godot user args (e.g. ?args=--auto,--advance=3,--check)
+// and tune Emscripten pthread pool size for iOS/iPadOS memory/JIT limits.
+(function () {
+	const params = new URLSearchParams(window.location.search);
+	const ua = navigator.userAgent || '';
+	const isIosIpad = /iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS/i.test(ua)
+		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
+	const reqThreads = parseInt(params.get('threads') || '', 10);
+	if (Number.isFinite(reqThreads) && reqThreads >= 2 && reqThreads <= 16) {
+		GODOT_CONFIG.emscriptenPoolSize = reqThreads;
+		GODOT_CONFIG.godotPoolSize = Math.max(1, Math.min(4, Math.floor(reqThreads / 2)));
+	} else if (isIosIpad) {
+		// Default 8 Emscripten workers instantiates 9 copies of 58 MiB dynamic-linked WASM (~500+ MiB JIT/RAM).
+		// Capping to 4 workers on iOS/iPadOS cuts startup memory/JIT pressure in half while keeping full multithreading.
+		GODOT_CONFIG.emscriptenPoolSize = 4;
+		GODOT_CONFIG.godotPoolSize = 2;
+		console.log('BFME2Web: iPadOS/iOS mode active (emscriptenPoolSize=4, godotPoolSize=2)');
+	}
+	const rawArgs = params.get('args');
+	if (rawArgs) {
+		const extra = rawArgs.split(',').map((s) => s.trim()).filter(Boolean);
+		if (extra.length > 0) {
+			GODOT_CONFIG.args = (GODOT_CONFIG.args || []).concat(['--'], extra);
+		}
+	}
+	const jsonArgs = params.get('godot_args');
+	if (jsonArgs) {
+		try {
+			const parsed = JSON.parse(jsonArgs);
+			if (Array.isArray(parsed) && parsed.length > 0) {
+				GODOT_CONFIG.args = (GODOT_CONFIG.args || []).concat(['--'], parsed.map(String));
+			}
+		} catch (e) {
+			console.warn('Invalid godot_args query param:', e);
+		}
+	}
+}());
+
+const engine = new Engine(GODOT_CONFIG);
+
+// Web platform ergonomics:
+// 1) Block browser right-click context menu on the game canvas so BFME2 right-click orders & right-drag camera scroll work cleanly.
+// 2) Let macOS Cmd+R / Cmd+Shift+R / Cmd+L / Cmd+T / Cmd+W pass through to the browser instead of Godot's canvas keydown preventDefault()
+//    (BFME2 never binds the macOS Meta/Cmd key).
+(function () {
+	const cv = document.getElementById('canvas');
+	if (cv) {
+		cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
+	}
+	window.addEventListener('keydown', (ev) => {
+		const touchInput = document.getElementById('bfme2-touch-input');
+		if (touchInput && document.activeElement === touchInput) {
+			ev.stopImmediatePropagation();
+			return;
+		}
+		if (ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+			const k = (ev.key || '').toLowerCase();
+			if (k === 'r' || k === 'l' || k === 't' || k === 'w') {
+				ev.stopImmediatePropagation();
+			}
+		}
+	}, true);
+}());
+
+// BFME2TextInput (Platform/Port layer): bridges BFME2's native APT GWS_ENTRY_FIELD focus
+// to a touch-friendly HTML <input> bar so iPadOS / Android virtual keyboards open reliably.
+(function () {
+	const ua = navigator.userAgent || '';
+	const isTouchDevice = ('ontouchstart' in window)
+		|| Number(navigator.maxTouchPoints || 0) > 0
+		|| /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(ua);
+	let lastPointerWasTouch = isTouchDevice;
+	let focused = false;
+	let currentText = '';
+	let currentMaxLen = 64;
+	let pendingCmd = null;
+	let suppressSyncUntil = 0;
+
+	const bar = () => document.getElementById('bfme2-touch-kbd');
+	const inp = () => document.getElementById('bfme2-touch-input');
+
+	function showBar(tryFocus) {
+		const b = bar();
+		const el = inp();
+		if (!b || !el) return;
+		b.style.display = 'flex';
+		el.maxLength = currentMaxLen > 0 ? currentMaxLen : 64;
+		if (document.activeElement !== el && Date.now() >= suppressSyncUntil) {
+			el.value = currentText;
+		}
+		if (tryFocus) {
+			try {
+				el.focus({ preventScroll: true });
+				const len = el.value.length;
+				el.setSelectionRange(len, len);
+			} catch (_) {}
+		}
+	}
+
+	function hideBar() {
+		const b = bar();
+		const el = inp();
+		if (el && document.activeElement === el) {
+			try { el.blur(); } catch (_) {}
+		}
+		if (b) b.style.display = 'none';
+	}
+
+	function setupDom() {
+		const cv = document.getElementById('canvas');
+		const el = inp();
+		const okBtn = document.getElementById('bfme2-touch-ok');
+		const closeBtn = document.getElementById('bfme2-touch-close');
+
+		if (cv) {
+			cv.addEventListener('pointerdown', (ev) => {
+				if (ev.pointerType === 'touch' || ev.pointerType === 'pen') {
+					lastPointerWasTouch = true;
+				} else if (ev.pointerType === 'mouse' && !isTouchDevice) {
+					lastPointerWasTouch = false;
+				}
+			}, true);
+			// Synchronous user-gesture focus on touchend/pointerup satisfies iPadOS WebKit's
+			// virtual keyboard gesture requirement right after Godot focused the APT text field.
+			const openOnRelease = () => {
+				if (focused && lastPointerWasTouch) {
+					showBar(true);
+				}
+			};
+			cv.addEventListener('touchend', openOnRelease, true);
+			cv.addEventListener('pointerup', (ev) => {
+				if (ev.pointerType === 'touch' || ev.pointerType === 'pen') {
+					openOnRelease();
+				}
+			}, true);
+		}
+
+		if (el) {
+			el.addEventListener('input', () => {
+				currentText = el.value;
+				suppressSyncUntil = Date.now() + 250;
+				pendingCmd = 'T|' + el.value;
+			});
+			el.addEventListener('keydown', (ev) => {
+				ev.stopPropagation();
+				if (ev.key === 'Enter') {
+					ev.preventDefault();
+					currentText = el.value;
+					pendingCmd = 'S|' + el.value;
+					focused = false;
+					hideBar();
+				} else if (ev.key === 'Escape') {
+					ev.preventDefault();
+					pendingCmd = 'C|';
+					focused = false;
+					hideBar();
+				}
+			});
+			el.addEventListener('keyup', (ev) => ev.stopPropagation());
+			el.addEventListener('keypress', (ev) => ev.stopPropagation());
+		}
+
+		if (okBtn) {
+			okBtn.addEventListener('click', (ev) => {
+				ev.preventDefault();
+				const val = el ? el.value : currentText;
+				currentText = val;
+				pendingCmd = 'S|' + val;
+				focused = false;
+				hideBar();
+			});
+		}
+
+		if (closeBtn) {
+			closeBtn.addEventListener('click', (ev) => {
+				ev.preventDefault();
+				pendingCmd = 'C|';
+				focused = false;
+				hideBar();
+			});
+		}
+	}
+
+	if (document.readyState === 'loading') {
+		window.addEventListener('DOMContentLoaded', setupDom);
+	} else {
+		setupDom();
+	}
+
+	window.BFME2TextInput = {
+		syncFocus(isFocused, text, maxLen, fromPointer) {
+			const wasFocused = focused;
+			focused = Boolean(isFocused);
+			if (focused) {
+				currentMaxLen = Number(maxLen || 64) || 64;
+				const el = inp();
+				const userEditing = el && document.activeElement === el;
+				if (!userEditing && Date.now() >= suppressSyncUntil) {
+					currentText = String(text || '');
+					if (el) {
+						el.value = currentText;
+						el.maxLength = currentMaxLen;
+					}
+				}
+				if (lastPointerWasTouch && (fromPointer || !wasFocused)) {
+					showBar(Boolean(fromPointer));
+				}
+			} else if (wasFocused) {
+				hideBar();
+			}
+		},
+		takePending() {
+			if (!pendingCmd) return '';
+			const out = pendingCmd;
+			pendingCmd = null;
+			return out;
+		},
+	};
+}());
+
+// BFME2Touch (Platform/Port layer): tablet/mobile RTS ergonomics:
+// 1) Disables desktop screen-edge hover auto-scrolling on touch devices (fixes runaway map drift!).
+// 2) Captures 2-finger pan + 2-finger pinch zoom anywhere in-game without triggering stray clicks.
+// 3) Provides a collapsible right-edge thumb dock (Seç / Emir [Right-Click] / Kamera [1-Finger Pan] + Saldır / Dur / Kale / Zoom / Döndür / Menü).
+(function () {
+	const ua = navigator.userAgent || '';
+	const isMobileOrTabletUa = /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(ua)
+		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
+	let touchActive = isMobileOrTabletUa || (('ontouchstart' in window) && Number(navigator.maxTouchPoints || 0) > 0);
+	let inGame = false;
+	let pointerMode = 0; // 0 = Seç (Left-Click), 1 = Emir (Right-Click), 2 = Kamera (1-Finger Pan)
+	let actionQueue = [];
+	let pinchPrev = null; // { cx, cy, dist }
+	let panPrev = null; // { x, y }
+	let oneFingerPanning = false;
+	let twoFingerActive = false;
+
+	function dock() { return document.getElementById('bfme2-touch-dock'); }
+
+	function updateDockVisibility() {
+		const el = dock();
+		if (!el) return;
+		el.style.display = (inGame && touchActive) ? 'flex' : 'none';
+	}
+
+	function setMode(m) {
+		pointerMode = (m === 1 || m === 2) ? m : 0;
+		const ids = ['bfme2-td-select', 'bfme2-td-order', 'bfme2-td-pan'];
+		for (let i = 0; i < ids.length; i++) {
+			const b = document.getElementById(ids[i]);
+			if (b) b.classList.toggle('active', i === pointerMode);
+		}
+	}
+
+	function queueAct(s) {
+		if (actionQueue.length < 64) actionQueue.push(s);
+	}
+
+	function setupTouchControls() {
+		const cv = document.getElementById('canvas');
+		const bindTap = (id, fn) => {
+			const b = document.getElementById(id);
+			if (!b) return;
+			b.addEventListener('click', (ev) => {
+				ev.preventDefault();
+				ev.stopPropagation();
+				fn();
+			});
+		};
+
+		bindTap('bfme2-td-select', () => setMode(0));
+		bindTap('bfme2-td-order', () => setMode(1));
+		bindTap('bfme2-td-pan', () => setMode(2));
+		bindTap('bfme2-td-attack', () => { setMode(0); queueAct('K:A'); });
+		bindTap('bfme2-td-stop', () => queueAct('K:S'));
+		bindTap('bfme2-td-home', () => queueAct('K:H'));
+		bindTap('bfme2-td-zin', () => queueAct('Z:1.22'));
+		bindTap('bfme2-td-zout', () => queueAct('Z:0.82'));
+		bindTap('bfme2-td-rot', () => queueAct('R:45'));
+		bindTap('bfme2-td-esc', () => queueAct('K:ESC'));
+		bindTap('bfme2-td-toggle', () => {
+			const el = dock();
+			const btn = document.getElementById('bfme2-td-toggle');
+			if (!el || !btn) return;
+			const col = el.classList.toggle('collapsed');
+			btn.textContent = col ? '🎮' : '✕ Gizle';
+		});
+
+		window.addEventListener('pointerdown', (ev) => {
+			if (ev.pointerType === 'touch' || ev.pointerType === 'pen') {
+				if (!touchActive) {
+					touchActive = true;
+					updateDockVisibility();
+				}
+			} else if (ev.pointerType === 'mouse' && !isMobileOrTabletUa) {
+				if (touchActive) {
+					touchActive = false;
+					setMode(0);
+					updateDockVisibility();
+				}
+			}
+		}, true);
+
+		if (cv) {
+			const PAN_GAIN = 1.65;
+			cv.addEventListener('touchstart', (ev) => {
+				if (!touchActive) {
+					touchActive = true;
+					updateDockVisibility();
+				}
+				if (!inGame) return;
+				if (ev.touches.length >= 2) {
+					const t0 = ev.touches[0];
+					const t1 = ev.touches[1];
+					const cx = (t0.clientX + t1.clientX) * 0.5;
+					const cy = (t0.clientY + t1.clientY) * 0.5;
+					const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+					pinchPrev = { cx, cy, dist };
+					twoFingerActive = true;
+					oneFingerPanning = false;
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+				} else if (ev.touches.length === 1 && pointerMode === 2) {
+					const t0 = ev.touches[0];
+					panPrev = { x: t0.clientX, y: t0.clientY };
+					oneFingerPanning = true;
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+				}
+			}, { capture: true, passive: false });
+
+			cv.addEventListener('touchmove', (ev) => {
+				if (!inGame) return;
+				if (ev.touches.length >= 2) {
+					const t0 = ev.touches[0];
+					const t1 = ev.touches[1];
+					const cx = (t0.clientX + t1.clientX) * 0.5;
+					const cy = (t0.clientY + t1.clientY) * 0.5;
+					const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+					if (pinchPrev) {
+						const dx = cx - pinchPrev.cx;
+						const dy = cy - pinchPrev.cy;
+						if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+							queueAct('P:' + (-dx * PAN_GAIN).toFixed(2) + ',' + (-dy * PAN_GAIN).toFixed(2));
+						}
+						if (pinchPrev.dist > 20 && dist > 20) {
+							const ratio = dist / pinchPrev.dist;
+							if (Math.abs(ratio - 1.0) > 0.008) {
+								queueAct('Z:' + ratio.toFixed(4));
+							}
+						}
+					}
+					pinchPrev = { cx, cy, dist };
+					twoFingerActive = true;
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+				} else if (oneFingerPanning && ev.touches.length === 1 && pointerMode === 2) {
+					const t0 = ev.touches[0];
+					if (panPrev) {
+						const dx = t0.clientX - panPrev.x;
+						const dy = t0.clientY - panPrev.y;
+						if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
+							queueAct('P:' + (-dx * PAN_GAIN).toFixed(2) + ',' + (-dy * PAN_GAIN).toFixed(2));
+						}
+					}
+					panPrev = { x: t0.clientX, y: t0.clientY };
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+				}
+			}, { capture: true, passive: false });
+
+			const endTouch = (ev) => {
+				if (twoFingerActive) {
+					if (ev.touches.length < 2) {
+						pinchPrev = null;
+						if (ev.touches.length === 0) twoFingerActive = false;
+					}
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+					return;
+				}
+				if (oneFingerPanning) {
+					if (ev.touches.length === 0) {
+						panPrev = null;
+						oneFingerPanning = false;
+					}
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+				}
+			};
+			cv.addEventListener('touchend', endTouch, { capture: true, passive: false });
+			cv.addEventListener('touchcancel', endTouch, { capture: true, passive: false });
+			const blockPointerDuringCamera = (ev) => {
+				if (!inGame) return;
+				if (ev.pointerType === 'touch' && (twoFingerActive || oneFingerPanning || pointerMode === 2)) {
+					ev.preventDefault();
+					ev.stopImmediatePropagation();
+				}
+			};
+			cv.addEventListener('pointerdown', blockPointerDuringCamera, { capture: true });
+			cv.addEventListener('pointermove', blockPointerDuringCamera, { capture: true });
+			cv.addEventListener('pointerup', blockPointerDuringCamera, { capture: true });
+		}
+	}
+
+	if (document.readyState === 'loading') {
+		window.addEventListener('DOMContentLoaded', setupTouchControls);
+	} else {
+		setupTouchControls();
+	}
+
+	window.BFME2Touch = {
+		isTouchActive() {
+			return Boolean(touchActive);
+		},
+		setInGame(on) {
+			const next = Boolean(on);
+			if (next !== inGame) {
+				inGame = next;
+				if (!inGame) {
+					setMode(0);
+					pinchPrev = null;
+					panPrev = null;
+					oneFingerPanning = false;
+					twoFingerActive = false;
+					actionQueue.length = 0;
+				}
+				updateDockVisibility();
+			}
+		},
+		getPointerMode() {
+			return (inGame && touchActive) ? pointerMode : 0;
+		},
+		setMode: setMode,
+		queueAction: queueAct,
+		hasActions() {
+			return actionQueue.length > 0;
+		},
+		takeActions() {
+			if (!actionQueue.length) return '';
+			const out = actionQueue.join(';');
+			actionQueue.length = 0;
+			return out;
+		},
+	};
+}());
+
+// BFME2Gfx (Platform/Port layer): smart WebGL2 performance profiles for Retina desktops & iPad/mobile.
+// Keeps 2D menus & Palantir HUD 100% native sharpness while scaling 3D world fillrate, shadow atlas, AF & particles.
+(function () {
+	const LS_KEY = 'bfme2_gfx_profile';
+	const ua = navigator.userAgent || '';
+	const isMobileOrTablet = /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(ua)
+		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
+	const dpr = Number(window.devicePixelRatio || 1);
+	const SCALES = { fast: 0.65, balanced: 0.80, high: 1.00 };
+
+	function detectDefault() {
+		if (isMobileOrTablet) return 'fast';
+		if (dpr >= 1.5) return 'balanced';
+		return 'high';
+	}
+
+	let profile = detectDefault();
+	try {
+		const q = (new URLSearchParams(window.location.search).get('gfx') || '').trim().toLowerCase();
+		if (q === 'fast' || q === 'balanced' || q === 'high') {
+			profile = q;
+		} else {
+			const saved = (localStorage.getItem(LS_KEY) || '').trim().toLowerCase();
+			if (saved === 'fast' || saved === 'balanced' || saved === 'high') {
+				profile = saved;
+			}
+		}
+	} catch (_) {}
+
+	let dirty = false;
+
+	function refreshButtons() {
+		for (const p of ['fast', 'balanced', 'high']) {
+			const btn = document.getElementById('bfme2-gfx-' + p);
+			if (btn) btn.classList.toggle('active', p === profile);
+		}
+	}
+
+	function setProfile(next) {
+		if (next !== 'fast' && next !== 'balanced' && next !== 'high') return;
+		if (next === profile) return;
+		profile = next;
+		dirty = true;
+		try { localStorage.setItem(LS_KEY, profile); } catch (_) {}
+		refreshButtons();
+		console.log('BFME2Gfx profile switched to:', profile, '3D scale:', SCALES[profile]);
+	}
+
+	function setupGfxUI() {
+		for (const p of ['fast', 'balanced', 'high']) {
+			const btn = document.getElementById('bfme2-gfx-' + p);
+			if (btn) {
+				btn.addEventListener('click', (ev) => {
+					ev.preventDefault();
+					setProfile(p);
+				});
+			}
+		}
+		refreshButtons();
+	}
+
+	if (document.readyState === 'loading') {
+		window.addEventListener('DOMContentLoaded', setupGfxUI);
+	} else {
+		setupGfxUI();
+	}
+
+	window.BFME2Gfx = {
+		getProfile() { return profile; },
+		getRenderScale() { return SCALES[profile] || 1.0; },
+		setProfile: setProfile,
+		takeDirty() {
+			if (!dirty) return 0;
+			dirty = false;
+			return 1;
+		},
+	};
+}());
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		if (mode === 'notice') {
+			statusOverlay.style.visibility = 'visible';
+			statusNotice.style.display = 'block';
+		} else {
+			statusOverlay.style.visibility = 'hidden';
+			statusNotice.style.display = 'none';
+		}
+		statusProgress.style.display = 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			const missingMsg = 'Hata\nTarayıcınız oyunu çalıştırmak için gereken şu özellikleri desteklemiyor:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		Promise.all([
+			window.BFME2WasmChunks ? window.BFME2WasmChunks.init() : Promise.resolve(false),
+			window.BFME2WebFS.initAuto(),
+		]).finally(() => {
+			window.__bfme2Booting = true;
+			function showBootFatal(msg) {
+				if (!window.__bfme2Booting || !window.BFME2Progress) return;
+				window.BFME2Progress.show({
+					sub: 'Oyun motoru başlatılırken hata oluştu',
+					error: String(msg || 'Bilinmeyen hata'),
+				});
+			}
+			window.addEventListener('unhandledrejection', (ev) => {
+				const r = ev && ev.reason;
+				showBootFatal('Promise hatası: ' + String(r && r.message ? r.message : r));
+			});
+			window.addEventListener('error', (ev) => {
+				if (ev && ev.message) {
+					showBootFatal('JS/WASM hatası: ' + ev.message);
+				}
+			});
+			if (window.BFME2Progress) {
+				window.BFME2Progress.show({
+					title: 'The Battle for Middle-earth II (v1.06)',
+					sub: 'Oyun motoru (WebAssembly) yükleniyor...',
+					pct: 0,
+					stats: 'Motor indiriliyor...',
+					file: 'index.wasm + index.pck',
+					note: 'Oyun motoru indirildikten sonra ana menü otomatik açılacaktır.',
+					error: '',
+				});
+			}
+			engine.startGame({
+				'onPrint': function (text) {
+					console.log(text);
+					if (window.__bfme2Booting && window.BFME2Progress && typeof text === 'string') {
+						if (text.includes('Godot Engine')) {
+							window.BFME2Progress.show({ sub: 'Oyun motoru hazır, WebGL2 başlatılıyor...', file: text.slice(0, 80) });
+						} else if (text.includes('OpenGL API')) {
+							window.BFME2Progress.show({ sub: 'BFME2 v1.06 ana menüsü açılıyor...', file: text.slice(0, 80) });
+						}
+					}
+				},
+				'onPrintError': function (text) {
+					console.error(text);
+					if (window.__bfme2Booting && typeof text === 'string' && /abort|error|fail|memory|exception|out of/i.test(text)) {
+						showBootFatal(text.slice(0, 320));
+					}
+				},
+				'onProgress': function (current, total) {
+					if (current > 0 && total > 0) {
+						statusProgress.value = current;
+						statusProgress.max = total;
+						if (window.BFME2Progress) {
+							const pct = (current / total) * 100;
+							window.BFME2Progress.show({
+								sub: pct >= 99.5
+									? 'Oyun motoru başlatılıyor (WebAssembly derleniyor)...'
+									: 'Oyun motoru (WebAssembly) yükleniyor...',
+								pct: pct,
+								stats: `${(current / (1024 * 1024)).toFixed(1)} / ${(total / (1024 * 1024)).toFixed(1)} MiB`,
+							});
+						}
+					} else {
+						statusProgress.removeAttribute('value');
+						statusProgress.removeAttribute('max');
+					}
+				},
+			}).then(() => {
+				window.__bfme2Booting = false;
+				setStatusMode('hidden');
+				if (window.BFME2Progress) window.BFME2Progress.hide();
+				if (window.BFME2Net) window.BFME2Net.setChipVisible(true);
+			}, (err) => {
+				window.__bfme2Booting = false;
+				if (window.BFME2Progress) window.BFME2Progress.hide();
+				displayFailureNotice(err);
+			});
+		});
+	}
+}());
+		</script>
+	</body>
+</html>

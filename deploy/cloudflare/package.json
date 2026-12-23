@@ -1,0 +1,17 @@
+{
+  "name": "bfme2-web-cloudflare-deploy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BFME2 v1.06 WebAssembly + WebRTC (Workers Static Assets + SQLite Durable Object) ücretsiz dağıtım paketi",
+  "scripts": {
+    "dev": "wrangler dev --port 8787 --ip 127.0.0.1",
+    "deploy": "wrangler deploy",
+    "deploy:signaling": "wrangler deploy -c wrangler.signaling-only.jsonc",
+    "deploy:pages": "wrangler pages deploy ../../dist-web-release --project-name bfme2-web",
+    "whoami": "wrangler whoami",
+    "login": "wrangler login"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

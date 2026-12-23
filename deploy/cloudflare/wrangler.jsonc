@@ -1,0 +1,28 @@
+{
+  // OpenBFME / BFME2-Web — Tek-Origin Ücretsiz Cloudflare Workers + Static Assets + SQLite Durable Object
+  // Statik WASM/JS/PCK dosyaları ücretsiz ve sınırsız sunulur (günlük 100.000 Worker isteği kotasından DÜŞMEZ).
+  // Yalnızca /__bfme2_sig__/* (oda eşleştirme SDP/ICE) Worker + SQLite Durable Object kullanır.
+  "name": "bfme2-web",
+  "main": "../../tools/signaling_worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "../../dist-web-release",
+    "binding": "ASSETS",
+    "run_worker_first": ["/__bfme2_sig__/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SIGNALING_ROOMS",
+        "class_name": "SignalingRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SignalingRoom"]
+    }
+  ]
+}

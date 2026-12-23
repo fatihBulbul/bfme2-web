@@ -1,0 +1,11 @@
+{
+  "schema": "openbfme.retail-archive-exclusions",
+  "schemaVersion": 1,
+  "game": "bfme2",
+  "patch": "1.06",
+  "note": "Superseded intermediate archives written by EA's official cumulative 1.06 patcher (LotrBfMe2-65542-english.exe) on disc installs; both contain only older data\\lotr.str superseded by lang/englishpatch105.big.",
+  "archives": [
+    { "path": "lang/englishpatch102.big", "reason": "official EA patch 1.02 strings (superseded by lang/englishpatch105.big)" },
+    { "path": "lang/englishpatch103.big", "reason": "official EA patch 1.03 strings (superseded by lang/englishpatch105.big)" }
+  ]
+}

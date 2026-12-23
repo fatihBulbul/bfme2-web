@@ -1,0 +1,22 @@
+{
+  // Ayrı Cloudflare Pages (statik oyun) + ayrı Signaling Worker kurulumu için şablon.
+  // Kullanım: npx wrangler deploy -c wrangler.signaling-only.jsonc
+  "name": "bfme2-signaling",
+  "main": "../../tools/signaling_worker.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SIGNALING_ROOMS",
+        "class_name": "SignalingRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SignalingRoom"]
+    }
+  ]
+}
