@@ -13,6 +13,7 @@
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "GameClient/GUI/Skirmish/IniSkirmishSetupSource.h"
+#include "GameClient/GameText.h"
 #include "GameClient/LiveGame.h"
 #include "GameClient/MapObjectDrawables.h"
 #include "GameClient/MapUtil.h"
@@ -149,6 +150,43 @@ TEST_CASE("bfme2mode0: the data decides the edition (BFME2 1.06 alone is BFME2 d
 	}
 }
 
+TEST_CASE("bfme2mode0: optional GameTextTable global language overlay defaults empty, supports UTF-8 and CP1254 Turkish, and clears cleanly")
+{
+	GameTextTable::clearGlobalOverlay();
+	GameTextTable table;
+	const std::string base = "APT:PlayGame\n  \"PLAY GAME\"\nEND\nAPT:Skirmish\n  \"SKIRMISH\"\nEND\n";
+	std::string err;
+	REQUIRE(table.parse((const std::uint8_t *)base.data(), base.size(), &err));
+	std::string text;
+	REQUIRE(table.lookup("APT:PlayGame", text));
+	CHECK(text == "PLAY GAME");
+	CHECK(GameTextTable::globalOverlaySize() == 0);
+
+	// UTF-8 Turkish overlay
+	const std::string trUtf8 = "APT:PlayGame\n  \"OYUNU BAŞLAT (ĞÜŞİÖÇ ğüşiöç)\"\nEND\n";
+	REQUIRE(GameTextTable::loadGlobalOverlayFromStr((const std::uint8_t *)trUtf8.data(), trUtf8.size(), &err));
+	CHECK(GameTextTable::globalOverlaySize() == 1);
+	REQUIRE(table.lookup("APT:PlayGame", text));
+	CHECK(text == "OYUNU BAŞLAT (ĞÜŞİÖÇ ğüşiöç)");
+	// Unoverridden labels fall back to retail English
+	REQUIRE(table.lookup("APT:Skirmish", text));
+	CHECK(text == "SKIRMISH");
+
+	// Windows-1254 Turkish patch (.str) decoding: 0xD0=Ğ, 0xDD=İ, 0xDE=Ş, 0xF0=ğ, 0xFD=ı, 0xFE=ş
+	const std::string tr1254 = std::string("APT:Skirmish\n  \"\xC7") + "at\xFD\xFEma \xD0\xDD\xDE\xF0\xFD\xFE\"\nEND\n";
+	REQUIRE(GameTextTable::loadGlobalOverlayFromStr((const std::uint8_t *)tr1254.data(), tr1254.size(), &err));
+	REQUIRE(table.lookup("APT:Skirmish", text));
+	CHECK(text == "Çatışma ĞİŞğış");
+
+	// Clearing restores 100% original retail English
+	GameTextTable::clearGlobalOverlay();
+	CHECK(GameTextTable::globalOverlaySize() == 0);
+	REQUIRE(table.lookup("APT:PlayGame", text));
+	CHECK(text == "PLAY GAME");
+	REQUIRE(table.lookup("APT:Skirmish", text));
+	CHECK(text == "SKIRMISH");
+}
+
 TEST_CASE("bfme2mode0: the skirmish AI's edition variant: FarmKillSquad's team priority is RotWK's 500 and BFME2's 30 (both game.dat files, retail_oracle)")
 {
 	// RW 0x9BB49D / BFME2 0x9AD00B (SkirmishAIEditionRules.h); BFME2 0x005ACFE7 forbids { HERO, ARCHER, MACHINE }, RotWK adds DOZER
@@ -156,6 +194,21 @@ TEST_CASE("bfme2mode0: the skirmish AI's edition variant: FarmKillSquad's team p
 	CHECK(SkirmishAIEditionRules::farmKillPriority(GameEdition::BFME2_106) == 30);
 	CHECK(SkirmishAIEditionRules::farmKillForbidsDozer(GameEdition::RotWK201));
 	CHECK_FALSE(SkirmishAIEditionRules::farmKillForbidsDozer(GameEdition::BFME2_106));
+	// Faz 7: AIUnitBuilder + AIBuilder::moneySaverUpdate verified against BFME2 1.06 game.dat
+	CHECK(SkirmishAIEditionRules::heroRequiresEconomyAndArmy(GameEdition::RotWK201));
+	CHECK_FALSE(SkirmishAIEditionRules::heroRequiresEconomyAndArmy(GameEdition::BFME2_106));
+	CHECK(SkirmishAIEditionRules::heroRandomMinIndex(GameEdition::RotWK201) == 1);
+	CHECK(SkirmishAIEditionRules::heroRandomMinIndex(GameEdition::BFME2_106) == 0);
+	CHECK(SkirmishAIEditionRules::heroRandomLine(GameEdition::RotWK201) == 0xE8);
+	CHECK(SkirmishAIEditionRules::heroRandomLine(GameEdition::BFME2_106) == 0xE1);
+	CHECK(SkirmishAIEditionRules::heroForcesRingHeroIndex(GameEdition::RotWK201));
+	CHECK_FALSE(SkirmishAIEditionRules::heroForcesRingHeroIndex(GameEdition::BFME2_106));
+	CHECK_FALSE(SkirmishAIEditionRules::heroSubtractsQueuedCommandPoints(GameEdition::RotWK201));
+	CHECK(SkirmishAIEditionRules::heroSubtractsQueuedCommandPoints(GameEdition::BFME2_106));
+	CHECK_FALSE(SkirmishAIEditionRules::heroChecksReserveOnly(GameEdition::RotWK201));
+	CHECK(SkirmishAIEditionRules::heroChecksReserveOnly(GameEdition::BFME2_106));
+	CHECK(SkirmishAIEditionRules::moneySaverUsesDifficultyScaling(GameEdition::RotWK201));
+	CHECK_FALSE(SkirmishAIEditionRules::moneySaverUsesDifficultyScaling(GameEdition::BFME2_106));
 	CHECK(std::string(MpGameRules::ruleLabel(5, GameEdition::RotWK201)) == "RULE:VictoryType");
 	CHECK(std::string(MpGameRules::ruleLabel(5, GameEdition::BFME2_106)) == "RULE:MapRevealMode");
 }

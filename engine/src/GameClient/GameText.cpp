@@ -7,6 +7,7 @@
 #include <cstring>
 #include <codecvt>
 #include <locale>
+#include <mutex>
 #include "Common/ArchiveFileSystem.h"
 #include "Common/BfmeGame.h"
 
@@ -382,6 +383,200 @@ bool GameTextTable::parse(const std::uint8_t *data, std::size_t size, std::strin
 	return true;
 }
 
+namespace
+{
+std::mutex g_overlayMutex;
+std::map<std::string, std::string> g_globalOverlay;
+
+bool isValidUtf8(const std::string &s)
+{
+	std::size_t i = 0;
+	const std::size_t n = s.size();
+	while (i < n)
+	{
+		unsigned char c = (unsigned char)s[i];
+		if (c < 0x80)
+		{
+			++i;
+		}
+		else if ((c & 0xE0) == 0xC0)
+		{
+			if (i + 1 >= n || ((unsigned char)s[i + 1] & 0xC0) != 0x80 || c < 0xC2) return false;
+			i += 2;
+		}
+		else if ((c & 0xF0) == 0xE0)
+		{
+			if (i + 2 >= n || ((unsigned char)s[i + 1] & 0xC0) != 0x80 || ((unsigned char)s[i + 2] & 0xC0) != 0x80) return false;
+			i += 3;
+		}
+		else if ((c & 0xF8) == 0xF0)
+		{
+			if (i + 3 >= n || ((unsigned char)s[i + 1] & 0xC0) != 0x80 || ((unsigned char)s[i + 2] & 0xC0) != 0x80 || ((unsigned char)s[i + 3] & 0xC0) != 0x80) return false;
+			i += 4;
+		}
+		else
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+std::string windows1254ToUtf8(const std::string &bytes)
+{
+	// Windows-1254 (Turkish) differs from Windows-1252 at 6 code points:
+	// 0xD0=Ğ, 0xDD=İ, 0xDE=Ş, 0xF0=ğ, 0xFD=ı, 0xFE=ş
+	std::string out;
+	out.reserve(bytes.size() + 16);
+	for (unsigned char b : bytes)
+	{
+		switch (b)
+		{
+			case 0xD0: out += "\xC4\x9E"; break; // Ğ U+011E
+			case 0xDD: out += "\xC4\xB0"; break; // İ U+0130
+			case 0xDE: out += "\xC5\x9E"; break; // Ş U+015E
+			case 0xF0: out += "\xC4\x9F"; break; // ğ U+011F
+			case 0xFD: out += "\xC4\xB1"; break; // ı U+0131
+			case 0xFE: out += "\xC5\x9F"; break; // ş U+015F
+			default:
+			{
+				std::string single(1, (char)b);
+				out += Windows1252ToUtf8(single);
+				break;
+			}
+		}
+	}
+	return out;
+}
+} // namespace
+
+void GameTextTable::setGlobalOverlay(const std::map<std::string, std::string> &entries)
+{
+	std::lock_guard<std::mutex> lock(g_overlayMutex);
+	g_globalOverlay.clear();
+	for (const auto &kv : entries)
+	{
+		if (!kv.first.empty())
+		{
+			g_globalOverlay[lowerAscii(kv.first)] = kv.second;
+		}
+	}
+}
+
+void GameTextTable::clearGlobalOverlay()
+{
+	std::lock_guard<std::mutex> lock(g_overlayMutex);
+	g_globalOverlay.clear();
+}
+
+std::size_t GameTextTable::globalOverlaySize()
+{
+	std::lock_guard<std::mutex> lock(g_overlayMutex);
+	return g_globalOverlay.size();
+}
+
+bool GameTextTable::loadGlobalOverlayFromCsf(const std::uint8_t *data, std::size_t size, std::string *error)
+{
+	GameTextTable tmp;
+	if (!tmp.parseCSF(data, size, error))
+	{
+		return false;
+	}
+	setGlobalOverlay(tmp.m_strings);
+	return true;
+}
+
+bool GameTextTable::loadGlobalOverlayFromStr(const std::uint8_t *data, std::size_t size, std::string *error)
+{
+	if (!data || size == 0)
+	{
+		if (error) *error = "empty .str overlay";
+		return false;
+	}
+	// Strip UTF-8 BOM if present
+	bool hasUtf8Bom = (size >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF);
+	const std::uint8_t *src = hasUtf8Bom ? data + 3 : data;
+	std::size_t srcSize = hasUtf8Bom ? size - 3 : size;
+	const std::string rawWhole((const char *)src, srcSize);
+	const bool treatAsUtf8 = hasUtf8Bom || isValidUtf8(rawWhole);
+
+	Stream in{ src, srcSize };
+	std::map<std::string, std::string> parsed;
+	std::string line;
+	while (in.readLine(line))
+	{
+		line = trim(line);
+		if (line.empty() || (line.size() >= 2 && line[0] == '/' && line[1] == '/'))
+		{
+			continue;
+		}
+		const std::string label = line;
+		bool haveString = false;
+		std::string text;
+		bool ended = false;
+		while (in.readLine(line))
+		{
+			line = trim(line);
+			if (!line.empty() && line[0] == '"')
+			{
+				std::string rest = line.substr(1) + "\n";
+				std::size_t rp = 0;
+				bool slash = false;
+				std::string raw;
+				bool closed = false;
+				auto nextChar = [&]() -> int {
+					if (rp < rest.size()) return (unsigned char)rest[rp++];
+					return in.next();
+				};
+				for (;;)
+				{
+					int ch = nextChar();
+					if (ch < 0) break;
+					if (ch == '\n') { slash = false; ch = ' '; }
+					else if (ch == '\\' && !slash) { slash = true; }
+					else if (ch == '\\' && slash) { slash = false; }
+					else if (ch == '"' && !slash) { closed = true; break; }
+					else { slash = false; }
+					if (isSpace((char)ch)) ch = ' ';
+					raw += (char)ch;
+				}
+				if (!closed)
+				{
+					if (error) *error = "label '" + label + "': unclosed string";
+					return false;
+				}
+				for (;;)
+				{
+					int ch = nextChar();
+					if (ch < 0 || ch == '\n') break;
+				}
+				if (!haveString)
+				{
+					text = stripSpaces(translateCopy(raw));
+					haveString = true;
+				}
+			}
+			else if (lowerAscii(line) == "end")
+			{
+				ended = true;
+				break;
+			}
+		}
+		if (!ended)
+		{
+			if (error) *error = "label '" + label + "': missing END";
+			return false;
+		}
+		const std::string key = lowerAscii(label);
+		if (!parsed.count(key))
+		{
+			parsed[key] = treatAsUtf8 ? text : windows1254ToUtf8(text);
+		}
+	}
+	setGlobalOverlay(parsed);
+	return true;
+}
+
 void GameTextTable::setOverride(const std::string &label, const std::string &text)
 {
 	m_strings[lowerAscii(label)] = text;
@@ -389,7 +584,20 @@ void GameTextTable::setOverride(const std::string &label, const std::string &tex
 
 bool GameTextTable::lookup(const std::string &label, std::string &text) const
 {
-	auto it = m_strings.find(lowerAscii(label));
+	const std::string key = lowerAscii(label);
+	{
+		std::lock_guard<std::mutex> lock(g_overlayMutex);
+		if (!g_globalOverlay.empty())
+		{
+			auto oit = g_globalOverlay.find(key);
+			if (oit != g_globalOverlay.end())
+			{
+				text = oit->second;
+				return true;
+			}
+		}
+	}
+	auto it = m_strings.find(key);
 	if (it == m_strings.end())
 	{
 		return false;

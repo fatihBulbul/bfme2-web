@@ -27,6 +27,7 @@
 #include "GameClient/GUI/AptScreens/AptImageMode.h"
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
+#include <godot_cpp/classes/system_font.hpp>
 #include "GameClient/FontSubstitution.h"
 #include "GameClient/GdiFontMetrics.h"
 #include "GameClient/GUI/AptGadgetLayer.h"
@@ -1161,6 +1162,21 @@ struct AptMenuPlayer::Impl
 		}
 		std::sort(files.begin(), files.end());
 		files.erase(std::unique(files.begin(), files.end()), files.end());
+		// Attach a shared Unicode SystemFont fallback so extended glyphs (e.g. Turkish ğ, ş, ı, İ, ö, ü, ç)
+		// render cleanly when an optional user language overlay is enabled, without altering any retail glyph.
+		Ref<SystemFont> unicodeFallback;
+		unicodeFallback.instantiate();
+		PackedStringArray fallbackNames;
+		fallbackNames.push_back(String("Times New Roman"));
+		fallbackNames.push_back(String("Georgia"));
+		fallbackNames.push_back(String("Arial"));
+		fallbackNames.push_back(String("Helvetica Neue"));
+		fallbackNames.push_back(String("DejaVu Sans"));
+		fallbackNames.push_back(String("Liberation Sans"));
+		fallbackNames.push_back(String("sans-serif"));
+		unicodeFallback->set_font_names(fallbackNames);
+		TypedArray<Font> fallbackList;
+		fallbackList.push_back(unicodeFallback);
 		for (const std::string &file : files)
 		{
 			if (!source->readFile(file, bytes, &error))
@@ -1174,6 +1190,7 @@ struct AptMenuPlayer::Impl
 			Ref<FontFile> font;
 			font.instantiate();
 			font->set_data(data);
+			font->set_fallbacks(fallbackList);
 			font->get_ascent(16); // forces the face to load, which gives the family name
 			const std::string family = toNative(font->get_font_name());
 			GdiFaceMetrics gdi;
@@ -1433,6 +1450,9 @@ void AptMenuPlayer::_bind_methods()
 	ClassDB::bind_method(D_METHOD("apt_text", "name"), &AptMenuPlayer::apt_text);   // lane MENUWORK-1
 	ClassDB::bind_method(D_METHOD("screen_state"), &AptMenuPlayer::screen_state); // lane MENUWORK-1
 	ClassDB::bind_method(D_METHOD("fetch_text", "label"), &AptMenuPlayer::fetch_text);
+	ClassDB::bind_method(D_METHOD("set_text_overlay_dict", "entries"), &AptMenuPlayer::set_text_overlay_dict);
+	ClassDB::bind_method(D_METHOD("set_text_overlay_file", "bytes", "filename"), &AptMenuPlayer::set_text_overlay_file);
+	ClassDB::bind_method(D_METHOD("clear_text_overlay"), &AptMenuPlayer::clear_text_overlay);
 	ClassDB::bind_method(D_METHOD("shell_mapped_image", "name"), &AptMenuPlayer::shell_mapped_image);
 	ClassDB::bind_method(D_METHOD("shell_font", "name", "size"), &AptMenuPlayer::shell_font);
 	ClassDB::bind_method(D_METHOD("take_load_progress_calls"), &AptMenuPlayer::take_load_progress_calls);
@@ -1463,6 +1483,64 @@ void AptMenuPlayer::set_auto_process(bool enabled)
 {
 	m_autoProcess = enabled;
 	set_process(enabled && m_booted);
+}
+
+int64_t AptMenuPlayer::set_text_overlay_dict(const Dictionary &entries)
+{
+	std::map<std::string, std::string> map;
+	Array keys = entries.keys();
+	for (int64_t i = 0; i < keys.size(); ++i)
+	{
+		const String k = String(keys[i]);
+		const String v = String(entries[keys[i]]);
+		map[toNative(k)] = toNative(v);
+	}
+	GameTextTable::setGlobalOverlay(map);
+	if (m_booted)
+	{
+		render(true);
+	}
+	return (int64_t)GameTextTable::globalOverlaySize();
+}
+
+Dictionary AptMenuPlayer::set_text_overlay_file(const PackedByteArray &bytes, const String &filename)
+{
+	Dictionary out;
+	out["ok"] = false;
+	out["count"] = 0;
+	out["error"] = String();
+	if (bytes.is_empty())
+	{
+		out["error"] = String("empty file");
+		return out;
+	}
+	const std::string lower = lowerAscii(toNative(filename));
+	const bool isCsf = (lower.size() >= 4 && lower.substr(lower.size() - 4) == ".csf")
+		|| (bytes.size() >= 4 && bytes[0] == ' ' && bytes[1] == 'F' && bytes[2] == 'S' && bytes[3] == 'C');
+	std::string err;
+	const bool ok = isCsf
+		? GameTextTable::loadGlobalOverlayFromCsf(bytes.ptr(), (std::size_t)bytes.size(), &err)
+		: GameTextTable::loadGlobalOverlayFromStr(bytes.ptr(), (std::size_t)bytes.size(), &err);
+	out["ok"] = ok;
+	out["count"] = (int64_t)GameTextTable::globalOverlaySize();
+	if (!ok)
+	{
+		out["error"] = toGodot(err);
+	}
+	else if (m_booted)
+	{
+		render(true);
+	}
+	return out;
+}
+
+void AptMenuPlayer::clear_text_overlay()
+{
+	GameTextTable::clearGlobalOverlay();
+	if (m_booted)
+	{
+		render(true);
+	}
 }
 
 void AptMenuPlayer::set_fit(bool fit)

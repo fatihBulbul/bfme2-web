@@ -31,6 +31,10 @@ REQUIRED_FILES = [
     "index.wasm",
     "index.pck",
     "openbfme.web.template_release.wasm32.wasm",
+    "manifest.webmanifest",
+    "icon-180.png",
+    "icon-192.png",
+    "icon-512.png",
     "_headers",
 ]
 
@@ -50,6 +54,10 @@ HEADERS_CONTENT = """# BFME2-Web (Cloudflare Pages / Workers Static Assets)
   Referrer-Policy: no-referrer
 
 /index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
   Cache-Control: public, max-age=0, must-revalidate
 
 /bfme2-deploy.json
@@ -228,6 +236,13 @@ def main() -> int:
             return res.returncode
 
     (out_dir / "_headers").write_text(HEADERS_CONTENT, encoding="utf-8")
+
+    # Copy PWA manifest + icons + optional language packs (skip Godot *.import sidecars)
+    pwa_dir = project_dir / "web" / "pwa"
+    if pwa_dir.is_dir():
+        for src in sorted(pwa_dir.iterdir()):
+            if src.is_file() and src.suffix.lower() != ".import":
+                shutil.copy2(src, out_dir / src.name)
 
     chunks_path = out_dir / "bfme2-chunks.json"
     manifest = split_oversized_files(out_dir, DEFAULT_CHUNK_BYTES)

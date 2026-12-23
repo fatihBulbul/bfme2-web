@@ -45,6 +45,14 @@ public:
 	std::size_t size() const { return m_strings.size(); }
 	const std::vector<std::string> &duplicateLabels() const { return m_duplicates; }
 
+	// Optional user-activated language overlay (default empty -> 100% untouched retail strings).
+	// When non-empty, lookup() checks the overlay first before falling back to the mounted retail table.
+	static void setGlobalOverlay(const std::map<std::string, std::string> &entries);
+	static bool loadGlobalOverlayFromStr(const std::uint8_t *data, std::size_t size, std::string *error);
+	static bool loadGlobalOverlayFromCsf(const std::uint8_t *data, std::size_t size, std::string *error);
+	static void clearGlobalOverlay();
+	static std::size_t globalOverlaySize();
+
 private:
 	std::map<std::string, std::string> m_strings; // key: lower-cased label
 	std::vector<std::string> m_duplicates;

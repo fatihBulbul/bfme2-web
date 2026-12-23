@@ -2,8 +2,15 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+		<meta name="theme-color" content="#0b0b0e">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-title" content="BFME2 Online">
 		<title>The Battle for Middle-earth II (v1.06)</title>
+		<link rel="manifest" href="manifest.webmanifest">
+		<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 		<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230c0b09'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23d8b25a' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23f6dc90' stroke-width='1.5' opacity='0.7'/%3E%3C/svg%3E">
 		<style>
 html, body, #canvas {
@@ -204,8 +211,8 @@ body {
 /* Faz 4 platform layer: the WebRTC room chip (a room code / link; the game's own LAN lobby screens stay the original LanLobby.apt) */
 #bfme2-room {
 	position: fixed;
-	top: 30px;
-	right: 8px;
+	top: calc(30px + env(safe-area-inset-top, 0px));
+	right: calc(8px + env(safe-area-inset-right, 0px));
 	z-index: 1001;
 	font-size: 12px;
 	color: #f4e6c4;
@@ -230,53 +237,66 @@ body {
 	padding: 4px 8px;
 	border-radius: 10px;
 	cursor: pointer;
-	opacity: 0.55;
+	opacity: 0.6;
 }
 
 #bfme2-fs-btn:hover, #bfme2-fs-btn.active {
 	opacity: 1;
 	border-color: #e0b963;
+}
+
+#bfme2-room-quickcopy {
+	display: none;
+	appearance: none;
+	border: 1px solid rgba(224, 185, 99, 0.85);
+	background: linear-gradient(180deg, rgba(66, 51, 24, 0.92) 0%, rgba(36, 27, 13, 0.92) 100%);
+	color: #fff2cc;
+	font-size: 11px;
+	font-weight: 600;
+	padding: 4px 9px;
+	border-radius: 10px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+#bfme2-room-quickcopy.visible {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+#bfme2-room-quickcopy:hover {
+	border-color: #f7da88;
+	background: linear-gradient(180deg, rgba(84, 64, 28, 0.96) 0%, rgba(48, 36, 16, 0.96) 100%);
 }
 
 #bfme2-room-chip {
 	appearance: none;
 	border: 1px solid rgba(201, 162, 82, 0.6);
-	background: rgba(18, 18, 22, 0.72);
+	background: rgba(18, 18, 22, 0.78);
 	color: #f4e6c4;
 	font-size: 12px;
 	padding: 3px 9px;
 	border-radius: 10px;
 	cursor: pointer;
-	opacity: 0.55;
+	opacity: 0.72;
+	transition: opacity 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
-#bfme2-room-chip:hover, #bfme2-room.open #bfme2-room-bar {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 6px;
-}
-
-#bfme2-fs-btn {
-	appearance: none;
-	border: 1px solid rgba(204, 170, 96, 0.55);
-	background: rgba(18, 18, 22, 0.72);
-	color: #f4e6c4;
-	font-size: 13px;
-	line-height: 1;
-	padding: 4px 8px;
-	border-radius: 10px;
-	cursor: pointer;
-	opacity: 0.55;
-}
-
-#bfme2-fs-btn:hover, #bfme2-fs-btn.active {
+#bfme2-room-chip:hover, #bfme2-room.open #bfme2-room-chip, #bfme2-room.lan-hint #bfme2-room-chip {
 	opacity: 1;
-	border-color: #e0b963;
+	border-color: #e6bf6a;
 }
 
-#bfme2-room-chip {
-	opacity: 1;
+@keyframes bfme2-gold-pulse {
+	0%, 100% { box-shadow: 0 0 0 0 rgba(230, 191, 106, 0.55); }
+	50% { box-shadow: 0 0 0 6px rgba(230, 191, 106, 0); }
+}
+
+#bfme2-room.lan-hint #bfme2-room-chip {
+	animation: bfme2-gold-pulse 1.9s ease-in-out infinite;
+	background: rgba(42, 32, 16, 0.92);
+	color: #fff3d1;
 }
 
 #bfme2-room-panel {
@@ -652,6 +672,7 @@ body {
 		<div id="bfme2-room" style="display:none;">
 			<div id="bfme2-room-bar">
 				<button id="bfme2-fs-btn" type="button" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+				<button id="bfme2-room-quickcopy" type="button" title="Copy Invite Link">🔗 Copy Invite</button>
 				<button id="bfme2-room-chip" type="button">Room: none</button>
 			</div>
 			<div id="bfme2-room-panel">
@@ -663,6 +684,13 @@ body {
 					<button id="bfme2-gfx-fast" class="bfme2-gfx-btn" type="button">Fast</button>
 					<button id="bfme2-gfx-balanced" class="bfme2-gfx-btn" type="button">Balanced</button>
 					<button id="bfme2-gfx-high" class="bfme2-gfx-btn" type="button">High</button>
+				</div>
+				<div class="bfme2-gfx-row">
+					<span id="bfme2-lang-label" class="bfme2-gfx-label">Game Text:</span>
+					<button id="bfme2-lang-en" class="bfme2-gfx-btn active" type="button" title="Original English (Default)">EN</button>
+					<button id="bfme2-lang-tr" class="bfme2-gfx-btn" type="button" title="Optional Turkish UI Pack">TR</button>
+					<button id="bfme2-lang-file" class="bfme2-gfx-btn" type="button" title="Load custom .str or .csf language file">.str/.csf</button>
+					<input id="bfme2-lang-input" type="file" accept=".str,.csf" style="display:none;" />
 				</div>
 			</div>
 		</div>
@@ -765,6 +793,10 @@ body {
 		setT('bfme2-gfx-fast', tr ? 'Akıcı' : 'Fast');
 		setT('bfme2-gfx-balanced', tr ? 'Dengeli' : 'Balanced');
 		setT('bfme2-gfx-high', tr ? 'Yüksek' : 'High');
+		setT('bfme2-lang-label', tr ? 'Oyun Dili:' : 'Game Text:');
+		setA('bfme2-lang-en', 'title', tr ? 'Orijinal İngilizce (Varsayılan)' : 'Original English (Default)');
+		setA('bfme2-lang-tr', 'title', tr ? 'İsteğe Bağlı Türkçe Arayüz' : 'Optional Turkish UI Pack');
+		setA('bfme2-lang-file', 'title', tr ? 'Özel .str veya .csf dil dosyası yükle' : 'Load custom .str or .csf language file');
 		setA('bfme2-touch-kbd', 'aria-label', tr ? 'Metin Girişi' : 'Text Input');
 		setA('bfme2-touch-input', 'placeholder', tr ? 'Takma ad / metin yazın...' : 'Type nickname / text...');
 		setT('bfme2-touch-ok', tr ? 'Tamam' : 'OK');
@@ -3065,6 +3097,9 @@ async function serveLoop() {
 		bc: null,
 		peers: new Map(), // peerId -> { peerId, num, ip, pc, dc, pendingIce: [], iceRestarts: 0, localTypes: Set, remoteTypes: Set, selectedPair: null }
 		ipToPeer: new Map(), // virtualIp -> peer
+		inLanLobby: false,
+		lanAutoOpenedOnce: false,
+		copyToastTimer: null,
 		stats: { txPackets: 0, rxPackets: 0, txBytes: 0, rxBytes: 0, dropped: 0 },
 	};
 
@@ -3154,20 +3189,42 @@ async function serveLoop() {
 
 	function updateRoomUI(extraMsg) {
 		const L = window.BFME2OL;
+		const root = document.getElementById('bfme2-room');
 		const chip = document.getElementById('bfme2-room-chip');
+		const quickCopy = document.getElementById('bfme2-room-quickcopy');
 		const copyBtn = document.getElementById('bfme2-room-copy');
 		const codeInput = document.getElementById('bfme2-room-code');
 		const info = document.getElementById('bfme2-room-info');
 		const openPeers = openPeerCount();
+		let bestRttMs = null;
+		for (const p of net.peers.values()) {
+			if (p.dc && p.dc.readyState === 'open' && p.selectedPair && typeof p.selectedPair.rttMs === 'number' && isFinite(p.selectedPair.rttMs)) {
+				const rtt = Math.round(p.selectedPair.rttMs);
+				if (bestRttMs === null || rtt > bestRttMs) bestRttMs = rtt;
+			}
+		}
+		if (root) {
+			root.classList.toggle('lan-hint', Boolean(net.inLanLobby && !net.room));
+		}
 		if (chip) {
 			if (!net.room) {
-				chip.textContent = L('Oda: yok', 'Room: none');
+				chip.textContent = net.inLanLobby
+					? L('⚡ Oda Oluştur / Katıl', '⚡ Create / Join Room')
+					: L('Oda: yok', 'Room: none');
 			} else {
 				const count = openPeers + 1;
+				const rttTag = bestRttMs !== null ? ` • ${bestRttMs}ms` : '';
 				chip.textContent = L(
-					`Oda: ${net.room} (${count} oyuncu)`,
-					`Room: ${net.room} (${count} ${count === 1 ? 'player' : 'players'})`
+					`Oda: ${net.room} (${count} oyuncu${rttTag})`,
+					`Room: ${net.room} (${count} ${count === 1 ? 'player' : 'players'}${rttTag})`
 				);
+			}
+		}
+		if (quickCopy) {
+			const showQuick = Boolean(net.room && net.inLanLobby);
+			quickCopy.classList.toggle('visible', showQuick);
+			if (!net.copyToastTimer) {
+				quickCopy.textContent = L('🔗 Davet Kopyala', '🔗 Copy Invite');
 			}
 		}
 		if (copyBtn) {
@@ -3826,11 +3883,47 @@ async function serveLoop() {
 
 		const root = document.getElementById('bfme2-room');
 		const chip = document.getElementById('bfme2-room-chip');
+		const quickCopyBtn = document.getElementById('bfme2-room-quickcopy');
 		const fsBtn = document.getElementById('bfme2-fs-btn');
 		const createBtn = document.getElementById('bfme2-room-create');
 		const copyBtn = document.getElementById('bfme2-room-copy');
 		const joinBtn = document.getElementById('bfme2-room-join');
 		const codeInput = document.getElementById('bfme2-room-code');
+
+		async function doCopyInviteLink() {
+			if (!net.room) return;
+			const url = setRoomUrl(net.room);
+			let copied = false;
+			try {
+				await navigator.clipboard.writeText(url);
+				copied = true;
+			} catch (_) {
+				try {
+					const ta = document.createElement('textarea');
+					ta.value = url;
+					ta.style.position = 'fixed';
+					ta.style.opacity = '0';
+					document.body.appendChild(ta);
+					ta.select();
+					copied = document.execCommand('copy');
+					ta.remove();
+				} catch (_2) {}
+			}
+			if (copied) {
+				if (net.copyToastTimer) clearTimeout(net.copyToastTimer);
+				if (quickCopyBtn) quickCopyBtn.textContent = window.BFME2OL('✓ Kopyalandı!', '✓ Copied!');
+				if (copyBtn) copyBtn.textContent = window.BFME2OL('✓ Kopyalandı!', '✓ Copied!');
+				updateRoomUI(window.BFME2OL(`Davet bağlantısı kopyalandı: ${net.room}`, `Invite link copied: ${net.room}`));
+				net.copyToastTimer = setTimeout(() => {
+					net.copyToastTimer = null;
+					if (quickCopyBtn) quickCopyBtn.textContent = window.BFME2OL('🔗 Davet Kopyala', '🔗 Copy Invite');
+					if (copyBtn) copyBtn.textContent = window.BFME2OL('Bağlantıyı Kopyala', 'Copy Link');
+					updateRoomUI();
+				}, 2200);
+			} else {
+				updateRoomUI(window.BFME2OL(`Bağlantı: ${url}`, `Link: ${url}`));
+			}
+		}
 
 		if (fsBtn) {
 			const el = document.documentElement;
@@ -3896,16 +3989,10 @@ async function serveLoop() {
 			});
 		}
 		if (copyBtn) {
-			copyBtn.addEventListener('click', async () => {
-				if (!net.room) return;
-				const url = setRoomUrl(net.room);
-				try {
-					await navigator.clipboard.writeText(url);
-					updateRoomUI(window.BFME2OL(`Oda bağlantısı kopyalandı: ${net.room}`, `Room link copied: ${net.room}`));
-				} catch (_) {
-					updateRoomUI(window.BFME2OL(`Bağlantı: ${url}`, `Link: ${url}`));
-				}
-			});
+			copyBtn.addEventListener('click', doCopyInviteLink);
+		}
+		if (quickCopyBtn) {
+			quickCopyBtn.addEventListener('click', doCopyInviteLink);
 		}
 
 		const autoRoom = params.get('room');
@@ -3913,9 +4000,146 @@ async function serveLoop() {
 			if (codeInput) codeInput.value = autoRoom.trim().toUpperCase();
 			joinRoom(autoRoom);
 		}
+
+		// Optional in-game language overlay (EN default = 100% untouched retail lotr.str/lotr.csf;
+		// optional TR built-in UI pack or custom community .str/.csf file).
+		(function initGameLangBridge() {
+			const LANG_KEY = 'bfme2_game_lang_mode';
+			const btnEn = document.getElementById('bfme2-lang-en');
+			const btnTr = document.getElementById('bfme2-lang-tr');
+			const btnFile = document.getElementById('bfme2-lang-file');
+			const fileInput = document.getElementById('bfme2-lang-input');
+			let mode = 'en';
+			let cachedTrDict = null;
+			let pendingPayload = '';
+
+			function setButtons(active) {
+				if (btnEn) btnEn.classList.toggle('active', active === 'en');
+				if (btnTr) btnTr.classList.toggle('active', active === 'tr');
+				if (btnFile) btnFile.classList.toggle('active', active === 'file');
+			}
+
+			async function activateTr(savePref) {
+				try {
+					if (!cachedTrDict) {
+						const resp = await fetch('lang-tr.json', { cache: 'no-cache' });
+						if (!resp.ok) throw new Error('HTTP ' + resp.status);
+						cachedTrDict = await resp.json();
+					}
+					mode = 'tr';
+					setButtons('tr');
+					if (savePref) {
+						try { localStorage.setItem(LANG_KEY, 'tr'); } catch (_) {}
+					}
+					pendingPayload = JSON.stringify({ mode: 'tr', dict: cachedTrDict });
+					if (typeof window.BFME2SetGameLang === 'function') {
+						window.BFME2SetGameLang('tr');
+					}
+					updateRoomUI(window.BFME2OL('Türkçe arayüz etkinleştirildi.', 'Turkish UI overlay enabled.'));
+				} catch (err) {
+					console.warn('BFME2GameLang TR load failed:', err);
+					updateRoomUI(window.BFME2OL('Türkçe dil paketi yüklenemedi.', 'Failed to load Turkish language pack.'));
+				}
+			}
+
+			function activateEn(savePref) {
+				mode = 'en';
+				setButtons('en');
+				if (savePref) {
+					try { localStorage.setItem(LANG_KEY, 'en'); } catch (_) {}
+				}
+				pendingPayload = JSON.stringify({ mode: 'en' });
+				if (typeof window.BFME2SetGameLang === 'function') {
+					window.BFME2SetGameLang('en');
+				}
+				updateRoomUI();
+			}
+
+			function bytesToBase64(bytes) {
+				let bin = '';
+				const step = 0x8000;
+				for (let i = 0; i < bytes.length; i += step) {
+					bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+				}
+				return btoa(bin);
+			}
+
+			if (btnEn) btnEn.addEventListener('click', () => activateEn(true));
+			if (btnTr) btnTr.addEventListener('click', () => activateTr(true));
+			if (btnFile && fileInput) {
+				btnFile.addEventListener('click', () => {
+					fileInput.value = '';
+					fileInput.click();
+				});
+				fileInput.addEventListener('change', async () => {
+					const f = fileInput.files && fileInput.files[0];
+					if (!f) return;
+					if (f.size > 16 * 1024 * 1024) {
+						updateRoomUI(window.BFME2OL('Dil dosyası çok büyük (>16 MB).', 'Language file too large (>16 MB).'));
+						return;
+					}
+					try {
+						const buf = new Uint8Array(await f.arrayBuffer());
+						mode = 'file';
+						setButtons('file');
+						pendingPayload = JSON.stringify({ mode: 'file', name: f.name, b64: bytesToBase64(buf) });
+						updateRoomUI(window.BFME2OL(`Yükleniyor: ${f.name}...`, `Loading: ${f.name}...`));
+					} catch (_) {
+						updateRoomUI(window.BFME2OL('Dosya okunamadı.', 'Could not read file.'));
+					}
+				});
+			}
+
+			window.BFME2GameLang = {
+				getMode() { return mode; },
+				setMode(m) {
+					if (m === 'tr') return activateTr(true);
+					if (m === 'en') { activateEn(true); return Promise.resolve(); }
+					return Promise.resolve();
+				},
+				takePending() {
+					const p = pendingPayload;
+					pendingPayload = '';
+					return p;
+				},
+				reportFileResult(ok, count, err) {
+					if (ok) {
+						updateRoomUI(window.BFME2OL(`Dil yaması yüklendi (${count} metin).`, `Language patch loaded (${count} strings).`));
+					} else {
+						setButtons('en');
+						mode = 'en';
+						updateRoomUI(window.BFME2OL(`Dil dosyası hatası: ${err || '?'}`, `Language file error: ${err || '?'}`));
+					}
+				},
+			};
+
+			// Respect saved preference only if user previously opted into TR; default is always retail EN.
+			try {
+				const urlLang = (params.get('gamelang') || '').toLowerCase();
+				const saved = (localStorage.getItem(LANG_KEY) || '').toLowerCase();
+				if (urlLang === 'tr' || (!urlLang && saved === 'tr')) {
+					activateTr(false);
+				}
+			} catch (_) {}
+		}());
 	});
 
 	window.BFME2Net = {
+		setInLanLobby(inLobby) {
+			const next = Boolean(inLobby);
+			if (net.inLanLobby === next) return;
+			net.inLanLobby = next;
+			const root = document.getElementById('bfme2-room');
+			if (root) {
+				if (next && !net.room && !net.lanAutoOpenedOnce) {
+					net.lanAutoOpenedOnce = true;
+					root.classList.add('open');
+				} else if (!next) {
+					root.classList.remove('open');
+				}
+			}
+			updateRoomUI();
+		},
 		refreshUI() {
 			updateRoomUI();
 		},

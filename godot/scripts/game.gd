@@ -1698,6 +1698,29 @@ func _process(delta: float) -> void:
 			if _game_options != null:
 				_game_options.apply_global(_game_options.current())
 			print("GAME DISPLAY live web graphics profile applied: 3D %d%%" % roundi(_display.render_scale * 100.0))
+	if OS.has_feature("web") and _frames % 15 == 0 and _shell != null and _shell.is_booted():
+		var lang_raw = JavaScriptBridge.eval("window.BFME2GameLang && window.BFME2GameLang.takePending ? window.BFME2GameLang.takePending() : ''", true)
+		if lang_raw is String and not String(lang_raw).is_empty():
+			var parsed = JSON.parse_string(String(lang_raw))
+			if parsed is Dictionary:
+				var lmode := str(parsed.get("mode", "en"))
+				if lmode == "en":
+					_shell.clear_text_overlay()
+					print("GAME LANG overlay cleared (original retail text)")
+				elif lmode == "tr" and parsed.get("dict") is Dictionary:
+					var cnt := int(_shell.set_text_overlay_dict(parsed.get("dict")))
+					print("GAME LANG optional TR overlay applied (%d labels)" % cnt)
+				elif lmode == "file":
+					var fname := str(parsed.get("name", "custom.str"))
+					var raw_bytes := Marshalls.base64_to_raw(str(parsed.get("b64", "")))
+					var res: Dictionary = _shell.set_text_overlay_file(raw_bytes, fname)
+					var ok := bool(res.get("ok", false))
+					var cnt := int(res.get("count", 0))
+					var err := str(res.get("error", ""))
+					print("GAME LANG custom file '%s': ok=%s count=%d err=%s" % [fname, str(ok), cnt, err])
+					_web_mp_js_eval("window.BFME2GameLang && window.BFME2GameLang.reportFileResult && window.BFME2GameLang.reportFileResult(%s, %d, %s)" % [
+						"true" if ok else "false", cnt, JSON.stringify(err)
+					])
 	if _stance_at >= 0 and _state == State.PLAYING and _world != null and _world.get_presented_frame() >= _stance_at:
 		_stance_at = -1
 		_stance_proof()
@@ -2315,6 +2338,8 @@ func _click_at_stage(p: Vector2) -> void:
 
 func _on_shell_screen(filename: String) -> void:
 	print("GAME screen: ", filename)
+	if OS.has_feature("web"):
+		_web_mp_js_eval("window.BFME2Net && window.BFME2Net.setInLanLobby && window.BFME2Net.setInLanLobby(%s)" % ("true" if filename == "LanLobby.apt" else "false"))
 	# lane CAMPUI-1: a mission's first CAMERA_LETTERBOX_BEGIN (MAP ANG Angmar's intro, frame 1) runs before the HUD movie is on the shell's stack, so
 	# _set_control_bar_hidden could not hide its level then: the movie came up drawn under the whole intro. Retail's HideControlBar (RW 0x804576) is a
 	# state of the control bar, so the movie is hidden as soon as it is shown

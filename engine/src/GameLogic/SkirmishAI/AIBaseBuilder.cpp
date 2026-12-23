@@ -3,6 +3,7 @@
 // The skirmish AI's base builder and build request queue (lane AI-1, step 2). See AIBaseBuilder.h for the binary facts; each function cites the RW function it ports.
 
 #include "GameLogic/SkirmishAI/AIBaseBuilder.h"
+#include "GameLogic/SkirmishAI/SkirmishAIEditionRules.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/Player.h"
@@ -768,19 +769,28 @@ int requestsOf(const AIUnitBuilderState &u, const std::string &name)
 }
 
 // RW 0x9A03A1 (RotWK-only, lane DECOMP-2): no hero request out (+ 0x34), past the Rush phase (AI + 0x16C), more than 2 economy structures (the player info
-// record's + 0xC list) and more than 6 army units (its army list)
+// record's + 0xC list) and more than 6 army units (its army list).
+// BFME2 0x00998C3A (AIUnitBuilder::build): only checks !heroInProgress (no phase / economy / army gate).
 bool shouldBuildHero(GameLogic &logic, const AISkirmishPlayer &ai, const Player &player)
 {
-	if (ai.build.units.heroInProgress || ai.build.phase == 0)
+	if (ai.build.units.heroInProgress)
+	{
+		return false;
+	}
+	if (!SkirmishAIEditionRules::heroRequiresEconomyAndArmy(logic.edition()))
+	{
+		return true;
+	}
+	if (ai.build.phase == 0)
 	{
 		return false;
 	}
 	return economyStructureCount(logic, player) > 2 && AITacticalAI::recordOf(logic, player.getPlayerIndex()).army().size() > 6;
 }
 
-// RW 0x9A05DB (RotWK-only): a built hero (+ 0x3C, in order) that is neither owned (RW 0x8E3FD6) nor requested is taken again (and leaves the list); without
-// a choice GetGameLogicRandomValue(1, names - 1) (AIUnitBuilder.cpp line 0xE8); a player with the Upgrade_RingHero upgrade complete (RW 0x9A0677, the literal
-// RW 0xC795B0, TheUpgradeCenter RW 0x66F5E5, Player RW 0x6AC2AF) takes index 0
+// RW 0x9A05DB (RotWK) / BFME2 0x00998207 (AIUnitBuilder::getHeroIndex): a built hero (+ 0x3C, in order) that is neither owned nor requested is taken again
+// (and leaves the list); without a choice BFME2 draws GetGameLogicRandomValue(0, names - 1, "AIUnitBuilder.cpp", 0xE1) with no Upgrade_RingHero override,
+// whereas RotWK draws (1, names - 1, line 0xE8) and forces index 0 when Upgrade_RingHero is complete (RW 0x9A0677).
 int heroIndexFor(GameLogic &logic, AISkirmishPlayer &ai, const Player &player)
 {
 	AIUnitBuilderState &u = ai.build.units;
@@ -797,26 +807,37 @@ int heroIndexFor(GameLogic &logic, AISkirmishPlayer &ai, const Player &player)
 	}
 	if (u.heroIndex == -1)
 	{
-		u.heroIndex = logic.random().getValue(1, (int)u.heroNames.size() - 1, "AIUnitBuilder.cpp", 0xE8);
+		const int minIdx = SkirmishAIEditionRules::heroRandomMinIndex(logic.edition());
+		const int maxIdx = (int)u.heroNames.size() - 1;
+		const int clampedMin = minIdx <= maxIdx ? minIdx : 0;
+		u.heroIndex = logic.random().getValue(clampedMin, maxIdx, "AIUnitBuilder.cpp", SkirmishAIEditionRules::heroRandomLine(logic.edition()));
 	}
-	const UpgradeTemplate *ring = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade("Upgrade_RingHero") : nullptr;
-	if (ring && player.hasUpgradeComplete(ring))
+	if (SkirmishAIEditionRules::heroForcesRingHeroIndex(logic.edition()))
 	{
-		u.heroIndex = 0;
+		const UpgradeTemplate *ring = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade("Upgrade_RingHero") : nullptr;
+		if (ring && player.hasUpgradeComplete(ring))
+		{
+			u.heroIndex = 0;
+		}
 	}
 	return u.heroIndex;
 }
 
-// RW 0x9A0993 (createBestHeroToBuild; BFME2 decomp AIUnitBuilderRva00598D7A.cpp, tier B edited: RotWK drops BFME2's queued-quantity term): the hero of
-// heroIndexFor, its factory (RW 0x9A0705, busy ones too); when it is neither owned nor requested and has a factory: its cost (+ 0x48, RW 0x73C25F with the
-// factory) and, when the player's money (the player info record's RW 0x99E766: money + its reserve, lane AI5) reaches it and its
-// CommandPoints are below the remaining command points (limit - used, RW 0x6A7F6A; signed), a unit request with priority -1.0 (RW 0xBD19DC), + 0x21 set,
-// its CommandPoints, the index recorded as built (+ 0x3C) and + 0x38 / + 0x48 reset; else (owned, requested or no factory) + 0x38 = -1. A request marks
-// a hero out (+ 0x34)
+// RW 0x9A0993 / BFME2 0x0099858C (AIUnitBuilder::createBestHeroToBuild): BFME2 subtracts queued m_constructingList commandPoints from remaining CP
+// (0x9985AC..0x9985DB) and compares reserve (+ 0xC -> + 0x14, 0x998685..0x99868E) >= heroCost; RotWK drops the queued-CP subtraction and checks money + reserve.
 std::shared_ptr<AIBuildRequest> createBestHero(GameLogic &logic, AISkirmishPlayer &ai, const Player &player)
 {
 	AIUnitBuilderState &u = ai.build.units;
-	const int remaining = player.commandPointLimit() - player.commandPoints().getUsage();
+	int remaining = player.commandPointLimit() - player.commandPoints().getUsage();
+	if (SkirmishAIEditionRules::heroSubtractsQueuedCommandPoints(logic.edition()))
+	{
+		int queuedCP = 0;
+		for (const auto &r : u.requests)
+		{
+			queuedCP += r->commandPoints;
+		}
+		remaining -= queuedCP;
+	}
 	if (u.heroNames.empty())
 	{
 		return nullptr;
@@ -837,11 +858,21 @@ std::shared_ptr<AIBuildRequest> createBestHero(GameLogic &logic, AISkirmishPlaye
 	const bool existing = ownedCount(logic, player, name) != 0 || requestsOf(u, name) != 0;
 	if (existing || !factory)
 	{
-		u.heroIndex = -1; // RW 0x9A0AE1
+		u.heroIndex = -1; // RW 0x9A0AE1 / BFME2 0x9986F3
 		return nullptr;
 	}
 	u.heroCost = BuildAssistant::calcCostToBuild(*tt->getFinalOverride(), &player, factory, -1);
-	if (!((std::uint32_t)AIBaseBuilder::moneyPlusReserve(logic, player) >= (std::uint32_t)u.heroCost) || !fits) // RW 0x9A0A74: RW 0x99E766 (lane AI5)
+	std::uint32_t availableMoney = 0;
+	if (SkirmishAIEditionRules::heroChecksReserveOnly(logic.edition()))
+	{
+		const AIStatCollector *rec = logic.skirmishAI().record(player.getPlayerIndex());
+		availableMoney = rec ? rec->reserve() : 0u; // BFME2 0x00998685..0x0099868E
+	}
+	else
+	{
+		availableMoney = (std::uint32_t)AIBaseBuilder::moneyPlusReserve(logic, player); // RW 0x9A0A74: RW 0x99E766 (lane AI5)
+	}
+	if (!(availableMoney >= (std::uint32_t)u.heroCost) || !fits)
 	{
 		return nullptr;
 	}
@@ -1848,24 +1879,46 @@ void AIBaseBuilder::saveMoney(GameLogic &logic, AISkirmishPlayer &ai, Player &pl
 	AIStatCollector *rec = logic.skirmishAI().record(player.getPlayerIndex()); // RW 0x6A9999
 	if (rec)
 	{
-		const int economy = (int)rec->economy().size(); // RW 0x945ADA on + 0xC
-		const int d = player.getSkirmishDifficulty() < 2 ? player.getSkirmishDifficulty() : 2; // RW 0x6AA61B
-		const std::uint32_t cap = (std::uint32_t)(d * 5000);
 		const std::uint32_t heroCost = (std::uint32_t)ai.build.units.heroCost; // AIPlayer + 0x80
-		const std::uint32_t target = heroCost <= cap ? cap : heroCost;
-		rec->setReserveTarget(target);
-		if (target == 0xFFFFFFFFu || rec->reserve() < target)
+		const float money = (float)player.getMoney()->countMoney(); // fild + 2^32 (RW 0xBD8698) when negative: the unsigned value
+		const float pct = ai.army->percentToSave[ai.build.phase < 0 ? 0 : ai.build.phase > 2 ? 2 : ai.build.phase]; // ArmyDefinition + 0xB8 / BFME2 + 0xAC
+		if (SkirmishAIEditionRules::moneySaverUsesDifficultyScaling(logic.edition()))
 		{
-			const float money = (float)player.getMoney()->countMoney(); // fild + 2^32 (RW 0xBD8698) when negative: the unsigned value
-			const float pct = ai.army->percentToSave[ai.build.phase < 0 ? 0 : ai.build.phase > 2 ? 2 : ai.build.phase]; // ArmyDefinition + 0xB8 + phase * 4
-			const float v = SimMath::mulf32(money, SimMath::divf32(pct, (float)(3 - d)));
-			if (1.0f < v && economy > 2)
+			// RW 0x8F0502: cap = d * 5000, v = money * (pct / (3 - d)), requires economy > 2
+			const int economy = (int)rec->economy().size(); // RW 0x945ADA on + 0xC
+			const int d = player.getSkirmishDifficulty() < 2 ? player.getSkirmishDifficulty() : 2; // RW 0x6AA61B
+			const std::uint32_t cap = (std::uint32_t)(d * 5000);
+			const std::uint32_t target = heroCost <= cap ? cap : heroCost;
+			rec->setReserveTarget(target);
+			if (target == 0xFFFFFFFFu || rec->reserve() < target)
 			{
-				const std::uint32_t amount = SimMath::ftol2Low32((double)v); // RW 0xA3CFA4: EAX of _ftol2
-				if (amount != 0) // RW 0x99E773
+				const float v = SimMath::mulf32(money, SimMath::divf32(pct, (float)(3 - d)));
+				if (1.0f < v && economy > 2)
 				{
-					player.getMoney()->withdraw(amount, nullptr, false);
-					rec->setReserve(rec->reserve() + amount);
+					const std::uint32_t amount = SimMath::ftol2Low32((double)v); // RW 0xA3CFA4: EAX of _ftol2
+					if (amount != 0) // RW 0x99E773
+					{
+						player.getMoney()->withdraw(amount, nullptr, false);
+						rec->setReserve(rec->reserve() + amount);
+					}
+				}
+			}
+		}
+		else
+		{
+			// BFME2 0x008EC0C1 (AIBuilder::moneySaverUpdate): target = heroCost directly, v = money * pct, no economy > 2 gate
+			rec->setReserveTarget(heroCost);
+			if (heroCost == 0xFFFFFFFFu || rec->reserve() < heroCost)
+			{
+				const float v = SimMath::mulf32(money, pct);
+				if (1.0f < v)
+				{
+					const std::uint32_t amount = SimMath::ftol2Low32((double)v);
+					if (amount != 0)
+					{
+						player.getMoney()->withdraw(amount, nullptr, false);
+						rec->setReserve(rec->reserve() + amount);
+					}
 				}
 			}
 		}

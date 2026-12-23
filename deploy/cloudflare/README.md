@@ -32,14 +32,26 @@ cd bfme2-web/deploy/cloudflare
 npm run dev        # http://127.0.0.1:8787
 ```
 
-## 4. Opsiyonel: Katı NAT / Mobil CGNAT için Ücretsiz Cloudflare TURN (1 TB/ay)
-Cloudflare Dashboard → **Realtime → TURN** bölümünden ücretsiz bir TURN anahtarı oluşturun ve secret olarak ekleyin:
+## 4. Opsiyonel: Katı NAT / Mobil CGNAT için Kredi Kartsız ($0 Garantili) Ücretsiz TURN
+Varsayılan ücretsiz STUN sunucuları ev Wi-Fi / kablolu bağlantılarda doğrudan P2P kurar. İki oyuncu da katı CGNAT / mobil ağ arkasındaysa **fatura riski olmadan ($0 garantili)** aşağıdaki iki seçenekten birini ekleyebilirsiniz:
+
+### Seçenek A (Önerilen): Metered.ca Ücretsiz TURN (20 GB/ay, kredi kartı yok, sert limitli)
+Metered.ca ücretsiz hesabı kredi kartı istemez ve 20 GB dolunca otomatik durur (asla fatura çıkmaz):
 ```zsh
 cd bfme2-web/deploy/cloudflare
-npx wrangler secret put CF_TURN_TOKEN_ID
-npx wrangler secret put CF_TURN_API_TOKEN
+npx wrangler secret put METERED_TURN_DOMAIN   # ör. mygame.metered.live
+npx wrangler secret put METERED_TURN_API_KEY
 ```
-Bundan sonra `/__bfme2_sig__/ice` otomatik olarak kısa ömürlü TURN + STUN bilgilerini döndürür ve simetrik NAT arkasındaki oyuncular da sorunsuz bağlanır.
+
+### Seçenek B: Kendi coturn / Özel TURN Sunucunuz
+```zsh
+cd bfme2-web/deploy/cloudflare
+npx wrangler secret put CUSTOM_TURN_URLS       # ör. turn:turn.example.com:3478,turns:turn.example.com:5349
+npx wrangler secret put CUSTOM_TURN_USERNAME
+npx wrangler secret put CUSTOM_TURN_CREDENTIAL
+```
+
+> **Not (Cloudflare Realtime TURN):** Worker `CF_TURN_TOKEN_ID` + `CF_TURN_API_TOKEN` anahtarlarını da destekler (1 TB/ay ücretsiz), ancak Cloudflare TURN'de sert kota limiti yoktur ve 1 TB aşımında `$0.05/GB` faturalandırılır. `$0` garanti için Seçenek A veya B önerilir.
 
 ## 5. Kendi Cloudflare R2 Bucket'ınızla Dışarıdan Oynama (Uzak URL — 10 GB Ücretsiz, $0 Egress)
 Orijinal `.big` dosyalarınızı yanınızda taşımadan her bilgisayardan oynamak için kendi kişisel Cloudflare R2 bucket'ınızı kullanabilirsiniz:

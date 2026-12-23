@@ -54,14 +54,80 @@ async function readJsonSafe(request) {
   }
 }
 
+function detectTurnProvider(env) {
+  if (!env) return 'none';
+  if (env.METERED_TURN_DOMAIN && env.METERED_TURN_API_KEY) return 'metered';
+  if (env.CUSTOM_TURN_URLS && env.CUSTOM_TURN_USERNAME && env.CUSTOM_TURN_CREDENTIAL) return 'custom';
+  if (env.CUSTOM_ICE_SERVERS_JSON) return 'custom';
+  if (env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) return 'cloudflare';
+  return 'none';
+}
+
 async function buildIceConfig(env) {
   const iceServers = DEFAULT_STUN_SERVERS.map((s) => ({ urls: [...s.urls] }));
   let turnEnabled = false;
   let turnFallback = false;
+  let turnProvider = 'none';
 
-  // Opsiyonel: Cloudflare Realtime / Calls TURN (ücretsiz 1.000 GB/ay)
-  // `wrangler secret put CF_TURN_TOKEN_ID` ve `wrangler secret put CF_TURN_API_TOKEN` ile etkinleşir.
-  if (env && env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) {
+  // Önerilen ($0 garantili, kredi kartsız, 20 GB/ay sert limitli ücretsiz TURN): Metered.ca
+  // `wrangler secret put METERED_TURN_DOMAIN` (ör. mygame.metered.live)
+  // `wrangler secret put METERED_TURN_API_KEY`
+  if (env && env.METERED_TURN_DOMAIN && env.METERED_TURN_API_KEY) {
+    try {
+      const domain = String(env.METERED_TURN_DOMAIN).trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      const resp = await fetch(
+        `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.METERED_TURN_API_KEY)}`,
+        { method: 'GET' }
+      );
+      if (resp.ok) {
+        const list = await resp.json();
+        if (Array.isArray(list) && list.length > 0) {
+          iceServers.unshift(...list);
+          turnEnabled = true;
+          turnProvider = 'metered';
+        }
+      } else {
+        turnFallback = true;
+      }
+    } catch (_) {
+      turnFallback = true;
+    }
+  }
+
+  // Opsiyonel: Kendi coturn / statik TURN sunucunuz (kredi kartsız / sabit maliyetli)
+  // `wrangler secret put CUSTOM_TURN_URLS` (virgülle ayrılmış: turn:host:3478,turns:host:5349)
+  // `wrangler secret put CUSTOM_TURN_USERNAME` ve `CUSTOM_TURN_CREDENTIAL`
+  if (env && env.CUSTOM_TURN_URLS && env.CUSTOM_TURN_USERNAME && env.CUSTOM_TURN_CREDENTIAL) {
+    const urls = String(env.CUSTOM_TURN_URLS)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (urls.length > 0) {
+      iceServers.push({
+        urls,
+        username: String(env.CUSTOM_TURN_USERNAME),
+        credential: String(env.CUSTOM_TURN_CREDENTIAL),
+      });
+      turnEnabled = true;
+      if (turnProvider === 'none') turnProvider = 'custom';
+    }
+  }
+
+  // Opsiyonel: Özel coturn / dış TURN JSON dizisi (`wrangler secret put CUSTOM_ICE_SERVERS_JSON`)
+  if (env && env.CUSTOM_ICE_SERVERS_JSON) {
+    try {
+      const parsed = JSON.parse(env.CUSTOM_ICE_SERVERS_JSON);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        iceServers.push(...parsed);
+        turnEnabled = true;
+        if (turnProvider === 'none') turnProvider = 'custom';
+      }
+    } catch (_) {}
+  }
+
+  // Opsiyonel (DIKKAT: 1 TB/ay ücretsiz kotayı aşarsa Cloudflare otomatik $0.05/GB faturalandırır,
+  // sert limit yoktur — yalnızca bunu bilinçli olarak etkinleştiren operatörler için):
+  if (!turnEnabled && env && env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) {
     try {
       const ttl = Math.min(86400, Math.max(300, Number(env.CF_TURN_TTL || 14400)));
       const resp = await fetch(
@@ -83,9 +149,9 @@ async function buildIceConfig(env) {
             ? [data.iceServers]
             : [];
         if (cfServers.length > 0) {
-          // Cloudflare STUN + TURN listesini başa al, Google STUN yedek olarak kalsın
           iceServers.unshift(...cfServers);
           turnEnabled = true;
+          turnProvider = 'cloudflare';
         }
       } else {
         turnFallback = true;
@@ -95,18 +161,7 @@ async function buildIceConfig(env) {
     }
   }
 
-  // Opsiyonel: Özel coturn / dış TURN JSON dizisi (`wrangler secret put CUSTOM_ICE_SERVERS_JSON`)
-  if (env && env.CUSTOM_ICE_SERVERS_JSON) {
-    try {
-      const parsed = JSON.parse(env.CUSTOM_ICE_SERVERS_JSON);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        iceServers.push(...parsed);
-        turnEnabled = true;
-      }
-    } catch (_) {}
-  }
-
-  return { ok: true, turnEnabled, turnFallback, iceServers };
+  return { ok: true, turnEnabled, turnProvider, turnFallback, iceServers };
 }
 
 export class SignalingRoom {
@@ -363,11 +418,13 @@ export default {
         return assetResp;
       }
       if (url.pathname === '/' || url.pathname === '/health') {
+        const provider = detectTurnProvider(env);
         return jsonResp({
           ok: true,
           service: 'bfme2-signaling',
-          version: 2,
-          turnEnabled: Boolean((env && env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) || (env && env.CUSTOM_ICE_SERVERS_JSON)),
+          version: 3,
+          turnEnabled: provider !== 'none',
+          turnProvider: provider,
           ts: Date.now(),
         });
       }
@@ -379,11 +436,13 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/__bfme2_sig__/health') {
+      const provider = detectTurnProvider(env);
       return jsonResp({
         ok: true,
         service: 'bfme2-signaling',
-        version: 2,
-        turnEnabled: Boolean((env && env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) || (env && env.CUSTOM_ICE_SERVERS_JSON)),
+        version: 3,
+        turnEnabled: provider !== 'none',
+        turnProvider: provider,
         ts: Date.now(),
       });
     }

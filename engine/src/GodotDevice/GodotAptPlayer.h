@@ -105,6 +105,11 @@ public:
 	void set_show_placeholders(bool show);
 	bool get_show_placeholders() const { return m_showPlaceholders; }
 
+	// Optional user-activated language overlay (EN default = empty; TR or custom .str/.csf community patch)
+	int64_t set_text_overlay_dict(const Dictionary &entries);
+	Dictionary set_text_overlay_file(const PackedByteArray &bytes, const String &filename);
+	void clear_text_overlay();
+
 	// ---- levels ----------------------------------------------------------------------------------------------------------------------
 	Dictionary load_movie(int level, const String &movie);
 	bool unload_level(int level);
