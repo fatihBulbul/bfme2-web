@@ -563,7 +563,10 @@ AptCreateAHero::AptCreateAHero(WindowManager &windows, Shell &shell, ShellEnviro
 	windows.addUpdateListener(this, [this]() { update(); });
 }
 
-AptCreateAHero::~AptCreateAHero() = default;
+AptCreateAHero::~AptCreateAHero()
+{
+	windows().setDirectTooltip(std::u16string());
+}
 
 const CreateAHeroHero *AptCreateAHero::displayedHero() const
 {
@@ -1114,23 +1117,58 @@ void AptCreateAHero::registerAll()
 	registerCommand("AptCreateAHero::PowersIconsUpdate", [this](const std::string &) { m_powersDirty = true; });
 	registerCommand("AptCreateAHero::OnPowerSelectionComplete", [this](const std::string &) { completePowers(); });
 	registerCommand("AptCreateAHero::OnResetBttn", [this](const std::string &) { m_keepPowers = 0; });
-	for (const char *n : { "AptCreateAHero::PalantirToolTip", "AptCreateAHero::MatrixToolTip", "AptCreateAHero::MyPowerToolTip" })
-	{
-		const std::string name = n;
-		registerCommand(name, [this, name](const std::string &a) {
-			// RW 0x9C1CD1 / 0x9C2484 / 0x9C1DD9: the tooltip of a cell (the state's TOOLTIP label for the matrix)
-			int row = 0, col = 0;
-			std::string label;
-			if (name == "AptCreateAHero::MatrixToolTip" && std::sscanf(a.c_str(), "%d,%d", &row, &col) == 2)
+	// BFME2 0x005B2BDD (PalantirToolTip), 0x005B2CE5 (MyPowerToolTip), 0x005B3245 (MatrixToolTip) -> 0x005B2376 (Describe):
+	// fetch CommandButton::m_descriptLabel into m_powerTooltipText (Powers + 0x68); updatePowerTooltip() (0x005B2B6D) passes it to CursorTooltip.
+	registerCommand("AptCreateAHero::MatrixToolTip", [this](const std::string &a) {
+		int row = 0, col = 0;
+		if (std::sscanf(a.c_str(), "%d,%d", &row, &col) == 2)
+		{
+			const CahPowers::Cell *c = m_powers.cell(row - 1, col - 1);
+			m_powerTooltipText = c ? describePowerButton(c->button, nullptr) : std::u16string();
+		}
+		else
+		{
+			m_powerTooltipText.clear();
+		}
+	});
+	registerCommand("AptCreateAHero::PalantirToolTip", [this](const std::string &a) {
+		int slot = 0;
+		if (std::sscanf(a.c_str(), "%d", &slot) == 1)
+		{
+			const int idx = slot - 1;
+			const CommandButton *b = nullptr;
+			const std::vector<CahPowers::Cell *> &chosen = m_powers.chosen();
+			for (const CahPowers::Cell *c : chosen)
 			{
-				if (CahPowers::Cell *c = m_powers.cell(row - 1, col - 1))
+				if (c && c->selected && c->palantirSlot + m_powers.templateButtons() == idx)
 				{
-					label = stateTooltip(c->state);
+					b = c->button;
 				}
 			}
-			windows().setAptText("APT:HeroPowersDescription", label.empty() ? std::string(" ") : loadScreenU16ToUtf8(fetchOrMissing(m_env.gameText, label)));
-		});
-	}
+			if (!b && idx >= 0 && idx < m_powers.templateButtons() && TheCommandStore && m_env.createAHero && m_env.createAHero->system)
+			{
+				if (const CommandSet *t = TheCommandStore->findCommandSet(m_env.createAHero->system->commandSetTemplate))
+				{
+					b = t->getCommandButton(idx);
+				}
+			}
+			m_powerTooltipText = describePowerButton(b, "TOOLTIP:CAH_PALANTIR_EMPTY_SLOT");
+		}
+	});
+	registerCommand("AptCreateAHero::MyPowerToolTip", [this](const std::string &a) {
+		int slot = 0;
+		if (std::sscanf(a.c_str(), "%d", &slot) == 1)
+		{
+			const int idx = slot - 1;
+			const CommandButton *b = nullptr;
+			const std::vector<CahPowers::Cell *> &chosen = m_powers.chosen();
+			if (idx >= 0 && (size_t)idx < chosen.size() && chosen[(size_t)idx])
+			{
+				b = chosen[(size_t)idx]->button;
+			}
+			m_powerTooltipText = describePowerButton(b, "TOOLTIP:CAH_NO_CURRENT_POWER");
+		}
+	});
 	auto powersProvider = [this](int which) {
 		return [this, which](const std::string &, std::string &value, bool setting) {
 			if (setting)
@@ -1757,9 +1795,54 @@ void AptCreateAHero::refreshPowersPage()
 	invoke("OnNewWizardMessage", {});
 }
 
+std::u16string AptCreateAHero::describePowerButton(const CommandButton *b, const char *fallbackLabel) const
+{
+	// BFME2 0x005B2376 (Rva005B2376Describe): CommandButton::m_descriptLabel when non-null, else fallbackLabel when non-empty.
+	if (b && !b->m_descriptLabel.empty())
+	{
+		bool exists = false;
+		const std::u16string desc = fetchOrMissing(m_env.gameText, b->m_descriptLabel.front(), &exists);
+		if (exists && !desc.empty())
+		{
+			return desc;
+		}
+	}
+	if (fallbackLabel && *fallbackLabel)
+	{
+		bool exists = false;
+		const std::u16string fb = fetchOrMissing(m_env.gameText, fallbackLabel, &exists);
+		if (exists && !fb.empty())
+		{
+			return fb;
+		}
+	}
+	return std::u16string();
+}
+
+void AptCreateAHero::updatePowerTooltip()
+{
+	// BFME2 0x005B2B6D (Powers over-button handler): while the pointer rests over /mcRows/, /Palantir/Buttons/ or /mcMyPowerIcon/,
+	// display m_powerTooltipText via Mouse::setCursorTooltip (GuiFX.apt ToolTip); otherwise clear it.
+	if (m_page != 'P' || m_powerTooltipText.empty())
+	{
+		windows().setDirectTooltip(std::u16string());
+		return;
+	}
+	const std::string hp = windows().hoverPath();
+	if (hp.find("/mcRows/") != std::string::npos || hp.find("/Palantir/Buttons/") != std::string::npos || hp.find("/mcMyPowerIcon/") != std::string::npos)
+	{
+		windows().setDirectTooltip(m_powerTooltipText);
+	}
+	else
+	{
+		windows().setDirectTooltip(std::u16string());
+	}
+}
+
 void AptCreateAHero::update()
 {
 	refreshAwardBindings();
+	updatePowerTooltip();
 	if (m_box)
 	{
 		m_box->update();

@@ -216,6 +216,8 @@ private:
 	void selectAward(int index);
 	void refreshClassPage();
 	void refreshPowersPage();
+	std::u16string describePowerButton(const CommandButton *b, const char *fallbackLabel) const;
+	void updatePowerTooltip();
 	void setImage(const std::string &name, const std::string &image);
 	void message(const std::string &titleLabel, const std::string &textLabel);
 	void notAvailable(const std::u16string &text);                                          // lane MENUWORK-1 (S-4755)
@@ -259,4 +261,5 @@ private:
 	bool m_editingExisting = false;            ///< the Appearance / Powers pages were opened from the Manager (+0x41C == Manager)
 	int m_pendingQueryRow = -1, m_pendingQueryCol = -1; ///< the cell CurrentPowerIndex was last set to
 	int m_powersScrollUpdates = 0;             ///< updates left that put the matrix at its first row (S-1404)
+	std::u16string m_powerTooltipText;         ///< BFME2 0x005B2BDD/0x005B2CE5/0x005B3245 (Powers + 0x68): active power hover description
 };

@@ -412,22 +412,32 @@ void ShellCursorTooltip::update(std::uint32_t nowMs, float windowW, float window
 	// the pointer: the Apt player's own (the position its last move event set, gApt + 0x74 / + 0x78), the one the hover was found at
 	float stageX = 0.0f, stageY = 0.0f;
 	m_windows.apt().mousePosition(stageX, stageY);
-	// RW 0x6235E2: the label's text, only when the string file has it
-	const std::string label = m_windows.currentTooltipLabel();
+	// RW 0x6235E2 / BFME2 0x005B2B6D: screen-direct cursor tooltip (e.g. Create-a-Hero Powers) wins when set,
+	// else the hovered APT label if it exists in the string table, else the in-game world mouse-over tooltip.
+	const UnicodeString direct = m_windows.directTooltip();
 	UnicodeString text;
-	bool exists = false;
-	if (!label.empty())
+	if (!direct.empty())
 	{
-		const UnicodeString fetched = fetchOrMissing(m_text, label, &exists);
-		if (exists)
-		{
-			text = fetched;
-		}
+		text = direct;
+		m_label.clear();
 	}
-	m_label = exists ? label : std::string();
-	if (label.empty())
+	else
 	{
-		text = m_windows.worldTooltip(); // lane HOVER-2: no window's label: the in-game mouse-over tool tip (RW 0x69F637, MouseoverTooltip.h)
+		const std::string label = m_windows.currentTooltipLabel();
+		bool exists = false;
+		if (!label.empty())
+		{
+			const UnicodeString fetched = fetchOrMissing(m_text, label, &exists);
+			if (exists)
+			{
+				text = fetched;
+			}
+		}
+		m_label = exists ? label : std::string();
+		if (label.empty())
+		{
+			text = m_windows.worldTooltip(); // lane HOVER-2: no window's label: the in-game mouse-over tool tip (RW 0x69F637, MouseoverTooltip.h)
+		}
 	}
 	m_tip.setTooltip(text, -1);
 	// the window's scale (the Apt window manager's dimensions, RW 0x782DF8 vslot 0x3C): window pixels per stage unit

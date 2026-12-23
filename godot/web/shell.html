@@ -213,6 +213,31 @@ body {
 	user-select: none;
 }
 
+#bfme2-room-bar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+#bfme2-fs-btn {
+	appearance: none;
+	border: 1px solid rgba(204, 170, 96, 0.55);
+	background: rgba(18, 18, 22, 0.72);
+	color: #f4e6c4;
+	font-size: 13px;
+	line-height: 1;
+	padding: 4px 8px;
+	border-radius: 10px;
+	cursor: pointer;
+	opacity: 0.55;
+}
+
+#bfme2-fs-btn:hover, #bfme2-fs-btn.active {
+	opacity: 1;
+	border-color: #e0b963;
+}
+
 #bfme2-room-chip {
 	appearance: none;
 	border: 1px solid rgba(201, 162, 82, 0.6);
@@ -225,7 +250,32 @@ body {
 	opacity: 0.55;
 }
 
-#bfme2-room-chip:hover, #bfme2-room.open #bfme2-room-chip {
+#bfme2-room-chip:hover, #bfme2-room.open #bfme2-room-bar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+#bfme2-fs-btn {
+	appearance: none;
+	border: 1px solid rgba(204, 170, 96, 0.55);
+	background: rgba(18, 18, 22, 0.72);
+	color: #f4e6c4;
+	font-size: 13px;
+	line-height: 1;
+	padding: 4px 8px;
+	border-radius: 10px;
+	cursor: pointer;
+	opacity: 0.55;
+}
+
+#bfme2-fs-btn:hover, #bfme2-fs-btn.active {
+	opacity: 1;
+	border-color: #e0b963;
+}
+
+#bfme2-room-chip {
 	opacity: 1;
 }
 
@@ -600,7 +650,10 @@ body {
 		</div>
 
 		<div id="bfme2-room" style="display:none;">
-			<button id="bfme2-room-chip" type="button">Room: none</button>
+			<div id="bfme2-room-bar">
+				<button id="bfme2-fs-btn" type="button" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+				<button id="bfme2-room-chip" type="button">Room: none</button>
+			</div>
 			<div id="bfme2-room-panel">
 				<div class="row"><button id="bfme2-room-create" type="button">Create Room</button><button id="bfme2-room-copy" type="button" disabled>Copy Link</button></div>
 				<div class="row"><input id="bfme2-room-code" maxlength="12" placeholder="ROOM CODE" spellcheck="false" /><button id="bfme2-room-join" type="button">Join</button></div>
@@ -694,6 +747,13 @@ body {
 		const tr = target === 'tr';
 		window.BFME2OverlayLang = tr ? 'tr' : 'en';
 		setT('bfme2-room-chip', tr ? 'Oda: yok' : 'Room: none');
+		const fsBtn = document.getElementById('bfme2-fs-btn');
+		if (fsBtn) {
+			const inFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+			const fsLabel = inFs ? (tr ? 'Tam Ekrandan Çık' : 'Exit Fullscreen') : (tr ? 'Tam Ekran' : 'Fullscreen');
+			fsBtn.title = fsLabel;
+			fsBtn.setAttribute('aria-label', fsLabel);
+		}
 		setT('bfme2-room-create', tr ? 'Oda Oluştur' : 'Create Room');
 		setT('bfme2-room-copy', tr ? 'Bağlantıyı Kopyala' : 'Copy Link');
 		setA('bfme2-room-code', 'placeholder', tr ? 'ODA KODU' : 'ROOM CODE');
@@ -3766,10 +3826,54 @@ async function serveLoop() {
 
 		const root = document.getElementById('bfme2-room');
 		const chip = document.getElementById('bfme2-room-chip');
+		const fsBtn = document.getElementById('bfme2-fs-btn');
 		const createBtn = document.getElementById('bfme2-room-create');
 		const copyBtn = document.getElementById('bfme2-room-copy');
 		const joinBtn = document.getElementById('bfme2-room-join');
 		const codeInput = document.getElementById('bfme2-room-code');
+
+		if (fsBtn) {
+			const el = document.documentElement;
+			const canFs = Boolean(
+				document.fullscreenEnabled || document.webkitFullscreenEnabled
+				|| (el && (el.requestFullscreen || el.webkitRequestFullscreen))
+			);
+			if (!canFs) {
+				fsBtn.style.display = 'none';
+			} else {
+				const syncFs = () => {
+					const inFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+					fsBtn.classList.toggle('active', inFs);
+					fsBtn.textContent = inFs ? '✕⛶' : '⛶';
+					const label = inFs
+						? window.BFME2OL('Tam Ekrandan Çık', 'Exit Fullscreen')
+						: window.BFME2OL('Tam Ekran', 'Fullscreen');
+					fsBtn.title = label;
+					fsBtn.setAttribute('aria-label', label);
+				};
+				fsBtn.addEventListener('click', () => {
+					const inFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+					try {
+						if (inFs) {
+							const ex = document.exitFullscreen || document.webkitExitFullscreen;
+							if (ex) {
+								const p = ex.call(document);
+								if (p && typeof p.catch === 'function') p.catch(() => {});
+							}
+						} else {
+							const req = el.requestFullscreen || el.webkitRequestFullscreen;
+							if (req) {
+								const p = req.call(el);
+								if (p && typeof p.catch === 'function') p.catch(() => {});
+							}
+						}
+					} catch (_) {}
+				});
+				document.addEventListener('fullscreenchange', syncFs);
+				document.addEventListener('webkitfullscreenchange', syncFs);
+				syncFs();
+			}
+		}
 
 		if (chip && root) {
 			chip.addEventListener('click', () => root.classList.toggle('open'));

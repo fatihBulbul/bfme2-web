@@ -389,6 +389,9 @@ public:
 	// set by the HUD each frame; the cursor tool tip shows it while no window's label is set (a window under the pointer wins, as in retail: S-7187)
 	void setWorldTooltip(const std::u16string &text) { m_worldTooltip = text; }
 	const std::u16string &worldTooltip() const { return m_worldTooltip; }
+	// Direct cursor tooltip text set by an APT screen (e.g. AptCreateAHero::Powers BFME2 0x005B2B6D -> Mouse::setCursorTooltip 0x005EEA6D)
+	void setDirectTooltip(const std::u16string &text) { m_directTooltip = text; }
+	const std::u16string &directTooltip() const { return m_directTooltip; }
 
 	// ---- diagnostics ------------------------------------------------------------------------------------------
 	const std::vector<WindowManagerNote> &notes() const { return m_notes; }
@@ -506,6 +509,7 @@ private:
 	std::vector<MovieLoadNote> m_movieLoads;
 	std::string m_tooltipLabel;
 	std::u16string m_worldTooltip;                      // lane HOVER-2 (UnicodeString)
+	std::u16string m_directTooltip;                     // direct Mouse::setCursorTooltip text (BFME2 0x005EEA6D)
 	std::map<std::string, std::string> m_tooltipNames; // lane HOVER-1
 	std::string m_tooltipPath;
 	std::uint32_t m_randomState = 1u;
