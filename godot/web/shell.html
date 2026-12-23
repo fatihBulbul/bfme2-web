@@ -858,6 +858,11 @@ body {
 		|| (/AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua));
 	const isIosIpad = /iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS/i.test(ua)
 		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
+	const hwCores = Number(navigator.hardwareConcurrency || 4);
+	const devMemGB = Number(navigator.deviceMemory || 8);
+	// Low-core (e.g. 2-core/4-thread i3-7100) or <=4 GB RAM PCs & iPadOS: use sequential single-buffer WASM assembly
+	// and compact worker pools so dynamic-linked WASM startup never exhausts RAM or triggers Page Unresponsive.
+	const isLowMemOrCore = isIosIpad || hwCores <= 4 || devMemGB <= 4;
 
 	function reportBootStage(sub, file, err) {
 		if (!window.BFME2Progress || !window.__bfme2Booting) return;
@@ -952,9 +957,9 @@ body {
 			return (async () => {
 				try {
 					let merged;
-					if (isIosIpad && entry.totalSize > 0) {
-						// Sequential download directly into a single pre-allocated buffer on iOS/iPadOS
-						// to avoid 2x peak RAM (~81 MiB -> ~40 MiB) under iPadOS Jetsam limits.
+					if (isLowMemOrCore && entry.totalSize > 0) {
+						// Sequential download directly into a single pre-allocated buffer on iOS/iPadOS & low-core/8GB PCs
+						// to avoid 2x peak RAM (~81 MiB -> ~40 MiB) during engine boot.
 						merged = new Uint8Array(entry.totalSize);
 						let off = 0;
 						for (let i = 0; i < parts.length; i++) {
@@ -1078,8 +1083,10 @@ body {
 	const SEQ_CACHE_BYTES = 2 * 1024 * 1024; // 2 MiB sequential read-ahead (avoids multi-GB over-reads across 109 .big archives)
 	const LRU_BLOCK_BYTES = 64 * 1024; // 64 KiB random-access cache block
 	const IS_MOBILE_MEM_BUDGET = /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent || '')
-		|| (/Macintosh/i.test(navigator.userAgent || '') && Number(navigator.maxTouchPoints || 0) > 1);
-	const LRU_MAX_BLOCKS = IS_MOBILE_MEM_BUDGET ? 512 : 1536; // 32 MiB on iOS/iPadOS/Android, 96 MiB on Desktop (cuts mid-game audio/W3D stutters)
+		|| (/Macintosh/i.test(navigator.userAgent || '') && Number(navigator.maxTouchPoints || 0) > 1)
+		|| Number(navigator.hardwareConcurrency || 4) <= 4
+		|| Number(navigator.deviceMemory || 8) <= 4;
+	const LRU_MAX_BLOCKS = IS_MOBILE_MEM_BUDGET ? 512 : 1536; // 32 MiB on iPadOS/mobile/<=4-CPU PCs, 96 MiB on 6+ core desktops
 	const REMOTE_WHOLE_FILE_MAX = 60 * 1024 * 1024;
 	const OPFS_DIR_NAME = 'bfme2-106-cache-v1';
 	const SPARSE_BLOCK_BYTES = 256 * 1024; // 256 KiB persistent OPFS sparse block for large archives
@@ -1286,7 +1293,7 @@ self.onmessage = async function (ev) {
 			let nextHdrIdx = 0;
 			let dirtyMeta = 0;
 			let firstErr = null;
-			const concurrency = 6;
+			const concurrency = Number(self.navigator && self.navigator.hardwareConcurrency || 4) <= 4 ? 3 : 6;
 
 			async function downloadHeaderJob(hj) {
 				const sk = safeKey(hj.path);
@@ -1478,9 +1485,17 @@ async function getOpfsRec(fileId) {
 	if (!entry.sparse) {
 		let frec = opfsFileCache.get(fileId);
 		if (frec) return frec;
-		// Shared lock-free read handle via File + FileReaderSync: safe across page reloads and multiple tabs,
-		// and holds no OS exclusive lock so all ~109 .big archives stay cached without async IPC eviction stalls!
 		const fh = await opfsDir.getFileHandle(entry.opfsName, { create: false });
+		// Prefer direct SyncAccessHandle (native OS ReadFile/pread, zero Chromium Mojo Blob IPC)
+		// for up to 64 hot files on Windows/macOS/Linux; if another tab holds an exclusive lock
+		// (NoModificationAllowedError), seamlessly fall back to shared lock-free File + FileReaderSync.
+		if (opfsSyncMap.size < 64 && typeof fh.createSyncAccessHandle === 'function') {
+			try {
+				const ah = await fh.createSyncAccessHandle();
+				opfsSyncMap.set(fileId, ah);
+				return { file: null, ah, bmah: null, bmap: null };
+			} catch (_) {}
+		}
 		const file = await fh.getFile();
 		frec = { file, ah: null, bmah: null, bmap: null };
 		opfsFileCache.set(fileId, frec);
@@ -2674,8 +2689,24 @@ async function serveLoop() {
 			const forceStream = !IS_WEBKIT_ENGINE && params.get('stream') === '1';
 			const quickCb = document.getElementById('bfme2-remote-quick');
 			const quickMode = !IS_WEBKIT_ENGINE && (params.get('quick') === '1' || Boolean(quickCb && quickCb.checked));
-			const fullDownload = !quickMode;
+			let fullDownload = !quickMode;
 			const canOpfs = !forceStream && (await hasOpfsSupport());
+
+			// Pre-check browser disk quota before attempting a ~4 GB OPFS cache (prevents hangs/QuotaExceeded
+			// on internet cafe / DeepFreeze / small C: drive PCs); auto-fallback to Quick Start (~224 MiB) if tight.
+			if (canOpfs && fullDownload && !IS_WEBKIT_ENGINE && navigator.storage && typeof navigator.storage.estimate === 'function') {
+				try {
+					const est = await navigator.storage.estimate();
+					const quota = Number(est && est.quota || 0);
+					const usage = Number(est && est.usage || 0);
+					const avail = Math.max(0, quota - usage);
+					const needBytes = 4200 * 1024 * 1024;
+					if (quota > 0 && avail < needBytes && usage < 3500 * 1024 * 1024) {
+						console.warn(`BFME2WebFS OPFS quota tight (${(avail / (1024 * 1024 * 1024)).toFixed(2)} GiB free); switching to Quick Start (~224 MiB)`);
+						fullDownload = false;
+					}
+				} catch (_) {}
+			}
 
 			if (canOpfs) {
 				await syncRemoteToOpfsAndActivate(manifest, effectiveBase, fullDownload);
@@ -4460,16 +4491,23 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 	const ua = navigator.userAgent || '';
 	const isIosIpad = /iPad|iPhone|iPod|CriOS|FxiOS|EdgiOS/i.test(ua)
 		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
+	const hwCores = Number(navigator.hardwareConcurrency || 4);
+	const devMemGB = Number(navigator.deviceMemory || 8);
 	const reqThreads = parseInt(params.get('threads') || '', 10);
 	if (Number.isFinite(reqThreads) && reqThreads >= 2 && reqThreads <= 16) {
 		GODOT_CONFIG.emscriptenPoolSize = reqThreads;
 		GODOT_CONFIG.godotPoolSize = Math.max(1, Math.min(4, Math.floor(reqThreads / 2)));
-	} else if (isIosIpad) {
-		// Default 8 Emscripten workers instantiates 9 copies of 58 MiB dynamic-linked WASM (~500+ MiB JIT/RAM).
-		// Capping to 4 workers on iOS/iPadOS cuts startup memory/JIT pressure in half while keeping full multithreading.
+	} else if (isIosIpad || hwCores <= 4 || devMemGB <= 4) {
+		// Default 8 Emscripten workers instantiates 9 copies of ~59 MiB dynamic-linked WASM (~1.5-2.2 GB RAM/JIT).
+		// Capping to 4 workers on iOS/iPadOS and <=4-CPU (e.g. 2-core i3-7100) / <=4GB PCs cuts startup RAM in half,
+		// prevents Windows swap/Page Unresponsive hangs, and keeps W3DInstancer inline without core thrashing.
 		GODOT_CONFIG.emscriptenPoolSize = 4;
 		GODOT_CONFIG.godotPoolSize = 2;
-		console.log('BFME2Web: iPadOS/iOS mode active (emscriptenPoolSize=4, godotPoolSize=2)');
+		console.log(`BFME2Web: compact thread pool active (cores=${hwCores}, mem=${devMemGB}GB, emscriptenPoolSize=4, godotPoolSize=2)`);
+	} else if (hwCores <= 6) {
+		GODOT_CONFIG.emscriptenPoolSize = 6;
+		GODOT_CONFIG.godotPoolSize = 3;
+		console.log(`BFME2Web: mid-tier thread pool active (cores=${hwCores}, mem=${devMemGB}GB, emscriptenPoolSize=6, godotPoolSize=3)`);
 	}
 	const rawArgs = params.get('args');
 	if (rawArgs) {
@@ -4908,11 +4946,32 @@ const engine = new Engine(GODOT_CONFIG);
 	const isMobileOrTablet = /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(ua)
 		|| (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
 	const dpr = Number(window.devicePixelRatio || 1);
+	const hwCores = Number(navigator.hardwareConcurrency || 4);
+	const devMemGB = Number(navigator.deviceMemory || 8);
 	const SCALES = { fast: 0.65, balanced: 0.80, high: 1.00 };
 
+	function probeGpuInfo() {
+		let renderer = '';
+		try {
+			const c = document.createElement('canvas');
+			const gl = c.getContext('webgl2', { powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false });
+			if (gl) {
+				const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+				renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
+				const lose = gl.getExtension('WEBGL_lose_context');
+				if (lose) lose.loseContext();
+			}
+		} catch (_) {}
+		const isSoftware = /swiftshader|llvmpipe|softpipe|microsoft basic render|software rasterizer|gdi generic/i.test(renderer);
+		const isEntryGpu = /intel.*(hd|uhd|graphics|iris)|radeon\(tm\)\s*rx\s*(460|540|550|560)|rx\s*(460|540|550|560)|radeon\s*r[57]\b|radeon\(tm\)\s*graphics|vega\s*[368]\b|geforce\s*(gt\s*\d+|gtx\s*(650|660|750|950|1050)|mx\d+)|mali|adreno|powervr/i.test(renderer);
+		return { renderer, isSoftware, isEntryGpu };
+	}
+
+	const gpu = probeGpuInfo();
+
 	function detectDefault() {
-		if (isMobileOrTablet) return 'fast';
-		if (dpr >= 1.5) return 'balanced';
+		if (isMobileOrTablet || gpu.isSoftware || hwCores <= 4 || devMemGB <= 4) return 'fast';
+		if (gpu.isEntryGpu || dpr >= 1.5 || hwCores <= 6) return 'balanced';
 		return 'high';
 	}
 
@@ -4928,6 +4987,17 @@ const engine = new Engine(GODOT_CONFIG);
 			}
 		}
 	} catch (_) {}
+
+	console.log(`BFME2HW: cores=${hwCores}, mem=${devMemGB}GB, dpr=${dpr}, gpu="${gpu.renderer || 'unknown'}", sw=${gpu.isSoftware}, entryGpu=${gpu.isEntryGpu}, pool=${GODOT_CONFIG.emscriptenPoolSize || 8}, gfx=${profile}`);
+	window.BFME2HW = {
+		cores: hwCores,
+		memGB: devMemGB,
+		gpu: gpu.renderer,
+		isSoftwareGpu: gpu.isSoftware,
+		isEntryGpu: gpu.isEntryGpu,
+		poolSize: GODOT_CONFIG.emscriptenPoolSize || 8,
+		defaultGfx: profile,
+	};
 
 	let dirty = false;
 
@@ -5090,14 +5160,23 @@ const engine = new Engine(GODOT_CONFIG);
 				}
 			});
 			if (window.BFME2Progress) {
+				const swWarn = (window.BFME2HW && window.BFME2HW.isSoftwareGpu)
+					? L(
+						'UYARI: Tarayıcıda Donanım Hızlandırma kapalı (yazılım WebGL2 algılandı) — oyun çok yavaş olabilir. Chrome Ayarlar → Sistem → "Kullanılabilir olduğunda grafik hızlandırmayı kullan" seçeneğini açın.',
+						'WARNING: Browser Hardware Acceleration is disabled (software WebGL2 detected) — gameplay will be very slow. Enable Graphics Acceleration in Chrome Settings → System.'
+					)
+					: '';
+				const hwTag = window.BFME2HW
+					? `CPU: ${window.BFME2HW.cores} • Pool: ${window.BFME2HW.poolSize} • Gfx: ${window.BFME2Gfx ? window.BFME2Gfx.getProfile() : ''}${window.BFME2HW.gpu ? ' • ' + window.BFME2HW.gpu.slice(0, 48) : ''}`
+					: 'index.wasm + index.pck';
 				window.BFME2Progress.show({
 					title: 'The Battle for Middle-earth II (v1.06)',
 					sub: L('Oyun motoru (WebAssembly) yükleniyor...', 'Loading game engine (WebAssembly)...'),
 					pct: 0,
 					stats: L('Motor indiriliyor...', 'Downloading engine...'),
-					file: 'index.wasm + index.pck',
+					file: hwTag,
 					note: L('Oyun motoru indirildikten sonra ana menü otomatik açılacaktır.', 'The main menu will launch automatically once the engine finishes loading.'),
-					error: '',
+					error: swWarn,
 				});
 			}
 			engine.startGame({
