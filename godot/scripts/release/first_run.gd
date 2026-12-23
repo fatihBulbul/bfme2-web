@@ -278,6 +278,18 @@ func _set_web_picker_visible(visible: bool) -> void:
 		JavaScriptBridge.eval("window.BFME2WebFS && window.BFME2WebFS.setPickerVisible(%s)" % ("true" if visible else "false"))
 
 
+func _is_web_tr() -> bool:
+	if OS.has_feature("web"):
+		var r: Variant = JavaScriptBridge.eval("window.BFME2Lang === 'tr'")
+		if typeof(r) == TYPE_BOOL:
+			return bool(r)
+	return OS.get_locale_language().to_lower().begins_with("tr")
+
+
+func _web_t(tr_text: String, en_text: String) -> String:
+	return tr_text if _is_web_tr() else en_text
+
+
 func _build_web_ui(problem: String) -> void:
 	var back := ColorRect.new()
 	back.color = Color(0.05, 0.05, 0.06)
@@ -300,10 +312,13 @@ func _build_web_ui(problem: String) -> void:
 
 	var intro := Label.new()
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.text = (
+	intro.text = _web_t(
 		"Bu tarayıcı portu kendi orijinal The Battle for Middle-earth II (v1.06) .big arşivlerinizle çalışır (RotWK gerekmez). "
 		+ "3.5 GB'ın tamamı RAM'e kopyalanmaz; yalnızca ihtiyaç duyulan parçalar anlık okunur.\n\n"
-		+ "Devam etmek için aşağıdan bilgisayarınızdaki BFME2 v1.06 klasörünü seçebilir veya kendi Cloudflare R2 / HTTP Range URL'nizi girerek bağlanabilirsiniz."
+		+ "Devam etmek için aşağıdan bilgisayarınızdaki BFME2 v1.06 klasörünü seçebilir veya kendi Cloudflare R2 / HTTP Range URL'nizi girerek bağlanabilirsiniz.",
+		"This browser port runs using your own original The Battle for Middle-earth II (v1.06) .big archives (RotWK is not required). "
+		+ "Files are never copied into RAM — only the needed slices are streamed on demand.\n\n"
+		+ "To continue, select your local BFME2 v1.06 install folder below, or connect to your own Cloudflare R2 / HTTP Range URL."
 	)
 	box.add_child(intro)
 
@@ -320,7 +335,10 @@ func _build_web_ui(problem: String) -> void:
 	_status.scroll_active = false
 	_status.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_status.selection_enabled = true
-	_status.text = "[color=#cfc5b0]BFME2 v1.06 klasörü bekleniyor...[/color]"
+	_status.text = _web_t(
+		"[color=#cfc5b0]BFME2 v1.06 klasörü bekleniyor...[/color]",
+		"[color=#cfc5b0]Waiting for your BFME2 v1.06 game folder...[/color]"
+	)
 	box.add_child(_status)
 
 	var version := Label.new()
@@ -353,18 +371,27 @@ func _poll_web_fs() -> void:
 		return
 	_web_seen_gen = gen
 	_web_mounting = true
-	_status.text = "[color=#e8d8a8]BFME2 v1.06 arşiv yapısı kontrol ediliyor (%d .big)...[/color]" % int(st.get("bigCount", 0))
+	_status.text = _web_t(
+		"[color=#e8d8a8]BFME2 v1.06 arşiv yapısı kontrol ediliyor (%d .big)...[/color]",
+		"[color=#e8d8a8]Verifying BFME2 v1.06 archive structure (%d .big)...[/color]"
+	) % int(st.get("bigCount", 0))
 	await get_tree().process_frame
 	var checked: Dictionary = _setup.check_bfme2("/bfme2")
 	var g: Dictionary = checked.get("bfme2", {})
 	if not bool(checked.get("ok", false)):
-		var t := "[color=#f98]Seçilen klasör BFME2 v1.06 doğrulamasından geçemedi:[/color]\n"
+		var t := _web_t(
+			"[color=#f98]Seçilen klasör BFME2 v1.06 doğrulamasından geçemedi:[/color]\n",
+			"[color=#f98]The selected folder did not pass BFME2 v1.06 validation:[/color]\n"
+		)
 		for e in checked.get("errors", []):
 			t += "[color=#f98]• %s[/color]\n" % String(e).replace("[", "[lb]")
 		_status.text = t
 		_web_mounting = false
 		return
-	_status.text = "[color=#8f8]BFME2 v1.06 bulundu (%d / %d arşiv). MD5 doğrulaması ve yükleme yapılıyor (ilk seferde ~15-30 sn sürebilir)...[/color]" % [
+	_status.text = _web_t(
+		"[color=#8f8]BFME2 v1.06 bulundu (%d / %d arşiv). MD5 doğrulaması ve yükleme yapılıyor (ilk seferde ~15-30 sn sürebilir)...[/color]",
+		"[color=#8f8]BFME2 v1.06 verified (%d / %d archives). Running MD5 check and mounting (first boot may take ~15-30s)...[/color]"
+	) % [
 		int(g.get("present", 0)), int(g.get("expected", 0))
 	]
 	_set_web_picker_visible(false)
@@ -376,7 +403,10 @@ func _poll_web_fs() -> void:
 			_web_timer.stop()
 		finished.emit(mount)
 		return
-	var err_text := "[color=#f98]BFME2 v1.06 arşivleri bağlanamadı:[/color]\n"
+	var err_text := _web_t(
+		"[color=#f98]BFME2 v1.06 arşivleri bağlanamadı:[/color]\n",
+		"[color=#f98]Failed to mount BFME2 v1.06 archives:[/color]\n"
+	)
 	for e in mount.get("errors", []):
 		err_text += "[color=#f98]• %s[/color]\n" % String(e).replace("[", "[lb]")
 	_status.text = err_text

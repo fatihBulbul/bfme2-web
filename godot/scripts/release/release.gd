@@ -563,7 +563,13 @@ func _mount_retail_folders(fs: RefCounted) -> Dictionary:
 		var mount: Dictionary = fs.mount_retail_paths("", conf.bfme2)
 		if mount.ok:
 			return mount
-		problem = "BFME2 v1.06 klasörü doğrulanamadı:\n" + "\n".join(mount.errors)
+		var is_tr := OS.get_locale_language().to_lower().begins_with("tr")
+		if OS.has_feature("web"):
+			var r: Variant = JavaScriptBridge.eval("window.BFME2Lang === 'tr'")
+			if typeof(r) == TYPE_BOOL:
+				is_tr = bool(r)
+		var prefix := "BFME2 v1.06 klasörü doğrulanamadı:\n" if is_tr else "BFME2 v1.06 folder could not be verified:\n"
+		problem = prefix + "\n".join(mount.errors)
 		printerr("RELEASE ", problem)
 	if conf.source == "config" and test_pick.is_empty():
 		var mount: Dictionary = fs.mount_retail()

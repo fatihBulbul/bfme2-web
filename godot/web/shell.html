@@ -589,74 +589,141 @@ body {
 		<div id="bfme2-progress-overlay">
 			<div id="bfme2-progress-card">
 				<div id="bfme2-progress-title">The Battle for Middle-earth II (v1.06)</div>
-				<div id="bfme2-progress-sub">Hazırlanıyor...</div>
-				<div id="bfme2-progress-pct">%0</div>
+				<div id="bfme2-progress-sub">Preparing...</div>
+				<div id="bfme2-progress-pct">0%</div>
 				<div id="bfme2-progress-track"><div id="bfme2-progress-fill"></div></div>
 				<div id="bfme2-progress-stats">0 / 0 MiB</div>
 				<div id="bfme2-progress-file"></div>
-				<div id="bfme2-progress-note">Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.</div>
+				<div id="bfme2-progress-note">One-time setup is cached in local browser storage (OPFS) and resumes automatically if closed. Once complete, the game launches at native SSD speed (zero stutter, 0 MB redownload).</div>
 				<div id="bfme2-progress-err"></div>
 			</div>
 		</div>
 
 		<div id="bfme2-room" style="display:none;">
-			<button id="bfme2-room-chip" type="button">Oda: yok</button>
+			<button id="bfme2-room-chip" type="button">Room: none</button>
 			<div id="bfme2-room-panel">
-				<div class="row"><button id="bfme2-room-create" type="button">Oda Oluştur</button><button id="bfme2-room-copy" type="button" disabled>Bağlantıyı Kopyala</button></div>
-				<div class="row"><input id="bfme2-room-code" maxlength="12" placeholder="ODA KODU" spellcheck="false" /><button id="bfme2-room-join" type="button">Katıl</button></div>
-				<div id="bfme2-room-info">Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.</div>
+				<div class="row"><button id="bfme2-room-create" type="button">Create Room</button><button id="bfme2-room-copy" type="button" disabled>Copy Link</button></div>
+				<div class="row"><input id="bfme2-room-code" maxlength="12" placeholder="ROOM CODE" spellcheck="false" /><button id="bfme2-room-join" type="button">Join</button></div>
+				<div id="bfme2-room-info">Join the same room with friends, then open Multiplayer → Network (LAN) in-game.</div>
 				<div class="bfme2-gfx-row">
-					<span class="bfme2-gfx-label">Grafik:</span>
-					<button id="bfme2-gfx-fast" class="bfme2-gfx-btn" type="button">Akıcı</button>
-					<button id="bfme2-gfx-balanced" class="bfme2-gfx-btn" type="button">Dengeli</button>
-					<button id="bfme2-gfx-high" class="bfme2-gfx-btn" type="button">Yüksek</button>
+					<span id="bfme2-gfx-label" class="bfme2-gfx-label">Graphics:</span>
+					<button id="bfme2-gfx-fast" class="bfme2-gfx-btn" type="button">Fast</button>
+					<button id="bfme2-gfx-balanced" class="bfme2-gfx-btn" type="button">Balanced</button>
+					<button id="bfme2-gfx-high" class="bfme2-gfx-btn" type="button">High</button>
 				</div>
 			</div>
 		</div>
-		<div id="bfme2-touch-kbd" role="dialog" aria-label="Metin Girişi">
-			<input id="bfme2-touch-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="Takma ad / metin yazın..." />
-			<button id="bfme2-touch-ok" type="button">Tamam</button>
-			<button id="bfme2-touch-close" type="button" aria-label="Kapat">✕</button>
+		<div id="bfme2-touch-kbd" role="dialog" aria-label="Text Input">
+			<input id="bfme2-touch-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="Type nickname / text..." />
+			<button id="bfme2-touch-ok" type="button">OK</button>
+			<button id="bfme2-touch-close" type="button" aria-label="Close">✕</button>
 		</div>
-		<div id="bfme2-touch-dock" aria-label="Dokunmatik Oyun Kontrolleri">
-			<button id="bfme2-td-toggle" class="bfme2-td-btn" type="button" title="Kontrolleri Gizle/Göster">✕ Gizle</button>
+		<div id="bfme2-touch-dock" aria-label="Touch Game Controls">
+			<button id="bfme2-td-toggle" class="bfme2-td-btn" type="button" title="Hide/Show Controls">✕ Hide</button>
 			<div class="bfme2-td-body">
-				<button id="bfme2-td-select" class="bfme2-td-btn active" type="button"><span class="ic">👆</span>Seç</button>
-				<button id="bfme2-td-order" class="bfme2-td-btn" type="button"><span class="ic">⚔️</span>Emir</button>
-				<button id="bfme2-td-pan" class="bfme2-td-btn" type="button"><span class="ic">✋</span>Kamera</button>
+				<button id="bfme2-td-select" class="bfme2-td-btn active" type="button"><span class="ic">👆</span>Select</button>
+				<button id="bfme2-td-order" class="bfme2-td-btn" type="button"><span class="ic">⚔️</span>Order</button>
+				<button id="bfme2-td-pan" class="bfme2-td-btn" type="button"><span class="ic">✋</span>Camera</button>
 				<div class="bfme2-td-sep"></div>
-				<button id="bfme2-td-attack" class="bfme2-td-btn" type="button">Saldır</button>
-				<button id="bfme2-td-stop" class="bfme2-td-btn" type="button">Dur</button>
-				<button id="bfme2-td-home" class="bfme2-td-btn" type="button">Kale</button>
+				<button id="bfme2-td-attack" class="bfme2-td-btn" type="button">Attack</button>
+				<button id="bfme2-td-stop" class="bfme2-td-btn" type="button">Stop</button>
+				<button id="bfme2-td-home" class="bfme2-td-btn" type="button">Base</button>
 				<div class="bfme2-td-sep"></div>
 				<div class="bfme2-td-row">
-					<button id="bfme2-td-zin" class="bfme2-td-btn" type="button" title="Yakınlaş">+</button>
-					<button id="bfme2-td-zout" class="bfme2-td-btn" type="button" title="Uzaklaş">−</button>
+					<button id="bfme2-td-zin" class="bfme2-td-btn" type="button" title="Zoom In">+</button>
+					<button id="bfme2-td-zout" class="bfme2-td-btn" type="button" title="Zoom Out">−</button>
 				</div>
 				<div class="bfme2-td-row">
-					<button id="bfme2-td-rot" class="bfme2-td-btn" type="button" title="Kamerayı Döndür">↺</button>
-					<button id="bfme2-td-esc" class="bfme2-td-btn" type="button" title="Menü">☰</button>
+					<button id="bfme2-td-rot" class="bfme2-td-btn" type="button" title="Rotate Camera">↺</button>
+					<button id="bfme2-td-esc" class="bfme2-td-btn" type="button" title="Menu">☰</button>
 				</div>
 			</div>
 		</div>
 		<div id="bfme2-picker-overlay">
 			<div id="bfme2-picker-buttons">
-				<button id="bfme2-pick-dir-btn" class="bfme2-pick-btn" type="button">BFME2 v1.06 Klasörünü Seç...</button>
-				<button id="bfme2-reconnect-btn" class="bfme2-pick-btn" type="button" style="display:none;">Kayıtlı Klasörü Yeniden Bağla</button>
+				<button id="bfme2-pick-dir-btn" class="bfme2-pick-btn" type="button">Select BFME2 v1.06 Folder...</button>
+				<button id="bfme2-reconnect-btn" class="bfme2-pick-btn" type="button" style="display:none;">Reconnect Saved Folder</button>
 			</div>
-			<div class="bfme2-picker-sep">veya Uzak URL'den Bağlan (Cloudflare R2 / HTTP Range)</div>
+			<div id="bfme2-picker-sep" class="bfme2-picker-sep">or Connect via Remote URL (Cloudflare R2 / HTTP Range)</div>
 			<div id="bfme2-remote-row">
-				<input id="bfme2-remote-url" type="url" placeholder="https://pub-xxxx.r2.dev  (veya .../manifest.json)" spellcheck="false" />
-				<button id="bfme2-remote-btn" class="bfme2-pick-btn" type="button">URL'den Bağlan</button>
+				<input id="bfme2-remote-url" type="url" placeholder="https://pub-xxxx.r2.dev  (or .../manifest.json)" spellcheck="false" />
+				<button id="bfme2-remote-btn" class="bfme2-pick-btn" type="button">Connect URL</button>
 			</div>
 			<div id="bfme2-remote-opts">
-				<label><input id="bfme2-remote-auto" type="checkbox" checked /> Otomatik bağlan</label>
-				<label><input id="bfme2-remote-quick" type="checkbox" /> Hızlı başlat (ilk haritada takılabilir)</label>
-				<span><button id="bfme2-clear-cache-btn" class="bfme2-link-btn" type="button" style="display:none;">Önbelleği Temizle</button></span>
+				<label><input id="bfme2-remote-auto" type="checkbox" checked /> <span id="bfme2-remote-auto-lbl">Auto-connect</span></label>
+				<label><input id="bfme2-remote-quick" type="checkbox" /> <span id="bfme2-remote-quick-lbl">Quick start (may stutter on first map)</span></label>
+				<span><button id="bfme2-clear-cache-btn" class="bfme2-link-btn" type="button" style="display:none;">Clear Cache</button></span>
 			</div>
-			<div id="bfme2-picker-status">Önerilen: Uzak URL ilk seferde yerel disk önbelleğine (OPFS) iner; sonrasında PC hızında, sıfır donmayla açılır.</div>
+			<div id="bfme2-picker-status">Recommended: Select your local BFME2 v1.06 folder for instant zero-copy launch, or connect a remote URL (cached once in local OPFS storage).</div>
 			<input id="bfme2-webkit-input" type="file" webkitdirectory directory multiple style="display:none;" />
 		</div>
+
+		<script>
+// BFME2Lang (Platform/Port layer): auto-detect Turkish vs English from browser locale (?lang=tr|en override supported).
+(function () {
+	let lang = 'en';
+	try {
+		const q = new URLSearchParams(window.location.search).get('lang');
+		if (q) {
+			const ql = q.toLowerCase();
+			if (ql.startsWith('tr')) lang = 'tr';
+			else if (ql.startsWith('en')) lang = 'en';
+		} else {
+			const list = (Array.isArray(navigator.languages) && navigator.languages.length)
+				? navigator.languages
+				: [navigator.language || navigator.userLanguage || 'en'];
+			lang = String(list[0] || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+		}
+	} catch (_) {}
+	window.BFME2Lang = lang;
+	window.BFME2L = function (tr, en) { return window.BFME2Lang === 'tr' ? tr : en; };
+	document.documentElement.lang = lang;
+	if (lang === 'tr') {
+		const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+		const setH = (id, v) => { const e = document.getElementById(id); if (e) e.innerHTML = v; };
+		const setA = (id, a, v) => { const e = document.getElementById(id); if (e) e.setAttribute(a, v); };
+		setT('bfme2-progress-sub', 'Hazırlanıyor...');
+		setT('bfme2-progress-pct', '%0');
+		setT('bfme2-progress-note', 'Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.');
+		setT('bfme2-room-chip', 'Oda: yok');
+		setT('bfme2-room-create', 'Oda Oluştur');
+		setT('bfme2-room-copy', 'Bağlantıyı Kopyala');
+		setA('bfme2-room-code', 'placeholder', 'ODA KODU');
+		setT('bfme2-room-join', 'Katıl');
+		setT('bfme2-room-info', 'Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.');
+		setT('bfme2-gfx-label', 'Grafik:');
+		setT('bfme2-gfx-fast', 'Akıcı');
+		setT('bfme2-gfx-balanced', 'Dengeli');
+		setT('bfme2-gfx-high', 'Yüksek');
+		setA('bfme2-touch-kbd', 'aria-label', 'Metin Girişi');
+		setA('bfme2-touch-input', 'placeholder', 'Takma ad / metin yazın...');
+		setT('bfme2-touch-ok', 'Tamam');
+		setA('bfme2-touch-close', 'aria-label', 'Kapat');
+		setA('bfme2-touch-dock', 'aria-label', 'Dokunmatik Oyun Kontrolleri');
+		setT('bfme2-td-toggle', '✕ Gizle');
+		setA('bfme2-td-toggle', 'title', 'Kontrolleri Gizle/Göster');
+		setH('bfme2-td-select', '<span class="ic">👆</span>Seç');
+		setH('bfme2-td-order', '<span class="ic">⚔️</span>Emir');
+		setH('bfme2-td-pan', '<span class="ic">✋</span>Kamera');
+		setT('bfme2-td-attack', 'Saldır');
+		setT('bfme2-td-stop', 'Dur');
+		setT('bfme2-td-home', 'Kale');
+		setA('bfme2-td-zin', 'title', 'Yakınlaş');
+		setA('bfme2-td-zout', 'title', 'Uzaklaş');
+		setA('bfme2-td-rot', 'title', 'Kamerayı Döndür');
+		setA('bfme2-td-esc', 'title', 'Menü');
+		setT('bfme2-pick-dir-btn', 'BFME2 v1.06 Klasörünü Seç...');
+		setT('bfme2-reconnect-btn', 'Kayıtlı Klasörü Yeniden Bağla');
+		setT('bfme2-picker-sep', "veya Uzak URL'den Bağlan (Cloudflare R2 / HTTP Range)");
+		setA('bfme2-remote-url', 'placeholder', 'https://pub-xxxx.r2.dev  (veya .../manifest.json)');
+		setT('bfme2-remote-btn', "URL'den Bağlan");
+		setT('bfme2-remote-auto-lbl', 'Otomatik bağlan');
+		setT('bfme2-remote-quick-lbl', 'Hızlı başlat (ilk haritada takılabilir)');
+		setT('bfme2-clear-cache-btn', 'Önbelleği Temizle');
+		setT('bfme2-picker-status', 'Önerilen: Yerel BFME2 v1.06 klasörünüzü seçin veya uzak URL ile bağlanın (ilk seferde yerel OPFS önbelleğine iner).');
+	}
+}());
+		</script>
 
 		<script>
 // BFME2WasmChunks + BFME2AssetVersions (Platform/Port layer):
@@ -685,21 +752,25 @@ body {
 	// when Godot's Preloader passes a cloned synthetic ReadableStream Response (response.clone().body).
 	// Falling back to arrayBuffer() + WebAssembly.instantiate() eliminates the silent %100 hang.
 	if (isWebKit && typeof WebAssembly !== 'undefined') {
+		const L = window.BFME2L;
 		const origInst = WebAssembly.instantiate.bind(WebAssembly);
 		const origCompile = WebAssembly.compile.bind(WebAssembly);
 		WebAssembly.instantiateStreaming = async function (source, importObject) {
 			try {
-				reportBootStage('WebAssembly modülü derleniyor (WebKit güvenli mod)...', 'WebAssembly.instantiate');
+				reportBootStage(
+					L('WebAssembly modülü derleniyor (WebKit güvenli mod)...', 'Compiling WebAssembly module (WebKit safe mode)...'),
+					'WebAssembly.instantiate'
+				);
 				const resp = await source;
 				if (!resp || typeof resp.arrayBuffer !== 'function') {
-					throw new Error('Geçersiz WebAssembly Response nesnesi');
+					throw new Error(L('Geçersiz WebAssembly Response nesnesi', 'Invalid WebAssembly Response object'));
 				}
 				const buf = await resp.arrayBuffer();
 				return await origInst(buf, importObject);
 			} catch (err) {
-				const msg = 'WebAssembly başlatma hatası: ' + String(err && err.message ? err.message : err);
+				const msg = L('WebAssembly başlatma hatası: ', 'WebAssembly instantiation error: ') + String(err && err.message ? err.message : err);
 				console.error(msg, err);
-				reportBootStage('Oyun motoru başlatılamadı', '', msg);
+				reportBootStage(L('Oyun motoru başlatılamadı', 'Failed to start game engine'), '', msg);
 				throw err;
 			}
 		};
@@ -709,9 +780,9 @@ body {
 				const buf = await resp.arrayBuffer();
 				return await origCompile(buf);
 			} catch (err) {
-				const msg = 'WebAssembly derleme hatası: ' + String(err && err.message ? err.message : err);
+				const msg = L('WebAssembly derleme hatası: ', 'WebAssembly compilation error: ') + String(err && err.message ? err.message : err);
 				console.error(msg, err);
-				reportBootStage('Oyun motoru derlenemedi', '', msg);
+				reportBootStage(L('Oyun motoru derlenemedi', 'Failed to compile game engine'), '', msg);
 				throw err;
 			}
 		};
@@ -748,14 +819,15 @@ body {
 	}
 
 	window.fetch = function (input, init) {
+		const L = window.BFME2L;
 		const hit = lookupEntry(input);
 		if (hit) {
 			const { baseDir, entry } = hit;
 			const parts = entry.parts || [];
 			const totalMiB = entry.totalSize ? (entry.totalSize / (1024 * 1024)).toFixed(1) : '40.4';
 			reportBootStage(
-				'Motor çekirdeği indiriliyor (index.side.wasm)...',
-				`0/${parts.length} parça (${totalMiB} MiB)`
+				L('Motor çekirdeği indiriliyor (index.side.wasm)...', 'Downloading engine core (index.side.wasm)...'),
+				L(`0/${parts.length} parça (${totalMiB} MiB)`, `0/${parts.length} chunks (${totalMiB} MiB)`)
 			);
 			return (async () => {
 				try {
@@ -767,8 +839,11 @@ body {
 						let off = 0;
 						for (let i = 0; i < parts.length; i++) {
 							reportBootStage(
-								'Motor çekirdeği indiriliyor (index.side.wasm)...',
-								`Parça ${i + 1}/${parts.length} indiriliyor (${(off / (1024 * 1024)).toFixed(1)} / ${totalMiB} MiB)...`
+								L('Motor çekirdeği indiriliyor (index.side.wasm)...', 'Downloading engine core (index.side.wasm)...'),
+								L(
+									`Parça ${i + 1}/${parts.length} indiriliyor (${(off / (1024 * 1024)).toFixed(1)} / ${totalMiB} MiB)...`,
+									`Downloading chunk ${i + 1}/${parts.length} (${(off / (1024 * 1024)).toFixed(1)} / ${totalMiB} MiB)...`
+								)
 							);
 							const r = await origFetch(versionizeUrl(baseDir + parts[i]), init);
 							if (!r.ok) {
@@ -791,8 +866,8 @@ body {
 							const ab = await r.arrayBuffer();
 							doneCount++;
 							reportBootStage(
-								'Motor çekirdeği indiriliyor (index.side.wasm)...',
-								`${doneCount}/${parts.length} parça indirildi (${totalMiB} MiB)`
+								L('Motor çekirdeği indiriliyor (index.side.wasm)...', 'Downloading engine core (index.side.wasm)...'),
+								L(`${doneCount}/${parts.length} parça indirildi (${totalMiB} MiB)`, `${doneCount}/${parts.length} chunks downloaded (${totalMiB} MiB)`)
 							);
 							return ab;
 						}));
@@ -806,15 +881,18 @@ body {
 							bufs[i] = null;
 						}
 					}
-					reportBootStage('Motor çekirdeği derleniyor (index.side.wasm)...', `${(merged.byteLength / (1024 * 1024)).toFixed(1)} MiB hazır`);
+					reportBootStage(
+						L('Motor çekirdeği derleniyor (index.side.wasm)...', 'Compiling engine core (index.side.wasm)...'),
+						L(`${(merged.byteLength / (1024 * 1024)).toFixed(1)} MiB hazır`, `${(merged.byteLength / (1024 * 1024)).toFixed(1)} MiB ready`)
+					);
 					const headers = new Headers({
 						'Content-Type': entry.contentType || 'application/wasm',
 						'Content-Length': String(merged.byteLength),
 					});
 					return new Response(merged, { status: 200, statusText: 'OK', headers });
 				} catch (err) {
-					const msg = 'Motor parçası indirilemedi: ' + String(err && err.message ? err.message : err);
-					reportBootStage('Oyun motoru yüklenemedi', '', msg);
+					const msg = L('Motor parçası indirilemedi: ', 'Failed to download engine chunk: ') + String(err && err.message ? err.message : err);
+					reportBootStage(L('Oyun motoru yüklenemedi', 'Failed to load game engine'), '', msg);
 					throw err;
 				}
 			})();
@@ -823,7 +901,10 @@ body {
 			? input
 			: (input instanceof URL ? input.toString() : (input && input.url ? input.url : ''));
 		if (rawUrl && rawUrl.includes('openbfme.') && rawUrl.includes('.wasm')) {
-			reportBootStage('Oyun kütüphanesi indiriliyor (openbfme.wasm)...', '16.8 MiB indiriliyor ve derleniyor...');
+			reportBootStage(
+				L('Oyun kütüphanesi indiriliyor (openbfme.wasm)...', 'Downloading game library (openbfme.wasm)...'),
+				L('16.8 MiB indiriliyor ve derleniyor...', 'Downloading and compiling 16.8 MiB...')
+			);
 		}
 		if (typeof input === 'string') {
 			return origFetch(versionizeUrl(input), init);
@@ -909,7 +990,8 @@ body {
 			const clamped = Math.max(0, Math.min(100, opts.pct));
 			const p = document.getElementById('bfme2-progress-pct');
 			const f = document.getElementById('bfme2-progress-fill');
-			if (p) p.textContent = '%' + (clamped >= 100 ? '100' : clamped.toFixed(1));
+			const numStr = clamped >= 100 ? '100' : clamped.toFixed(1);
+			if (p) p.textContent = window.BFME2Lang === 'tr' ? ('%' + numStr) : (numStr + '%');
 			if (f) f.style.width = clamped.toFixed(2) + '%';
 		}
 		if (opts.stats !== undefined) {
@@ -946,16 +1028,19 @@ body {
 	function formatEta(seconds) {
 		if (!isFinite(seconds) || seconds <= 0) return '--';
 		const s = Math.ceil(seconds);
-		if (s < 60) return `~${s} sn`;
+		const tr = window.BFME2Lang === 'tr';
+		if (s < 60) return tr ? `~${s} sn` : `~${s}s`;
 		const m = Math.floor(s / 60);
 		const rem = s % 60;
-		return `~${m} dk ${rem} sn`;
+		return tr ? `~${m} dk ${rem} sn` : `~${m}m ${rem}s`;
 	}
 
 	const OPFS_DL_WORKER_SOURCE = `
 'use strict';
 const OPFS_DIR = '${OPFS_DIR_NAME}';
 const DONE_META_NAME = '__done_manifest__.json';
+const IS_TR = ${window.BFME2Lang === 'tr'};
+const L = (tr, en) => (IS_TR ? tr : en);
 
 function safeKey(rel) {
 	return rel.replace(/\\//g, '__');
@@ -1051,7 +1136,7 @@ self.onmessage = async function (ev) {
 		}
 
 		let downloadedBytes = 0;
-		let currentLabel = (pending.length === 0 && pendingHeaders.length === 0) ? 'Tüm temel dosyalar yerel önbellekte hazır!' : '';
+		let currentLabel = (pending.length === 0 && pendingHeaders.length === 0) ? L('Tüm temel dosyalar yerel önbellekte hazır!', 'All core files ready in local cache!') : '';
 		const tStart = performance.now();
 		let lastEmit = 0;
 
@@ -1093,7 +1178,7 @@ self.onmessage = async function (ev) {
 					let bmah = null;
 					let written = 0;
 					try {
-						currentLabel = hj.path + ' (dizin başlığı)';
+						currentLabel = hj.path + L(' (dizin başlığı)', ' (archive header)');
 						const srcUrl = (hj.partUrls && hj.partUrls.length > 0) ? hj.partUrls[0] : hj.url;
 						const fetchUrl = hj.chunkGet && hj.sliceBase
 							? (hj.sliceBase + '__r/0/' + hj.headerBytes + '/' + hj.firstRelEncoded)
@@ -1144,7 +1229,7 @@ self.onmessage = async function (ev) {
 						await new Promise((r) => setTimeout(r, (attempt + 1) * 1000));
 					}
 				}
-				throw lastErr || new Error('Başlık indirme başarısız: ' + hj.path);
+				throw lastErr || new Error(L('Başlık indirme başarısız: ', 'Header download failed: ') + hj.path);
 			}
 
 			async function downloadJob(job) {
@@ -1161,7 +1246,7 @@ self.onmessage = async function (ev) {
 						let fileOffset = 0;
 						for (let uIdx = 0; uIdx < urls.length; uIdx++) {
 							currentLabel = urls.length > 1
-								? (job.path + ' (parça ' + (uIdx + 1) + '/' + urls.length + ')')
+								? (job.path + L(' (parça ', ' (part ') + (uIdx + 1) + '/' + urls.length + ')')
 								: job.path;
 							const resp = await fetch(urls[uIdx], { mode: 'cors' });
 							if (!resp.ok || !resp.body) {
@@ -1181,7 +1266,7 @@ self.onmessage = async function (ev) {
 							}
 						}
 						if (fileOffset !== job.size) {
-							throw new Error('Boyut uyuşmazlığı: ' + job.path + ' (' + fileOffset + ' != ' + job.size + ')');
+							throw new Error(L('Boyut uyuşmazlığı: ', 'Size mismatch: ') + job.path + ' (' + fileOffset + ' != ' + job.size + ')');
 						}
 						ah.flush();
 						ah.close();
@@ -1202,7 +1287,7 @@ self.onmessage = async function (ev) {
 						await new Promise((r) => setTimeout(r, (attempt + 1) * 1000));
 					}
 				}
-				throw lastErr || new Error('İndirme başarısız: ' + job.path);
+				throw lastErr || new Error(L('İndirme başarısız: ', 'Download failed: ') + job.path);
 			}
 
 			const runners = [];
@@ -2062,7 +2147,7 @@ async function serveLoop() {
 
 	function resolveRemoteEndpoints(rawInput) {
 		let trimmed = String(rawInput || '').trim();
-		if (!trimmed) throw new Error('Lütfen geçerli bir https:// URL girin.');
+		if (!trimmed) throw new Error(window.BFME2L('Lütfen geçerli bir https:// URL girin.', 'Please enter a valid https:// URL.'));
 		if (!/^https?:\/\//i.test(trimmed)) {
 			trimmed = 'https://' + trimmed;
 		}
@@ -2172,7 +2257,10 @@ async function serveLoop() {
 										state.wholeFiles.set(job.id, buf);
 										doneHotFiles++;
 										doneHotBytes += job.size;
-										setPickerStatus(`Uzak temel arşivler indiriliyor: ${doneHotFiles}/${hotJobs.length} (${(doneHotBytes / (1024 * 1024)).toFixed(1)}/${(totalHotBytes / (1024 * 1024)).toFixed(1)} MiB)...`);
+										setPickerStatus(window.BFME2L(
+											`Uzak temel arşivler indiriliyor: ${doneHotFiles}/${hotJobs.length} (${(doneHotBytes / (1024 * 1024)).toFixed(1)}/${(totalHotBytes / (1024 * 1024)).toFixed(1)} MiB)...`,
+											`Downloading core archives: ${doneHotFiles}/${hotJobs.length} (${(doneHotBytes / (1024 * 1024)).toFixed(1)}/${(totalHotBytes / (1024 * 1024)).toFixed(1)} MiB)...`
+										));
 										break;
 									}
 								}
@@ -2215,12 +2303,12 @@ async function serveLoop() {
 			shutdownWorker();
 			const root = await navigator.storage.getDirectory();
 			await root.removeEntry(OPFS_DIR_NAME, { recursive: true });
-			setPickerStatus('Yerel OPFS önbelleği temizlendi.');
+			setPickerStatus(window.BFME2L('Yerel OPFS önbelleği temizlendi.', 'Local OPFS cache cleared.'));
 			const btn = document.getElementById('bfme2-clear-cache-btn');
 			if (btn) btn.style.display = 'none';
 			return true;
 		} catch (err) {
-			setPickerStatus('Önbellek temizlenemedi: ' + String(err && err.message ? err.message : err));
+			setPickerStatus(window.BFME2L('Önbellek temizlenemedi: ', 'Failed to clear cache: ') + String(err && err.message ? err.message : err));
 			return false;
 		}
 	}
@@ -2336,18 +2424,25 @@ async function serveLoop() {
 			}
 		} catch (_) {}
 
+		const L = window.BFME2L;
 		const bootBytes = dlJobs.reduce((a, j) => a + j.size, 0) + headerJobs.reduce((a, h) => a + h.headerBytes, 0);
 		showProgressOverlay({
 			title: 'The Battle for Middle-earth II (v1.06)',
 			sub: fullDownload
-				? 'Oyun dosyaları yerel disk önbelleğine (OPFS) indiriliyor (tek seferlik)...'
-				: 'Hızlı Başlat: temel arşivler yerel önbelleğe (OPFS) hazırlanıyor...',
+				? L('Oyun dosyaları yerel disk önbelleğine (OPFS) indiriliyor (tek seferlik)...', 'Downloading game files to local browser storage (OPFS, one-time)...')
+				: L('Hızlı Başlat: temel arşivler yerel önbelleğe (OPFS) hazırlanıyor...', 'Quick Start: preparing core archives in local cache (OPFS)...'),
 			pct: 0,
 			stats: `0.0 / ${(bootBytes / (1024 * 1024)).toFixed(1)} MiB`,
-			file: 'Önbellek kontrol ediliyor...',
+			file: L('Önbellek kontrol ediliyor...', 'Checking local cache...'),
 			note: fullDownload
-				? 'Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.'
-				: 'Hızlı Başlat yalnızca ~224 MiB temel dosyaları indirir; yeni harita/ırk açılırken eksik parçalar internetten çekildiği için takılma yaşanabilir.',
+				? L(
+					'Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.',
+					'One-time setup is cached in local browser storage (OPFS) and resumes automatically if closed. Once complete, the game launches at native SSD speed (zero stutter, 0 MB redownload).'
+				)
+				: L(
+					'Hızlı Başlat yalnızca ~224 MiB temel dosyaları indirir; yeni harita/ırk açılırken eksik parçalar internetten çekildiği için takılma yaşanabilir.',
+					'Quick Start downloads ~224 MiB of core files; loading new maps or factions may briefly pause while fetching remaining slices.'
+				),
 			error: '',
 		});
 
@@ -2365,23 +2460,28 @@ async function serveLoop() {
 						const speedMiB = (m.speedBps / (1024 * 1024));
 						const remBytes = Math.max(0, m.totalBytes - m.doneBytes);
 						const etaStr = speedMiB > 0.05 ? formatEta(remBytes / m.speedBps) : '--';
-						const speedStr = speedMiB > 0.01 ? `${speedMiB.toFixed(1)} MiB/s` : 'hazırlanıyor';
+						const speedStr = speedMiB > 0.01 ? `${speedMiB.toFixed(1)} MiB/s` : L('hazırlanıyor', 'preparing');
 						showProgressOverlay({
 							sub: remBytes === 0
-								? 'Temel oyun dosyaları hazır — oyun başlatılıyor...'
-								: (fullDownload ? 'Tüm oyun dosyaları cihaza indiriliyor...' : 'Hızlı Başlat: temel dosyalar indiriliyor...'),
+								? L('Temel oyun dosyaları hazır — oyun başlatılıyor...', 'Game files ready — launching...')
+								: (fullDownload
+									? L('Tüm oyun dosyaları cihaza indiriliyor...', 'Downloading game files to device...')
+									: L('Hızlı Başlat: temel dosyalar indiriliyor...', 'Quick Start: downloading core files...')),
 							pct: pct,
-							stats: `${doneMiB} / ${totMiB} MiB  •  ${speedStr}  •  Kalan: ${etaStr}  •  ${m.doneFiles}/${m.totalFiles} dosya`,
-							file: m.currentFile ? `Aktif: ${m.currentFile}` : '',
+							stats: L(
+								`${doneMiB} / ${totMiB} MiB  •  ${speedStr}  •  Kalan: ${etaStr}  •  ${m.doneFiles}/${m.totalFiles} dosya`,
+								`${doneMiB} / ${totMiB} MiB  •  ${speedStr}  •  ETA: ${etaStr}  •  ${m.doneFiles}/${m.totalFiles} files`
+							),
+							file: m.currentFile ? L(`Aktif: ${m.currentFile}`, `Active: ${m.currentFile}`) : '',
 						});
 					} else if (m.type === 'done') {
 						console.log(`BFME2WebFS OPFS sync complete (${fullDownload ? 'full' : 'quick'}, chunkGet=${chunkGet}): ${m.totalFiles} items (${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB, cached=${(m.cachedBytes / (1024 * 1024)).toFixed(1)} MiB)`);
 						resolve();
 					} else if (m.type === 'error') {
-						reject(new Error(m.message || 'OPFS indirme hatası'));
+						reject(new Error(m.message || L('OPFS indirme hatası', 'OPFS download error')));
 					}
 				};
-				dlWorker.onerror = (err) => reject(new Error(err.message || 'OPFS Worker hatası'));
+				dlWorker.onerror = (err) => reject(new Error(err.message || L('OPFS Worker hatası', 'OPFS Worker error')));
 				dlWorker.postMessage({ type: 'sync', jobs: dlJobs, headerJobs: headerJobs });
 			});
 		} finally {
@@ -2413,12 +2513,13 @@ async function serveLoop() {
 		if (pickBtn) pickBtn.disabled = true;
 		if (reconnBtn) reconnBtn.disabled = true;
 		if (remoteBtn) remoteBtn.disabled = true;
+		const L = window.BFME2L;
 		try {
 			const { manifestUrl, filesBaseUrl, normalized } = resolveRemoteEndpoints(rawInput);
-			setPickerStatus('Uzak manifest.json indiriliyor...');
+			setPickerStatus(L('Uzak manifest.json indiriliyor...', 'Fetching remote manifest.json...'));
 			showProgressOverlay({
 				title: 'The Battle for Middle-earth II (v1.06)',
-				sub: 'Uzak dosya listesi (manifest.json) kontrol ediliyor...',
+				sub: L('Uzak dosya listesi (manifest.json) kontrol ediliyor...', 'Checking remote file list (manifest.json)...'),
 				pct: 0,
 				stats: normalized,
 				file: '',
@@ -2428,14 +2529,20 @@ async function serveLoop() {
 			try {
 				resp = await fetch(manifestUrl, { mode: 'cors', cache: 'no-store' });
 			} catch (err) {
-				throw new Error('URL erişilemedi (CORS eksik veya bağlantı hatası). R2 CORS ayarlarında AllowedOrigins ve AllowedHeaders: ["Range"] ekli olmalı.');
+				throw new Error(L(
+					'URL erişilemedi (CORS eksik veya bağlantı hatası). R2 CORS ayarlarında AllowedOrigins ve AllowedHeaders: ["Range"] ekli olmalı.',
+					'Could not reach URL (missing CORS or network error). Ensure AllowedOrigins and AllowedHeaders: ["Range"] are configured.'
+				));
 			}
 			if (!resp.ok) {
-				throw new Error(`manifest.json bulunamadı (HTTP ${resp.status}). Klasör kökünde manifest.json olduğundan emin olun.`);
+				throw new Error(L(
+					`manifest.json bulunamadı (HTTP ${resp.status}). Klasör kökünde manifest.json olduğundan emin olun.`,
+					`manifest.json not found (HTTP ${resp.status}). Ensure manifest.json exists at the root URL.`
+				));
 			}
 			const manifest = await resp.json();
 			if (!manifest || !Array.isArray(manifest.files) || manifest.files.length === 0) {
-				throw new Error('manifest.json geçersiz veya dosya listesi boş.');
+				throw new Error(L('manifest.json geçersiz veya dosya listesi boş.', 'Invalid manifest.json or empty file list.'));
 			}
 			const effectiveBase = (typeof manifest.filesBase === 'string' && manifest.filesBase.trim())
 				? new URL(manifest.filesBase, manifestUrl).toString()
@@ -2457,7 +2564,7 @@ async function serveLoop() {
 				const probeItem = manifest.files.find((f) => f && f.size >= 32 && String(f.path || '').toLowerCase().endsWith('.big'))
 					|| manifest.files.find((f) => f && f.size >= 16);
 				if (probeItem) {
-					setPickerStatus('HTTP 206 Range + CORS desteği doğrulanıyor...');
+					setPickerStatus(L('HTTP 206 Range + CORS desteği doğrulanıyor...', 'Verifying HTTP 206 Range + CORS support...'));
 					const targetRel = (Array.isArray(probeItem.parts) && probeItem.parts.length > 0)
 						? String(probeItem.parts[0])
 						: String(probeItem.path);
@@ -2470,7 +2577,10 @@ async function serveLoop() {
 						headers: { Range: 'bytes=0-15' },
 					});
 					if (pResp.status !== 206) {
-						throw new Error(`Sunucu HTTP 206 Partial Content döndürmedi (HTTP ${pResp.status}).`);
+						throw new Error(L(
+							`Sunucu HTTP 206 Partial Content döndürmedi (HTTP ${pResp.status}).`,
+							`Server did not return HTTP 206 Partial Content (HTTP ${pResp.status}).`
+						));
 					}
 				}
 				await activateHttpManifest(manifest, effectiveBase, 'http-remote');
@@ -2483,13 +2593,13 @@ async function serveLoop() {
 					localStorage.setItem(REMOTE_AUTO_LS_KEY, !autoCb || autoCb.checked ? '1' : '0');
 				} catch (_) {}
 			}
-			setPickerStatus(`${state.bigCount} .big arşivi hazır — oyun açılıyor...`);
+			setPickerStatus(L(`${state.bigCount} .big arşivi hazır — oyun açılıyor...`, `${state.bigCount} .big archives ready — launching game...`));
 			return true;
 		} catch (err) {
 			state.lastError = String(err && err.message ? err.message : err);
-			setPickerStatus('Hata: ' + state.lastError);
+			setPickerStatus(L('Hata: ', 'Error: ') + state.lastError);
 			showProgressOverlay({
-				sub: 'Uzak dosya bağlantısında hata oluştu',
+				sub: L('Uzak dosya bağlantısında hata oluştu', 'Remote file connection error'),
 				error: state.lastError,
 			});
 			setTimeout(() => {
@@ -2521,18 +2631,19 @@ async function serveLoop() {
 		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
 		if (pickBtn) pickBtn.disabled = true;
 		if (reconnBtn) reconnBtn.disabled = true;
+		const L = window.BFME2L;
 		try {
 			if (typeof window.showDirectoryPicker === 'function') {
-				setPickerStatus('BFME2 v1.06 kurulum klasörünü seçin...');
+				setPickerStatus(L('BFME2 v1.06 kurulum klasörünü seçin...', 'Select your BFME2 v1.06 install folder...'));
 				const handle = await window.showDirectoryPicker({ id: 'bfme2-106', mode: 'read' });
-				setPickerStatus('Klasör taranıyor (dosyalar RAM\'e kopyalanmıyor)...');
+				setPickerStatus(L('Klasör taranıyor (dosyalar RAM\'e kopyalanmıyor)...', 'Scanning folder (files are not copied into RAM)...'));
 				const collected = [];
 				await collectDirectoryHandle(handle, '', collected);
 				await activateFileList(collected, 'fs-access');
 				state.savedHandle = handle;
 				state.hasSavedHandle = true;
 				await saveDirHandle(handle);
-				setPickerStatus(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`);
+				setPickerStatus(L(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`, `${state.bigCount} .big archives mounted — verifying...`));
 			} else {
 				const input = document.getElementById('bfme2-webkit-input');
 				if (input) {
@@ -2542,10 +2653,10 @@ async function serveLoop() {
 			}
 		} catch (err) {
 			if (err && err.name === 'AbortError') {
-				setPickerStatus('Klasör seçimi iptal edildi. Tekrar denemek için düğmeye tıklayın.');
+				setPickerStatus(L('Klasör seçimi iptal edildi. Tekrar denemek için düğmeye tıklayın.', 'Folder selection cancelled. Click the button to try again.'));
 			} else {
 				state.lastError = String(err && err.message ? err.message : err);
-				setPickerStatus('Hata: ' + state.lastError);
+				setPickerStatus(L('Hata: ', 'Error: ') + state.lastError);
 				console.error('BFME2WebFS pickFolder error:', err);
 			}
 		} finally {
@@ -2561,20 +2672,21 @@ async function serveLoop() {
 		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
 		if (pickBtn) pickBtn.disabled = true;
 		if (reconnBtn) reconnBtn.disabled = true;
+		const L = window.BFME2L;
 		try {
 			const perm = await state.savedHandle.requestPermission({ mode: 'read' });
 			if (perm !== 'granted') {
-				setPickerStatus('Okuma izni verilmedi.');
+				setPickerStatus(L('Okuma izni verilmedi.', 'Read permission was not granted.'));
 				return;
 			}
-			setPickerStatus('Kayıtlı klasör taranıyor...');
+			setPickerStatus(L('Kayıtlı klasör taranıyor...', 'Scanning saved folder...'));
 			const collected = [];
 			await collectDirectoryHandle(state.savedHandle, '', collected);
 			await activateFileList(collected, 'fs-access');
-			setPickerStatus(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`);
+			setPickerStatus(L(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`, `${state.bigCount} .big archives mounted — verifying...`));
 		} catch (err) {
 			state.lastError = String(err && err.message ? err.message : err);
-			setPickerStatus('Yeniden bağlanma hatası: ' + state.lastError);
+			setPickerStatus(L('Yeniden bağlanma hatası: ', 'Reconnect error: ') + state.lastError);
 		} finally {
 			if (pickBtn) pickBtn.disabled = false;
 			if (reconnBtn) reconnBtn.disabled = false;
@@ -2622,7 +2734,7 @@ async function serveLoop() {
 			checkOpfsCacheInfo().then((info) => {
 				if (info.exists && info.files > 0) {
 					clearCacheBtn.style.display = 'inline';
-					clearCacheBtn.textContent = `Önbelleği Temizle (${info.files} dosya)`;
+					clearCacheBtn.textContent = window.BFME2L(`Önbelleği Temizle (${info.files} dosya)`, `Clear Cache (${info.files} files)`);
 				}
 			});
 			clearCacheBtn.addEventListener('click', clearOpfsCache);
@@ -2631,7 +2743,7 @@ async function serveLoop() {
 			wkInput.addEventListener('change', async () => {
 				const files = Array.from(wkInput.files || []);
 				if (!files.length) return;
-				setPickerStatus('Klasör taranıyor...');
+				setPickerStatus(window.BFME2L('Klasör taranıyor...', 'Scanning folder...'));
 				const collected = files.map((file) => {
 					const fullRel = file.webkitRelativePath || file.name;
 					const slash = fullRel.indexOf('/');
@@ -2644,7 +2756,7 @@ async function serveLoop() {
 					};
 				});
 				await activateFileList(collected, 'webkitdirectory');
-				setPickerStatus(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`);
+				setPickerStatus(window.BFME2L(`${state.bigCount} .big arşivi bağlandı — doğrulanıyor...`, `${state.bigCount} .big archives mounted — verifying...`));
 			});
 		}
 	});
@@ -2901,13 +3013,14 @@ async function serveLoop() {
 	}
 
 	function describeTransport(pair) {
-		if (!pair) return 'bağlandı';
+		const L = window.BFME2L;
+		if (!pair) return L('bağlandı', 'connected');
 		const lt = pair.localType || '';
 		const rt = pair.remoteType || '';
 		let label = 'P2P';
-		if (lt === 'relay' || rt === 'relay') label = 'TURN Aktarmalı (relay)';
-		else if (lt === 'srflx' || rt === 'srflx' || lt === 'prflx' || rt === 'prflx') label = 'Doğrudan P2P (STUN)';
-		else if (lt === 'host' && rt === 'host') label = 'Yerel Ağ (host)';
+		if (lt === 'relay' || rt === 'relay') label = L('TURN Aktarmalı (relay)', 'TURN Relayed (relay)');
+		else if (lt === 'srflx' || rt === 'srflx' || lt === 'prflx' || rt === 'prflx') label = L('Doğrudan P2P (STUN)', 'Direct P2P (STUN)');
+		else if (lt === 'host' && rt === 'host') label = L('Yerel Ağ (host)', 'Local Network (host)');
 		if (typeof pair.rttMs === 'number' && isFinite(pair.rttMs)) {
 			label += ` — ${Math.round(pair.rttMs)} ms`;
 		}
@@ -2952,6 +3065,7 @@ async function serveLoop() {
 	}
 
 	function updateRoomUI(extraMsg) {
+		const L = window.BFME2L;
 		const chip = document.getElementById('bfme2-room-chip');
 		const copyBtn = document.getElementById('bfme2-room-copy');
 		const codeInput = document.getElementById('bfme2-room-code');
@@ -2959,9 +3073,13 @@ async function serveLoop() {
 		const openPeers = openPeerCount();
 		if (chip) {
 			if (!net.room) {
-				chip.textContent = 'Oda: yok';
+				chip.textContent = L('Oda: yok', 'Room: none');
 			} else {
-				chip.textContent = `Oda: ${net.room} (${openPeers + 1} oyuncu)`;
+				const count = openPeers + 1;
+				chip.textContent = L(
+					`Oda: ${net.room} (${count} oyuncu)`,
+					`Room: ${net.room} (${count} ${count === 1 ? 'player' : 'players'})`
+				);
 			}
 		}
 		if (copyBtn) {
@@ -2974,21 +3092,29 @@ async function serveLoop() {
 			if (extraMsg) {
 				info.textContent = extraMsg;
 			} else if (!net.room) {
-				info.textContent = 'Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.';
+				info.textContent = L(
+					'Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.',
+					'Join the same room with friends, then open Multiplayer → Network (LAN) in-game.'
+				);
 			} else {
 				const peerLines = [];
 				for (const p of net.peers.values()) {
 					const st = p.dc && p.dc.readyState === 'open'
 						? describeTransport(p.selectedPair)
-						: (p.pc ? `ICE: ${p.pc.iceConnectionState}` : 'bekliyor');
+						: (p.pc ? `ICE: ${p.pc.iceConnectionState}` : L('bekliyor', 'waiting'));
 					peerLines.push(`  #${p.num} (${ipToText(p.ip)}): ${st}`);
 				}
 				const turnTag = net.turnEnabled ? ' + TURN' : '';
-				info.textContent =
+				info.textContent = L(
 					`Oda: ${net.room} (${net.mode}${turnTag})\n` +
 					`Sanal IP: ${ipToText(net.myIp)} | Açık WebRTC: ${openPeers}/${net.peers.size}\n` +
 					(peerLines.length ? peerLines.join('\n') + '\n' : '') +
-					`Oyunda Çok Oyunculu → Ağ (LAN) ekranından maç kurun veya katılın.`;
+					`Oyunda Çok Oyunculu → Ağ (LAN) ekranından maç kurun veya katılın.`,
+					`Room: ${net.room} (${net.mode}${turnTag})\n` +
+					`Virtual IP: ${ipToText(net.myIp)} | Open WebRTC: ${openPeers}/${net.peers.size}\n` +
+					(peerLines.length ? peerLines.join('\n') + '\n' : '') +
+					`Host or join a match under Multiplayer → Network (LAN) in-game.`
+				);
 			}
 		}
 	}
@@ -3448,7 +3574,10 @@ async function serveLoop() {
 
 	function joinBroadcastFallback(roomCode) {
 		if (typeof BroadcastChannel === 'undefined') {
-			updateRoomUI('Signaling sunucusuna ulaşılamadı ve BroadcastChannel desteklenmiyor.');
+			updateRoomUI(window.BFME2L(
+				'Signaling sunucusuna ulaşılamadı ve BroadcastChannel desteklenmiyor.',
+				'Signaling server unreachable and BroadcastChannel is not supported.'
+			));
 			return false;
 		}
 		const peerId = randomCode(12);
@@ -3525,13 +3654,14 @@ async function serveLoop() {
 	}
 
 	async function joinRoom(rawCode) {
+		const L = window.BFME2L;
 		const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 		if (code.length < 2) {
-			updateRoomUI('Geçerli bir oda kodu girin (en az 2 karakter).');
+			updateRoomUI(L('Geçerli bir oda kodu girin (en az 2 karakter).', 'Enter a valid room code (at least 2 characters).'));
 			return false;
 		}
 		leaveRoomSync();
-		updateRoomUI(`Oda ${code} bağlanıyor...`);
+		updateRoomUI(L(`Oda ${code} bağlanıyor...`, `Connecting to room ${code}...`));
 		await resolveDeployConfig();
 		await fetchDynamicIceServers();
 
@@ -3639,9 +3769,9 @@ async function serveLoop() {
 				const url = setRoomUrl(net.room);
 				try {
 					await navigator.clipboard.writeText(url);
-					updateRoomUI(`Oda bağlantısı kopyalandı: ${net.room}`);
+					updateRoomUI(window.BFME2L(`Oda bağlantısı kopyalandı: ${net.room}`, `Room link copied: ${net.room}`));
 				} catch (_) {
-					updateRoomUI(`Bağlantı: ${url}`);
+					updateRoomUI(window.BFME2L(`Bağlantı: ${url}`, `Link: ${url}`));
 				}
 			});
 		}
@@ -4249,7 +4379,7 @@ const engine = new Engine(GODOT_CONFIG);
 			const btn = document.getElementById('bfme2-td-toggle');
 			if (!el || !btn) return;
 			const col = el.classList.toggle('collapsed');
-			btn.textContent = col ? '🎮' : '✕ Gizle';
+			btn.textContent = col ? '🎮' : window.BFME2L('✕ Gizle', '✕ Hide');
 		});
 
 		window.addEventListener('pointerdown', (ev) => {
@@ -4570,7 +4700,10 @@ const engine = new Engine(GODOT_CONFIG);
 				console.error('Error while registering service worker:', err);
 			});
 		} else {
-			const missingMsg = 'Hata\nTarayıcınız oyunu çalıştırmak için gereken şu özellikleri desteklemiyor:\n';
+			const missingMsg = window.BFME2L(
+				'Hata\nTarayıcınız oyunu çalıştırmak için gereken şu özellikleri desteklemiyor:\n',
+				'Error\nYour browser does not support the following features required to run the game:\n'
+			);
 			displayFailureNotice(missingMsg + missing.join('\n'));
 		}
 	} else {
@@ -4579,31 +4712,32 @@ const engine = new Engine(GODOT_CONFIG);
 			window.BFME2WasmChunks ? window.BFME2WasmChunks.init() : Promise.resolve(false),
 			window.BFME2WebFS.initAuto(),
 		]).finally(() => {
+			const L = window.BFME2L;
 			window.__bfme2Booting = true;
 			function showBootFatal(msg) {
 				if (!window.__bfme2Booting || !window.BFME2Progress) return;
 				window.BFME2Progress.show({
-					sub: 'Oyun motoru başlatılırken hata oluştu',
-					error: String(msg || 'Bilinmeyen hata'),
+					sub: L('Oyun motoru başlatılırken hata oluştu', 'Error starting game engine'),
+					error: String(msg || L('Bilinmeyen hata', 'Unknown error')),
 				});
 			}
 			window.addEventListener('unhandledrejection', (ev) => {
 				const r = ev && ev.reason;
-				showBootFatal('Promise hatası: ' + String(r && r.message ? r.message : r));
+				showBootFatal(L('Promise hatası: ', 'Promise error: ') + String(r && r.message ? r.message : r));
 			});
 			window.addEventListener('error', (ev) => {
 				if (ev && ev.message) {
-					showBootFatal('JS/WASM hatası: ' + ev.message);
+					showBootFatal(L('JS/WASM hatası: ', 'JS/WASM error: ') + ev.message);
 				}
 			});
 			if (window.BFME2Progress) {
 				window.BFME2Progress.show({
 					title: 'The Battle for Middle-earth II (v1.06)',
-					sub: 'Oyun motoru (WebAssembly) yükleniyor...',
+					sub: L('Oyun motoru (WebAssembly) yükleniyor...', 'Loading game engine (WebAssembly)...'),
 					pct: 0,
-					stats: 'Motor indiriliyor...',
+					stats: L('Motor indiriliyor...', 'Downloading engine...'),
 					file: 'index.wasm + index.pck',
-					note: 'Oyun motoru indirildikten sonra ana menü otomatik açılacaktır.',
+					note: L('Oyun motoru indirildikten sonra ana menü otomatik açılacaktır.', 'The main menu will launch automatically once the engine finishes loading.'),
 					error: '',
 				});
 			}
@@ -4612,9 +4746,9 @@ const engine = new Engine(GODOT_CONFIG);
 					console.log(text);
 					if (window.__bfme2Booting && window.BFME2Progress && typeof text === 'string') {
 						if (text.includes('Godot Engine')) {
-							window.BFME2Progress.show({ sub: 'Oyun motoru hazır, WebGL2 başlatılıyor...', file: text.slice(0, 80) });
+							window.BFME2Progress.show({ sub: L('Oyun motoru hazır, WebGL2 başlatılıyor...', 'Engine ready, initializing WebGL2...'), file: text.slice(0, 80) });
 						} else if (text.includes('OpenGL API')) {
-							window.BFME2Progress.show({ sub: 'BFME2 v1.06 ana menüsü açılıyor...', file: text.slice(0, 80) });
+							window.BFME2Progress.show({ sub: L('BFME2 v1.06 ana menüsü açılıyor...', 'Launching BFME2 v1.06 main menu...'), file: text.slice(0, 80) });
 						}
 					}
 				},
@@ -4632,8 +4766,8 @@ const engine = new Engine(GODOT_CONFIG);
 							const pct = (current / total) * 100;
 							window.BFME2Progress.show({
 								sub: pct >= 99.5
-									? 'Oyun motoru başlatılıyor (WebAssembly derleniyor)...'
-									: 'Oyun motoru (WebAssembly) yükleniyor...',
+									? L('Oyun motoru başlatılıyor (WebAssembly derleniyor)...', 'Starting game engine (compiling WebAssembly)...')
+									: L('Oyun motoru (WebAssembly) yükleniyor...', 'Loading game engine (WebAssembly)...'),
 								pct: pct,
 								stats: `${(current / (1024 * 1024)).toFixed(1)} / ${(total / (1024 * 1024)).toFixed(1)} MiB`,
 							});
