@@ -103,6 +103,12 @@ public:
 	};
 	const ExtraRows &extraRows() const { return m_extraRows; }
 
+	// Platform/Web scope cleanup (DECISIONS.md): on Emscripten Web builds, disable out-of-scope MainMenu.apt entries
+	// (Tutorials, Good/Evil Campaign, War of the Ring, Load Game, Online, Replay) and do not inject RotWK campaign rows,
+	// leaving only Skirmish, Multiplayer -> Network (LAN), Create-a-Hero, Options and Quit active.
+	void setWebScopeCleanup(bool on) { m_webScopeCleanup = on; }
+	bool webScopeCleanup() const { return m_webScopeCleanup; }
+
 private:
 	void registerAll();
 	void showSkirmish();
@@ -138,4 +144,10 @@ private:
 	};
 	std::vector<MovedClip> m_extraMoved;
 	void updateExtraRows();
+	void applyWebScopeMenuCleanup();
+#ifdef __EMSCRIPTEN__
+	bool m_webScopeCleanup = true;
+#else
+	bool m_webScopeCleanup = false;
+#endif
 };

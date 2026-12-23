@@ -541,9 +541,130 @@ void AptMainMenu::updateExtraRows()
 	}
 }
 
+namespace
+{
+// Platform/Web scope cleanup (DECISIONS.md): put an out-of-scope MainMenu.apt button clip into its native disabled face
+// and disable every AptButtonInst hit area inside it so it looks dimmed and ignores clicks/hover.
+void disableAllButtonsInTree(AptCharacterInst *node)
+{
+	if (!node)
+	{
+		return;
+	}
+	if (AptButtonInst *btn = node->asButton())
+	{
+		btn->enabled = false;
+	}
+	if (AptSpriteInst *sp = node->asSprite())
+	{
+		for (AptCharacterInst *child : sp->children())
+		{
+			disableAllButtonsInTree(child);
+		}
+	}
+}
+
+void disableMenuClip(AptCharacterInst *clip)
+{
+	if (!clip)
+	{
+		return;
+	}
+	if (AptSpriteInst *sp = clip->asSprite())
+	{
+		int frame = sp->labelFrame("_disable");
+		if (frame < 0)
+		{
+			frame = sp->labelFrame("_disabled");
+		}
+		if (frame >= 0)
+		{
+			AptValue done;
+			if (!(sp->getMember("openbfmeWebDisabled", done) && done.isBoolean() && done.asBool()))
+			{
+				sp->gotoFrame(frame);
+				sp->playing = false;
+				sp->setMember("openbfmeWebDisabled", AptValue::boolean(true));
+			}
+		}
+		else
+		{
+			AptValue done;
+			if (!(sp->getMember("openbfmeWebDisabled", done) && done.isBoolean() && done.asBool()))
+			{
+				sp->color.mul[0] *= 0.45f;
+				sp->color.mul[1] *= 0.45f;
+				sp->color.mul[2] *= 0.45f;
+				sp->color.mul[3] *= 0.55f;
+				sp->setMember("openbfmeWebDisabled", AptValue::boolean(true));
+			}
+		}
+	}
+	disableAllButtonsInTree(clip);
+}
+} // namespace
+
+void AptMainMenu::applyWebScopeMenuCleanup()
+{
+	if (!m_webScopeCleanup)
+	{
+		return;
+	}
+	AptSpriteInst *root = level() >= 0 ? windows().apt().level(level()) : nullptr;
+	if (!root)
+	{
+		return;
+	}
+	// 1. Tutorials bottom button + submenu rows
+	if (AptCharacterInst *tutInst = root->childByName("TutorialsNav"))
+	{
+		if (AptSpriteInst *tut = tutInst->asSprite())
+		{
+			if (tut->color.mul[0] > 0.5f)
+			{
+				tut->color.mul[0] = 0.42f;
+				tut->color.mul[1] = 0.42f;
+				tut->color.mul[2] = 0.42f;
+				tut->color.mul[3] = 0.55f;
+			}
+			disableMenuClip(tut->childByName("OpenButton"));
+			for (const char *row : { "BasicTutorial", "AdvancedTutorial", "StrategicTutorial" })
+			{
+				disableMenuClip(tut->childByName(row));
+			}
+		}
+	}
+	// 2. Solo Play submenu: keep Skirmish active; disable out-of-scope rows
+	if (AptCharacterInst *soloInst = root->childByName("SoloPlayNav"))
+	{
+		if (AptSpriteInst *solo = soloInst->asSprite())
+		{
+			for (const char *row : { "GoodCampaign", "EvilCampaign", "WarOfTheRing", "LoadGame", "ContinueCampaign", "Expansion1Campaign", "BonusCampaign" })
+			{
+				disableMenuClip(solo->childByName(row));
+			}
+		}
+	}
+	// 3. Multiplayer submenu: keep Network (LAN) active; disable Online (EA) & Replays
+	if (AptCharacterInst *mpInst = root->childByName("MultiPlayNav"))
+	{
+		if (AptSpriteInst *mp = mpInst->asSprite())
+		{
+			for (const char *row : { "Online", "Replay" })
+			{
+				disableMenuClip(mp->childByName(row));
+			}
+		}
+	}
+}
+
 void AptMainMenu::update()
 {
-	updateExtraRows(); // lane BFME2CAMP1
+	if (!m_webScopeCleanup)
+	{
+		updateExtraRows(); // lane BFME2CAMP1
+	}
+	applyWebScopeMenuCleanup();
 	if (m_state == 4 && m_credits)
 	{
 		// RW 0x91C631: the roll's update each engine frame; the engine is limited to 100 frames a second while it rolls (RW 0x91B6DA), so the port
@@ -721,9 +842,18 @@ void AptMainMenu::registerAll()
 		}
 		showSkirmish();
 	});
-	registerCommand("AptMainMenu::WarOfTheRing", [this](const std::string &) { showWarOfTheRing(); }); // lane WOTR-1
-	registerCommand("AptMainMenu::GoodCampaign", [this](const std::string &argument) { request(ShellAction::LoadCampaign, "bfme2:good:" + argument); });
-	registerCommand("AptMainMenu::EvilCampaign", [this](const std::string &argument) { request(ShellAction::LoadCampaign, "bfme2:evil:" + argument); });
+	registerCommand("AptMainMenu::WarOfTheRing", [this](const std::string &) {
+		if (m_webScopeCleanup) return;
+		showWarOfTheRing();
+	}); // lane WOTR-1
+	registerCommand("AptMainMenu::GoodCampaign", [this](const std::string &argument) {
+		if (m_webScopeCleanup) return;
+		request(ShellAction::LoadCampaign, "bfme2:good:" + argument);
+	});
+	registerCommand("AptMainMenu::EvilCampaign", [this](const std::string &argument) {
+		if (m_webScopeCleanup) return;
+		request(ShellAction::LoadCampaign, "bfme2:evil:" + argument);
+	});
 	registerCommand("AptMainMenu::Options", [this](const std::string &argument) {
 		// MainMenu calls GameCode('Options', true|false): advanced or basic (spec 1.10). Lane FB7-1: the menu's state 9 opens it with
 		// RW 0x91ED91(0, 1, 1, advanced) (RW 0x91C37E .. 0x91C38A): no network, the resolution and the advanced options allowed
@@ -757,6 +887,12 @@ void AptMainMenu::registerAll()
 		const ShellAction action = row.action;
 		const std::string name = row.name;
 		registerCommand(name, [this, action, name](const std::string &argument) {
+			if (m_webScopeCleanup && (action == ShellAction::LoadGame || action == ShellAction::LoadReplay || action == ShellAction::Online ||
+					action == ShellAction::Tutorial || action == ShellAction::LoadCampaign || action == ShellAction::ContinueCampaign ||
+					action == ShellAction::Expansion1Campaign || action == ShellAction::BonusCampaign))
+			{
+				return;
+			}
 			request(action, argument);
 			windows().note("unported-command", name + (argument.empty() ? std::string() : "(" + argument + ")") + ": the request is the whole behaviour so far [S-175]");
 		});

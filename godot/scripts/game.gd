@@ -1563,6 +1563,9 @@ func _boot() -> void:
 	if not _shell.shell_push("MainMenu.apt"):
 		_fail("the shell refused MainMenu.apt: " + str(_shell.get_shell_report().errors))
 		return
+	if OS.has_feature("web"):
+		var game_lang := "tr" if (_fs.file_exists("lang/turkish/lotr.csf") or _fs.file_exists("lang/turkish/lotr.str")) else "en"
+		_web_mp_js_eval("window.BFME2SetGameLang && window.BFME2SetGameLang(%s)" % JSON.stringify(game_lang))
 	_audio.play_shell_music(false) # no shell map yet (View3D is a stop): the low-LOD shell music, as menu_viewer
 	_state = State.MENU
 	set_process(true)
@@ -7421,7 +7424,7 @@ func _web_mp_on_net_begin() -> void:
 			var fr: Dictionary = _world.net_feed_rejoin_journal(raw)
 			print("GAME WEB REJOIN initial journal fed (%d bytes): %s" % [raw.size(), str(fr)])
 			_web_mp_initial_journal_b64 = ""
-		var is_tr := bool(_web_mp_js_eval("window.BFME2Lang === 'tr'"))
+		var is_tr := bool(_web_mp_js_eval("window.BFME2OverlayLang === 'tr'"))
 		_web_mp_show_banner("Multiplayer maçına geri bağlanılıyor..." if is_tr else "Reconnecting to multiplayer match...")
 		return
 	var start_b64: String = Marshalls.raw_to_base64(payload.get("start_bytes", PackedByteArray()))
@@ -7456,7 +7459,7 @@ func _web_mp_rejoin_tick(st: Dictionary) -> void:
 		var rj: Dictionary = st.get("rejoin", {})
 		var rstate := str(rj.get("state", ""))
 		if rstate == "catching_up":
-			var is_tr := bool(_web_mp_js_eval("window.BFME2Lang === 'tr'"))
+			var is_tr := bool(_web_mp_js_eval("window.BFME2OverlayLang === 'tr'"))
 			_web_mp_show_banner(("Maça geri bağlanılıyor... (Kare %d)" if is_tr else "Catching up to match... (Frame %d)") % int(rj.get("frame", 0)))
 		elif rstate == "live":
 			_web_mp_rejoining = false
@@ -7551,7 +7554,7 @@ func _web_mp_check_boot_resume() -> void:
 		return
 
 	print("GAME WEB REJOIN found saved session: gameId=%s slot=%d humans=%d lastFrame=%d" % [game_id, local_slot, humans, int(resume.get("lastFrame", 0))])
-	var is_tr_boot := bool(_web_mp_js_eval("window.BFME2Lang === 'tr'"))
+	var is_tr_boot := bool(_web_mp_js_eval("window.BFME2OverlayLang === 'tr'"))
 	_web_mp_show_banner("Önceki multiplayer maçına bağlanılıyor..." if is_tr_boot else "Reconnecting to previous multiplayer match...")
 
 	if humans <= 1:

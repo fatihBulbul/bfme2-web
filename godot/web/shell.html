@@ -659,15 +659,20 @@ body {
 		</div>
 
 		<script>
-// BFME2Lang (Platform/Port layer): auto-detect Turkish vs English from browser locale (?lang=tr|en override supported).
+// BFME2Lang (Platform/Port layer):
+// - First-run picker & download screens follow browser locale (tr -> Turkish, all others -> English).
+// - In-game overlays (Room chip/panel, Graphics selector, Tablet Touch RTS Dock, Touch Keyboard) follow the
+//   mounted game's language via BFME2SetGameLang(lang) so English BFME2 shows English in-game controls (and
+//   Turkish if a Turkish game pack is loaded). Explicit ?lang=tr|en overrides both.
 (function () {
+	let explicitLang = '';
 	let lang = 'en';
 	try {
 		const q = new URLSearchParams(window.location.search).get('lang');
 		if (q) {
 			const ql = q.toLowerCase();
-			if (ql.startsWith('tr')) lang = 'tr';
-			else if (ql.startsWith('en')) lang = 'en';
+			if (ql.startsWith('tr')) { lang = 'tr'; explicitLang = 'tr'; }
+			else if (ql.startsWith('en')) { lang = 'en'; explicitLang = 'en'; }
 		} else {
 			const list = (Array.isArray(navigator.languages) && navigator.languages.length)
 				? navigator.languages
@@ -676,42 +681,65 @@ body {
 		}
 	} catch (_) {}
 	window.BFME2Lang = lang;
+	window.BFME2OverlayLang = lang;
 	window.BFME2L = function (tr, en) { return window.BFME2Lang === 'tr' ? tr : en; };
+	window.BFME2OL = function (tr, en) { return window.BFME2OverlayLang === 'tr' ? tr : en; };
 	document.documentElement.lang = lang;
+
+	const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+	const setH = (id, v) => { const e = document.getElementById(id); if (e) e.innerHTML = v; };
+	const setA = (id, a, v) => { const e = document.getElementById(id); if (e) e.setAttribute(a, v); };
+
+	function applyInGameOverlayLang(target) {
+		const tr = target === 'tr';
+		window.BFME2OverlayLang = tr ? 'tr' : 'en';
+		setT('bfme2-room-chip', tr ? 'Oda: yok' : 'Room: none');
+		setT('bfme2-room-create', tr ? 'Oda Oluştur' : 'Create Room');
+		setT('bfme2-room-copy', tr ? 'Bağlantıyı Kopyala' : 'Copy Link');
+		setA('bfme2-room-code', 'placeholder', tr ? 'ODA KODU' : 'ROOM CODE');
+		setT('bfme2-room-join', tr ? 'Katıl' : 'Join');
+		setT('bfme2-room-info', tr
+			? 'Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.'
+			: 'Join the same room with friends, then open Multiplayer → Network (LAN) in-game.');
+		setT('bfme2-gfx-label', tr ? 'Grafik:' : 'Graphics:');
+		setT('bfme2-gfx-fast', tr ? 'Akıcı' : 'Fast');
+		setT('bfme2-gfx-balanced', tr ? 'Dengeli' : 'Balanced');
+		setT('bfme2-gfx-high', tr ? 'Yüksek' : 'High');
+		setA('bfme2-touch-kbd', 'aria-label', tr ? 'Metin Girişi' : 'Text Input');
+		setA('bfme2-touch-input', 'placeholder', tr ? 'Takma ad / metin yazın...' : 'Type nickname / text...');
+		setT('bfme2-touch-ok', tr ? 'Tamam' : 'OK');
+		setA('bfme2-touch-close', 'aria-label', tr ? 'Kapat' : 'Close');
+		setA('bfme2-touch-dock', 'aria-label', tr ? 'Dokunmatik Oyun Kontrolleri' : 'Touch Game Controls');
+		const dockEl = document.getElementById('bfme2-touch-dock');
+		const isCol = dockEl && dockEl.classList.contains('collapsed');
+		setT('bfme2-td-toggle', isCol ? '🎮' : (tr ? '✕ Gizle' : '✕ Hide'));
+		setA('bfme2-td-toggle', 'title', tr ? 'Kontrolleri Gizle/Göster' : 'Hide/Show Controls');
+		setH('bfme2-td-select', tr ? '<span class="ic">👆</span>Seç' : '<span class="ic">👆</span>Select');
+		setH('bfme2-td-order', tr ? '<span class="ic">⚔️</span>Emir' : '<span class="ic">⚔️</span>Order');
+		setH('bfme2-td-pan', tr ? '<span class="ic">✋</span>Kamera' : '<span class="ic">✋</span>Camera');
+		setT('bfme2-td-attack', tr ? 'Saldır' : 'Attack');
+		setT('bfme2-td-stop', tr ? 'Dur' : 'Stop');
+		setT('bfme2-td-home', tr ? 'Kale' : 'Base');
+		setA('bfme2-td-zin', 'title', tr ? 'Yakınlaş' : 'Zoom In');
+		setA('bfme2-td-zout', 'title', tr ? 'Uzaklaş' : 'Zoom Out');
+		setA('bfme2-td-rot', 'title', tr ? 'Kamerayı Döndür' : 'Rotate Camera');
+		setA('bfme2-td-esc', 'title', tr ? 'Menü' : 'Menu');
+		if (window.BFME2Net && typeof window.BFME2Net.refreshUI === 'function') {
+			window.BFME2Net.refreshUI();
+		}
+	}
+
+	window.BFME2SetGameLang = function (gameLang) {
+		if (explicitLang) return;
+		const norm = String(gameLang || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
+		applyInGameOverlayLang(norm);
+	};
+
 	if (lang === 'tr') {
-		const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-		const setH = (id, v) => { const e = document.getElementById(id); if (e) e.innerHTML = v; };
-		const setA = (id, a, v) => { const e = document.getElementById(id); if (e) e.setAttribute(a, v); };
 		setT('bfme2-progress-sub', 'Hazırlanıyor...');
 		setT('bfme2-progress-pct', '%0');
 		setT('bfme2-progress-note', 'Tek seferlik kurulum tarayıcının yerel disk önbelleğine (OPFS) kaydedilir; sayfayı kapatsanız bile kaldığı yerden devam eder. İndirme bitince oyun PC hızında (sıfır donma, 0 MB yeniden indirme) açılır.');
-		setT('bfme2-room-chip', 'Oda: yok');
-		setT('bfme2-room-create', 'Oda Oluştur');
-		setT('bfme2-room-copy', 'Bağlantıyı Kopyala');
-		setA('bfme2-room-code', 'placeholder', 'ODA KODU');
-		setT('bfme2-room-join', 'Katıl');
-		setT('bfme2-room-info', 'Arkadaşlarınızla aynı odaya girin, sonra oyunda Çok Oyunculu → Ağ (LAN) lobisini açın.');
-		setT('bfme2-gfx-label', 'Grafik:');
-		setT('bfme2-gfx-fast', 'Akıcı');
-		setT('bfme2-gfx-balanced', 'Dengeli');
-		setT('bfme2-gfx-high', 'Yüksek');
-		setA('bfme2-touch-kbd', 'aria-label', 'Metin Girişi');
-		setA('bfme2-touch-input', 'placeholder', 'Takma ad / metin yazın...');
-		setT('bfme2-touch-ok', 'Tamam');
-		setA('bfme2-touch-close', 'aria-label', 'Kapat');
-		setA('bfme2-touch-dock', 'aria-label', 'Dokunmatik Oyun Kontrolleri');
-		setT('bfme2-td-toggle', '✕ Gizle');
-		setA('bfme2-td-toggle', 'title', 'Kontrolleri Gizle/Göster');
-		setH('bfme2-td-select', '<span class="ic">👆</span>Seç');
-		setH('bfme2-td-order', '<span class="ic">⚔️</span>Emir');
-		setH('bfme2-td-pan', '<span class="ic">✋</span>Kamera');
-		setT('bfme2-td-attack', 'Saldır');
-		setT('bfme2-td-stop', 'Dur');
-		setT('bfme2-td-home', 'Kale');
-		setA('bfme2-td-zin', 'title', 'Yakınlaş');
-		setA('bfme2-td-zout', 'title', 'Uzaklaş');
-		setA('bfme2-td-rot', 'title', 'Kamerayı Döndür');
-		setA('bfme2-td-esc', 'title', 'Menü');
+		applyInGameOverlayLang('tr');
 		setT('bfme2-pick-dir-btn', 'BFME2 v1.06 Klasörünü Seç...');
 		setT('bfme2-reconnect-btn', 'Kayıtlı Klasörü Yeniden Bağla');
 		setT('bfme2-picker-sep', "veya Uzak URL'den Bağlan (Cloudflare R2 / HTTP Range)");
@@ -3013,7 +3041,7 @@ async function serveLoop() {
 	}
 
 	function describeTransport(pair) {
-		const L = window.BFME2L;
+		const L = window.BFME2OL;
 		if (!pair) return L('bağlandı', 'connected');
 		const lt = pair.localType || '';
 		const rt = pair.remoteType || '';
@@ -3065,7 +3093,7 @@ async function serveLoop() {
 	}
 
 	function updateRoomUI(extraMsg) {
-		const L = window.BFME2L;
+		const L = window.BFME2OL;
 		const chip = document.getElementById('bfme2-room-chip');
 		const copyBtn = document.getElementById('bfme2-room-copy');
 		const codeInput = document.getElementById('bfme2-room-code');
@@ -3574,7 +3602,7 @@ async function serveLoop() {
 
 	function joinBroadcastFallback(roomCode) {
 		if (typeof BroadcastChannel === 'undefined') {
-			updateRoomUI(window.BFME2L(
+			updateRoomUI(window.BFME2OL(
 				'Signaling sunucusuna ulaşılamadı ve BroadcastChannel desteklenmiyor.',
 				'Signaling server unreachable and BroadcastChannel is not supported.'
 			));
@@ -3654,7 +3682,7 @@ async function serveLoop() {
 	}
 
 	async function joinRoom(rawCode) {
-		const L = window.BFME2L;
+		const L = window.BFME2OL;
 		const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 		if (code.length < 2) {
 			updateRoomUI(L('Geçerli bir oda kodu girin (en az 2 karakter).', 'Enter a valid room code (at least 2 characters).'));
@@ -3769,9 +3797,9 @@ async function serveLoop() {
 				const url = setRoomUrl(net.room);
 				try {
 					await navigator.clipboard.writeText(url);
-					updateRoomUI(window.BFME2L(`Oda bağlantısı kopyalandı: ${net.room}`, `Room link copied: ${net.room}`));
+					updateRoomUI(window.BFME2OL(`Oda bağlantısı kopyalandı: ${net.room}`, `Room link copied: ${net.room}`));
 				} catch (_) {
-					updateRoomUI(window.BFME2L(`Bağlantı: ${url}`, `Link: ${url}`));
+					updateRoomUI(window.BFME2OL(`Bağlantı: ${url}`, `Link: ${url}`));
 				}
 			});
 		}
@@ -3784,6 +3812,9 @@ async function serveLoop() {
 	});
 
 	window.BFME2Net = {
+		refreshUI() {
+			updateRoomUI();
+		},
 		installHeap(fn) {
 			getHeap = fn;
 		},
@@ -4379,7 +4410,7 @@ const engine = new Engine(GODOT_CONFIG);
 			const btn = document.getElementById('bfme2-td-toggle');
 			if (!el || !btn) return;
 			const col = el.classList.toggle('collapsed');
-			btn.textContent = col ? '🎮' : window.BFME2L('✕ Gizle', '✕ Hide');
+			btn.textContent = col ? '🎮' : window.BFME2OL('✕ Gizle', '✕ Hide');
 		});
 
 		window.addEventListener('pointerdown', (ev) => {
