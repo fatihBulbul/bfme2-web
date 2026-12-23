@@ -6,7 +6,7 @@
 
 **WebAssembly SIMD · WebGL2 · Sunucusuz WebRTC P2P Çok Oyunculu · iPadOS & Masaüstü**
 
-[![Canlı Demo](https://img.shields.io/badge/▶_Canlı_Demo_Aç-Cloudflare_Workers-d4af37?style=for-the-badge)](https://bfme2-web.f4tih-bulbul.workers.dev)
+[![Canlı Demo](https://img.shields.io/badge/▶_Canlı_Oyna-bfme2online.com-d4af37?style=for-the-badge)](https://bfme2online.com)
 [![Lisans: GPL-3.0](https://img.shields.io/badge/Lisans-GPL--3.0-2ea44f?style=for-the-badge)](LICENSE)
 [![WebAssembly SIMD](https://img.shields.io/badge/WebAssembly-SIMD_128--bit-654ff0?style=for-the-badge&logo=webassembly&logoColor=white)](#performans-ölçümleri)
 
@@ -51,7 +51,7 @@
 ## 🚀 Hızlı Başlangıç
 
 ### 1. Canlı Demo ile Hemen Oyna
-1. **[https://bfme2-web.f4tih-bulbul.workers.dev](https://bfme2-web.f4tih-bulbul.workers.dev)** adresini aç.
+1. **[https://bfme2online.com](https://bfme2online.com)** adresini aç.
 2. **"BFME2 v1.06 Klasörünü Seç..."** düğmesine basıp bilgisayarındaki yasal BFME2 v1.06 kurulum klasörünü göster.
 3. Arkadaşınla oynamak için sağ üstten **Oda → Oda Oluştur** deyip `?room=KOD` bağlantısını paylaş, oyunda **Çok Oyunculu → Ağ (LAN)** lobisine gir.
 

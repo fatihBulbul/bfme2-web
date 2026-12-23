@@ -6,7 +6,7 @@
 
 **WebAssembly SIMD · WebGL2 · Serverless WebRTC P2P Multiplayer · iPadOS & Desktop**
 
-[![Live Demo](https://img.shields.io/badge/▶_Play_Live_Demo-Cloudflare_Workers-d4af37?style=for-the-badge)](https://bfme2-web.f4tih-bulbul.workers.dev)
+[![Live Demo](https://img.shields.io/badge/▶_Play_Live-bfme2online.com-d4af37?style=for-the-badge)](https://bfme2online.com)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-2ea44f?style=for-the-badge)](LICENSE)
 [![WebAssembly SIMD](https://img.shields.io/badge/WebAssembly-SIMD_128--bit-654ff0?style=for-the-badge&logo=webassembly&logoColor=white)](#performance-benchmarks)
 [![WebRTC P2P](https://img.shields.io/badge/Multiplayer-WebRTC_P2P_Lockstep-0ea5e9?style=for-the-badge&logo=webrtc&logoColor=white)](#serverless-webrtc-multiplayer--live-rejoin)
@@ -140,7 +140,7 @@ Measured on 4-player **Evendim** (`--seed=3826 --opponents=3`, Apple Silicon Met
 ## 🚀 Quick Start
 
 ### Option 1: Play via Live Demo (Zero Setup)
-1. Open **[https://bfme2-web.f4tih-bulbul.workers.dev](https://bfme2-web.f4tih-bulbul.workers.dev)** in Chrome, Edge, Safari, or iPadOS Chrome.
+1. Open **[https://bfme2online.com](https://bfme2online.com)** in Chrome, Edge, Safari, or iPadOS Chrome.
 2. Click **"BFME2 v1.06 Klasörünü Seç..."** and select your local legal BFME2 v1.06 installation folder (nothing is uploaded; files stay on your disk).
 3. For Multiplayer, click **Oda → Oda Oluştur** (top-right), share the `?room=CODE` link with friends, then open **Multiplayer → Network** in-game.
 
