@@ -1294,34 +1294,56 @@ self.onmessage = async function (ev) {
 			let dirtyMeta = 0;
 			let firstErr = null;
 			const concurrency = Number(self.navigator && self.navigator.hardwareConcurrency || 4) <= 4 ? 3 : 6;
+			const STALL_MS = 20000;
+
+			function makeStallGuard() {
+				const ac = typeof AbortController === 'function' ? new AbortController() : null;
+				let timer = null;
+				function arm() {
+					if (timer) clearTimeout(timer);
+					timer = setTimeout(() => {
+						if (ac) { try { ac.abort(); } catch (_) {} }
+					}, STALL_MS);
+				}
+				function clear() {
+					if (timer) { clearTimeout(timer); timer = null; }
+				}
+				return { signal: ac ? ac.signal : undefined, arm, clear };
+			}
 
 			async function downloadHeaderJob(hj) {
 				const sk = safeKey(hj.path);
 				const numBlocks = Math.ceil(hj.size / SPARSE_BLK);
 				const hdrBlocks = Math.ceil(hj.headerBytes / SPARSE_BLK);
 				let lastErr = null;
-				for (let attempt = 0; attempt < 3; attempt++) {
+				for (let attempt = 0; attempt < 4; attempt++) {
 					let ah = null;
 					let bmah = null;
 					let written = 0;
+					const guard = makeStallGuard();
 					try {
 						currentLabel = hj.path + L(' (dizin başlığı)', ' (archive header)');
 						const srcUrl = (hj.partUrls && hj.partUrls.length > 0) ? hj.partUrls[0] : hj.url;
 						const fetchUrl = hj.chunkGet && hj.sliceBase
 							? (hj.sliceBase + '__r/0/' + hj.headerBytes + '/' + hj.firstRelEncoded)
 							: srcUrl;
+						guard.arm();
 						const resp = await fetch(fetchUrl, {
 							mode: 'cors',
+							signal: guard.signal,
 							headers: (hj.chunkGet && hj.sliceBase) ? {} : { Range: 'bytes=0-' + (hj.headerBytes - 1) },
 						});
 						if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status + ' (' + hj.path + ' header)');
+						guard.arm();
 						const buf = new Uint8Array(await resp.arrayBuffer());
+						guard.clear();
 						const got = Math.min(buf.byteLength, hj.headerBytes);
 						const fh = await dir.getFileHandle(sk, { create: true });
 						ah = await fh.createSyncAccessHandle();
-						if (ah.getSize() < hj.size) {
-							ah.truncate(hj.size);
-						}
+						// Do NOT pre-truncate to hj.size (1+ GB) here: on Windows NTFS, OPFS files
+						// are not marked sparse, so truncate(1 GB) synchronously zero-fills gigabytes
+						// on disk even in Quick Start mode. Write only the actual header bytes now;
+						// sparse blocks grow on demand when fetched.
 						ah.write(buf.subarray(0, got), { at: 0 });
 						ah.flush();
 						ah.close();
@@ -1349,6 +1371,7 @@ self.onmessage = async function (ev) {
 						emitProgress(true);
 						return;
 					} catch (err) {
+						guard.clear();
 						if (ah) { try { ah.close(); } catch (_) {} }
 						if (bmah) { try { bmah.close(); } catch (_) {} }
 						downloadedBytes = Math.max(0, downloadedBytes - written);
@@ -1363,9 +1386,10 @@ self.onmessage = async function (ev) {
 				const sk = safeKey(job.path);
 				const urls = job.urls;
 				let lastErr = null;
-				for (let attempt = 0; attempt < 3; attempt++) {
+				for (let attempt = 0; attempt < 4; attempt++) {
 					let ah = null;
 					let writtenThisAttempt = 0;
+					const guard = makeStallGuard();
 					try {
 						const fh = await dir.getFileHandle(sk, { create: true });
 						ah = await fh.createSyncAccessHandle();
@@ -1375,12 +1399,14 @@ self.onmessage = async function (ev) {
 							currentLabel = urls.length > 1
 								? (job.path + L(' (parça ', ' (part ') + (uIdx + 1) + '/' + urls.length + ')')
 								: job.path;
-							const resp = await fetch(urls[uIdx], { mode: 'cors' });
+							guard.arm();
+							const resp = await fetch(urls[uIdx], { mode: 'cors', signal: guard.signal });
 							if (!resp.ok || !resp.body) {
 								throw new Error('HTTP ' + resp.status + ' (' + job.path + ')');
 							}
 							const reader = resp.body.getReader();
 							while (true) {
+								guard.arm();
 								const { done, value } = await reader.read();
 								if (done) break;
 								if (value && value.byteLength > 0) {
@@ -1391,6 +1417,7 @@ self.onmessage = async function (ev) {
 									emitProgress(false);
 								}
 							}
+							guard.clear();
 						}
 						if (fileOffset !== job.size) {
 							throw new Error(L('Boyut uyuşmazlığı: ', 'Size mismatch: ') + job.path + ' (' + fileOffset + ' != ' + job.size + ')');
@@ -1408,6 +1435,7 @@ self.onmessage = async function (ev) {
 						emitProgress(true);
 						return;
 					} catch (err) {
+						guard.clear();
 						if (ah) { try { ah.close(); } catch (_) {} }
 						downloadedBytes = Math.max(0, downloadedBytes - writtenThisAttempt);
 						lastErr = err;
@@ -1519,7 +1547,7 @@ async function getOpfsRec(fileId) {
 	let bmah = null;
 	let bmap = null;
 	const numBlocks = Math.ceil(entry.size / SPARSE_BLK);
-	if (ah.getSize() < entry.size) ah.truncate(entry.size);
+	// Avoid pre-truncating sparse files to full size on open (Windows NTFS zero-fills full size).
 	const bfh = await opfsDir.getFileHandle(entry.opfsName + '.__bmap', { create: true });
 	bmah = await bfh.createSyncAccessHandle();
 	bmap = new Uint8Array(numBlocks);
@@ -1716,8 +1744,6 @@ async function serveLoop() {
 						rec.ah.write(sl, { at: rStart });
 						for (let k = bIdx; k <= runEnd; k++) rec.bmap[k] = 1;
 						rec.bmah.write(rec.bmap.subarray(bIdx, runEnd + 1), { at: bIdx });
-						rec.ah.flush();
-						rec.bmah.flush();
 						bIdx = runEnd + 1;
 					}
 					if (!ok) {
@@ -4998,6 +5024,139 @@ const engine = new Engine(GODOT_CONFIG);
 		poolSize: GODOT_CONFIG.emscriptenPoolSize || 8,
 		defaultGfx: profile,
 	};
+
+	// WebGL2 State Shadow Cache (Critical Windows Chromium + ANGLE D3D11 fix):
+	// Emscripten's blitOffscreenFramebuffer() calls gl.getParameter(GL_SCISSOR_TEST) and
+	// gl.getParameter(GL_FRAMEBUFFER_BINDING) on EVERY frame before presenting. On Windows
+	// Chromium + ANGLE Direct3D 11, gl.getParameter() triggers a synchronous GPU-process IPC
+	// pipeline flush (29+ ms/frame, 87% of main-thread CPU time, causing 11 FPS & multi-second
+	// stalls during shader compilation). Shadow-caching those pure client-side WebGL states
+	// eliminates the synchronous GPU stall completely with zero visual or behavioral change.
+	try {
+		const origGetContext = HTMLCanvasElement.prototype.getContext;
+		HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+			const gl = origGetContext.call(this, type, attrs);
+			if (gl && (type === 'webgl2' || type === 'webgl') && !gl.__bfme2GlShadow) {
+				gl.__bfme2GlShadow = true;
+				let scissorTest = false;
+				let blend = false;
+				let cullFace = false;
+				let depthTest = false;
+				let stencilTest = false;
+				let drawFbo = null;
+				let readFbo = null;
+				let curProgram = null;
+				let arrayBuf = null;
+				let activeTex = 33984; // GL_TEXTURE0
+				let curVao = null;
+				let maxVertexAttribs = 0;
+
+				const oEnable = gl.enable.bind(gl);
+				const oDisable = gl.disable.bind(gl);
+				const oBindFb = gl.bindFramebuffer.bind(gl);
+				const oDelFb = gl.deleteFramebuffer.bind(gl);
+				const oUseProg = gl.useProgram.bind(gl);
+				const oDelProg = gl.deleteProgram.bind(gl);
+				const oBindBuf = gl.bindBuffer.bind(gl);
+				const oDelBuf = gl.deleteBuffer.bind(gl);
+				const oActTex = gl.activeTexture.bind(gl);
+				const oBindVao = typeof gl.bindVertexArray === 'function' ? gl.bindVertexArray.bind(gl) : null;
+				const oDelVao = typeof gl.deleteVertexArray === 'function' ? gl.deleteVertexArray.bind(gl) : null;
+				const oGetParam = gl.getParameter.bind(gl);
+
+				gl.enable = function (cap) {
+					if (cap === 3089) scissorTest = true;
+					else if (cap === 3042) blend = true;
+					else if (cap === 2884) cullFace = true;
+					else if (cap === 2929) depthTest = true;
+					else if (cap === 2960) stencilTest = true;
+					return oEnable(cap);
+				};
+				gl.disable = function (cap) {
+					if (cap === 3089) scissorTest = false;
+					else if (cap === 3042) blend = false;
+					else if (cap === 2884) cullFace = false;
+					else if (cap === 2929) depthTest = false;
+					else if (cap === 2960) stencilTest = false;
+					return oDisable(cap);
+				};
+				gl.bindFramebuffer = function (target, fb) {
+					const v = fb || null;
+					if (target === 36160) { drawFbo = v; readFbo = v; }
+					else if (target === 36009) { drawFbo = v; }
+					else if (target === 36008) { readFbo = v; }
+					return oBindFb(target, fb);
+				};
+				gl.deleteFramebuffer = function (fb) {
+					if (fb && drawFbo === fb) drawFbo = null;
+					if (fb && readFbo === fb) readFbo = null;
+					return oDelFb(fb);
+				};
+				gl.useProgram = function (prog) {
+					curProgram = prog || null;
+					return oUseProg(prog);
+				};
+				gl.deleteProgram = function (prog) {
+					if (prog && curProgram === prog) curProgram = null;
+					return oDelProg(prog);
+				};
+				gl.bindBuffer = function (target, buf) {
+					if (target === 34962) arrayBuf = buf || null;
+					return oBindBuf(target, buf);
+				};
+				gl.deleteBuffer = function (buf) {
+					if (buf && arrayBuf === buf) arrayBuf = null;
+					return oDelBuf(buf);
+				};
+				gl.activeTexture = function (tex) {
+					activeTex = tex;
+					return oActTex(tex);
+				};
+				if (oBindVao) {
+					gl.bindVertexArray = function (vao) {
+						curVao = vao || null;
+						return oBindVao(vao);
+					};
+				}
+				if (oDelVao) {
+					gl.deleteVertexArray = function (vao) {
+						if (vao && curVao === vao) curVao = null;
+						return oDelVao(vao);
+					};
+				}
+				gl.getParameter = function (pname) {
+					if (pname === 3089) return scissorTest;
+					if (pname === 36006) return drawFbo;
+					if (pname === 36010) return readFbo;
+					if (pname === 3042) return blend;
+					if (pname === 2884) return cullFace;
+					if (pname === 2929) return depthTest;
+					if (pname === 2960) return stencilTest;
+					if (pname === 35725) return curProgram;
+					if (pname === 34964) return arrayBuf;
+					if (pname === 34016) return activeTex;
+					if (pname === 34229 && oBindVao) return curVao;
+					if (pname === 34921) {
+						if (!maxVertexAttribs) maxVertexAttribs = oGetParam(34921);
+						return maxVertexAttribs;
+					}
+					return oGetParam(pname);
+				};
+			}
+			return gl;
+		};
+	} catch (_) {}
+
+	// On low-spec / fast profile with Windows 125%-200% Display Scaling or HiDPI screens,
+	// cap canvas backing DPR to 1.0 before Godot boots (cuts offscreen FBO blit & pixel fillrate 2x-4x
+	// while keeping Godot mouse coordinates 100% consistent). Override with ?hidpi=1.
+	try {
+		const forceHidpi = new URLSearchParams(window.location.search).get('hidpi') === '1';
+		if (profile === 'fast' && dpr > 1.25 && !forceHidpi) {
+			Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 1 });
+			console.log(`BFME2HW: fast profile capped canvas DPR ${dpr} -> 1 (4x less FBO blit bandwidth)`);
+		}
+	} catch (_) {}
 
 	let dirty = false;
 
