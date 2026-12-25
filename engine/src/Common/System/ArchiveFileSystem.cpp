@@ -255,6 +255,31 @@ bool ArchiveFileSystem::doesFileExist(const std::string &filename) const
 	return !getArchiveFilenameForFile(filename).empty() || !findLocalFile(filename).empty();
 }
 
+bool ArchiveFileSystem::locateFile(const std::string &filename, ArchivedFileInfo &out) const
+{
+	const std::string archiveFilename = getArchiveFilenameForFile(filename);
+	if (archiveFilename.empty())
+	{
+		return false;
+	}
+	const ArchiveFileMap::const_iterator it = m_archiveFileMap.find(archiveFilename);
+	if (it == m_archiveFileMap.end() || !it->second)
+	{
+		return false;
+	}
+	const ArchivedFileInfo *info = it->second->getArchivedFileInfo(filename);
+	if (!info)
+	{
+		return false;
+	}
+	out = *info;
+	if (out.m_archiveFilename.empty())
+	{
+		out.m_archiveFilename = archiveFilename;
+	}
+	return true;
+}
+
 void ArchiveFileSystem::setLocalFolder(const std::string &folder)
 {
 	m_localFolder = folder;

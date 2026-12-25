@@ -127,6 +127,9 @@ public:
 	bool readFile(const std::string &filename, std::vector<std::uint8_t> &out, std::string *error);
 	bool doesFileExist(const std::string &filename) const;
 	std::string getArchiveFilenameForFile(const std::string &filename) const;
+	// Platform/Port (Web): locates the archive name, byte offset, and byte size of `filename`
+	// directly from the mounted BIGF directory tables (0 disk/network I/O) for match-scoped prefetch.
+	bool locateFile(const std::string &filename, ArchivedFileInfo &out) const;
 
 	// OpenBFME, lane MOD-5: the one folder read from disk. Retail's FileSystem::openFile (RW 0xA149A2) asks the archives (TheArchiveFileSystem,
 	// RW 0xDEC9A4) first and, when they do not hold the file and local files are not preferred (RW 0xDEC490, set by -mod), TheLocalFileSystem

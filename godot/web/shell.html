@@ -164,6 +164,57 @@ body {
 	border-color: #c9a252;
 }
 
+#bfme2-match-prefetch-bar {
+	position: fixed;
+	bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 1006;
+	display: none;
+	flex-direction: column;
+	gap: 6px;
+	width: min(460px, 88vw);
+	padding: 10px 16px;
+	border-radius: 10px;
+	background: rgba(14, 12, 10, 0.92);
+	border: 1px solid rgba(212, 175, 92, 0.6);
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+	color: #f4e6c4;
+	font: 12px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+	pointer-events: none;
+}
+#bfme2-mp-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 10px;
+	align-items: center;
+}
+#bfme2-mp-title {
+	font-weight: 600;
+	color: #f3d693;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+#bfme2-mp-stats {
+	color: #d6cbb5;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+#bfme2-mp-track {
+	width: 100%;
+	height: 6px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.12);
+	overflow: hidden;
+}
+#bfme2-mp-fill {
+	height: 100%;
+	width: 0%;
+	background: linear-gradient(90deg, #b88935, #f0c96e);
+	transition: width 0.12s linear;
+}
+
 #bfme2-remote-opts {
 	width: 100%;
 	display: flex;
@@ -683,6 +734,13 @@ body.bfme2-in-game #bfme2-room:hover {
 				<div id="bfme2-progress-err"></div>
 			</div>
 		</div>
+		<div id="bfme2-match-prefetch-bar">
+			<div id="bfme2-mp-row">
+				<span id="bfme2-mp-title">Preparing match assets...</span>
+				<span id="bfme2-mp-stats">0%</span>
+			</div>
+			<div id="bfme2-mp-track"><div id="bfme2-mp-fill"></div></div>
+		</div>
 
 		<div id="bfme2-room" style="display:none;">
 			<div id="bfme2-room-bar">
@@ -848,6 +906,122 @@ body.bfme2-in-game #bfme2-room:hover {
 		const norm = String(gameLang || 'en').toLowerCase().startsWith('tr') ? 'tr' : 'en';
 		applyInGameOverlayLang(norm);
 	};
+
+	// Background-tab keep-awake (Platform/Port layer):
+	// Browsers suspend requestAnimationFrame (0 Hz) when a user switches tabs or desktops, which pauses
+	// Godot boot, staged map loading, and match prefetch polling. While booting or loading a match in a
+	// hidden tab, a lightweight Dedicated Worker ticks pending rAF callbacks at ~20 Hz so loading finishes
+	// seamlessly in the background, and a Web Lock prevents Chromium from freezing/discarding the tab.
+	(function () {
+		try {
+			if (navigator.locks && typeof navigator.locks.request === 'function') {
+				navigator.locks.request('bfme2-active-session', { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});
+			}
+		} catch (_) {}
+		const origRAF = window.requestAnimationFrame.bind(window);
+		const origCAF = window.cancelAnimationFrame.bind(window);
+		let nextBgId = 1000000;
+		const bgPending = new Map();
+		const fgPending = new Map(); // tracks in-flight native rAFs so switching tabs mid-frame rescues them!
+		let tickWorker = null;
+		let tickWorkerUrl = null;
+		window.__bfme2MatchLoading = false;
+
+		function needsBgTick() {
+			const inNetRoom = Boolean(window.BFME2Net && typeof window.BFME2Net.isInRoom === 'function' && window.BFME2Net.isInRoom());
+			return Boolean(document.hidden && (window.__bfme2Booting || window.__bfme2MatchLoading || inNetRoom));
+		}
+
+		function flushBgPending() {
+			if (bgPending.size === 0) return;
+			const batch = Array.from(bgPending.entries());
+			bgPending.clear();
+			const ts = performance.now();
+			for (let i = 0; i < batch.length; i++) {
+				try { batch[i][1](ts); } catch (err) { console.error(err); }
+			}
+		}
+
+		function stopTicker() {
+			if (tickWorker) {
+				try { tickWorker.terminate(); } catch (_) {}
+				tickWorker = null;
+			}
+		}
+
+		function syncTicker() {
+			if (needsBgTick()) {
+				// Rescue any native rAF callbacks that were scheduled right before the tab went hidden
+				if (fgPending.size > 0) {
+					for (const [origId, cb] of fgPending.entries()) {
+						try { origCAF(origId); } catch (_) {}
+						bgPending.set(++nextBgId, cb);
+					}
+					fgPending.clear();
+				}
+				if (!tickWorker) {
+					try {
+						if (!tickWorkerUrl) {
+							tickWorkerUrl = URL.createObjectURL(new Blob([
+								'setInterval(function(){ postMessage(0); }, 50);'
+							], { type: 'application/javascript' }));
+						}
+						tickWorker = new Worker(tickWorkerUrl);
+						tickWorker.onmessage = () => {
+							if (!needsBgTick()) {
+								stopTicker();
+								return;
+							}
+							flushBgPending();
+						};
+					} catch (_) {}
+				}
+			} else {
+				stopTicker();
+				if (!document.hidden && bgPending.size > 0) {
+					const batch = Array.from(bgPending.entries());
+					bgPending.clear();
+					for (let i = 0; i < batch.length; i++) {
+						const cb = batch[i][1];
+						const oid = origRAF(function (ts) {
+							fgPending.delete(oid);
+							cb(ts);
+						});
+						fgPending.set(oid, cb);
+					}
+				}
+			}
+		}
+
+		window.requestAnimationFrame = function (cb) {
+			if (typeof cb === 'function' && needsBgTick()) {
+				const id = ++nextBgId;
+				bgPending.set(id, cb);
+				syncTicker();
+				return id;
+			}
+			const oid = origRAF(function (ts) {
+				fgPending.delete(oid);
+				cb(ts);
+			});
+			fgPending.set(oid, cb);
+			return oid;
+		};
+		window.cancelAnimationFrame = function (id) {
+			if (bgPending.has(id)) {
+				bgPending.delete(id);
+				return;
+			}
+			fgPending.delete(id);
+			return origCAF(id);
+		};
+		document.addEventListener('visibilitychange', syncTicker);
+		window.BFME2SetMatchLoading = function (on) {
+			window.__bfme2MatchLoading = Boolean(on);
+			syncTicker();
+		};
+		window.BFME2SyncKeepAwake = syncTicker;
+	}());
 
 	if (lang === 'tr') {
 		setT('bfme2-progress-sub', 'Hazırlanıyor...');
@@ -1871,7 +2045,8 @@ let lastSparseFileId = -1;
 let lastSparseEndBlk = -1;
 let lastRamFileId = -1;
 let lastRamEndBlk = -1;
-const SPARSE_RAM_MAX_BLOCKS = ${IS_MOBILE_MEM_BUDGET ? 512 : 1536}; // 32 MiB mobile / 96 MiB desktop (64 KiB blocks) in-worker LRU for InPrivate / tight-quota streaming
+let pendingPrefetchItems = null;
+const SPARSE_RAM_MAX_BLOCKS = ${IS_MOBILE_MEM_BUDGET ? 768 : 3072}; // 48 MiB mobile / 192 MiB desktop (64 KiB blocks) in-worker LRU so a full 2-faction Incognito match fits in RAM!
 let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=64KiB)
 
 function sparseRamGet(fileId, blkIdx) {
@@ -2083,6 +2258,10 @@ function fetchSliceSync(entry, rStart, rLen) {
 
 self.onmessage = async function (ev) {
 	const msg = ev.data;
+	if (msg && msg.type === 'prefetch-match') {
+		pendingPrefetchItems = msg.items || [];
+		return;
+	}
 	if (msg.type === 'init') {
 		ctrl = new Int32Array(msg.sab, 0, 16);
 		offView = new Float64Array(msg.sab, 16, 1);
@@ -2173,12 +2352,204 @@ async function handleBgPromote() {
 	}
 }
 
+async function fetchSliceAsync(entry, rStart, rLen) {
+	async function oneFetch(url, sliceBase, relEncoded, off, len) {
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const ac = typeof AbortController === 'function' ? new AbortController() : null;
+			const timer = setTimeout(() => { if (ac) { try { ac.abort(); } catch (_) {} } }, 20000);
+			try {
+				const targetUrl = (entry.chunkGet && sliceBase && relEncoded)
+					? (sliceBase + '__r/' + off + '/' + len + '/' + relEncoded)
+					: url;
+				const headers = (entry.chunkGet && sliceBase && relEncoded)
+					? {}
+					: { Range: 'bytes=' + off + '-' + (off + len - 1) };
+				const resp = await fetch(targetUrl, { mode: 'cors', headers, signal: ac ? ac.signal : undefined });
+				if (resp.status === 206 || (entry.chunkGet && resp.status === 200)) {
+					const ab = await resp.arrayBuffer();
+					clearTimeout(timer);
+					const bytes = new Uint8Array(ab);
+					return bytes.subarray(0, Math.min(bytes.byteLength, len));
+				} else if (resp.status === 200) {
+					const ab = await resp.arrayBuffer();
+					clearTimeout(timer);
+					const bytes = new Uint8Array(ab);
+					return bytes.subarray(off, Math.min(bytes.byteLength, off + len));
+				}
+			} catch (_) {}
+			clearTimeout(timer);
+			await new Promise((r) => setTimeout(r, (attempt + 1) * 400));
+		}
+		return null;
+	}
+	if (entry.partUrls && entry.partSize > 0) {
+		const out = new Uint8Array(rLen);
+		let cur = rStart;
+		let rem = rLen;
+		let dst = 0;
+		while (rem > 0) {
+			const pIdx = Math.floor(cur / entry.partSize);
+			const pOff = cur - pIdx * entry.partSize;
+			const take = Math.min(rem, entry.partSize - pOff);
+			const pUrl = entry.partUrls[pIdx];
+			const pRel = entry.partRelEncoded ? entry.partRelEncoded[pIdx] : '';
+			if (!pUrl) return null;
+			const sl = await oneFetch(pUrl, entry.sliceBase, pRel, pOff, take);
+			if (!sl || sl.byteLength === 0) return null;
+			out.set(sl, dst);
+			dst += sl.byteLength;
+			cur += sl.byteLength;
+			rem -= sl.byteLength;
+			if (sl.byteLength < take) break;
+		}
+		return out.subarray(0, dst);
+	}
+	return oneFetch(entry.url, entry.sliceBase, entry.relEncoded, rStart, rLen);
+}
+
+async function handleMatchPrefetch(items) {
+	const t0 = performance.now();
+	Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+	Atomics.add(ctrl, 6, 1);
+	try {
+		if (!items || items.length === 0 || mode !== 'opfs' || !opfsDir) {
+			self.postMessage({ type: 'prefetch-done', downloadedBytes: 0, totalBytes: 0, elapsedMs: 0 });
+			return;
+		}
+		const runs = [];
+		let totalBytes = 0;
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			const entry = files[it.fileId];
+			if (!entry || !entry.sparse) continue;
+			let rec = null;
+			try {
+				rec = await getOpfsRec(it.fileId);
+			} catch (_) {
+				continue;
+			}
+			if (!rec) continue;
+			const blocks = it.blocks || [];
+			let j = 0;
+			while (j < blocks.length) {
+				const b = blocks[j];
+				if ((rec.bmap && rec.bmap[b] === 1) || sparseRamGet(it.fileId, b)) {
+					j++;
+					continue;
+				}
+				let endJ = j;
+				// Coalesce contiguous missing 64 KiB blocks up to 512 KiB (8 blocks) per parallel HTTP request
+				while (endJ + 1 < blocks.length && blocks[endJ + 1] === blocks[endJ] + 1 && (blocks[endJ + 1] - b + 1) <= 8) {
+					const nb = blocks[endJ + 1];
+					if ((rec.bmap && rec.bmap[nb] === 1) || sparseRamGet(it.fileId, nb)) break;
+					endJ++;
+				}
+				const runStart = b;
+				const runEnd = blocks[endJ];
+				const rStart = runStart * SPARSE_BLK;
+				const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
+				const rLen = rEnd - rStart;
+				if (rLen > 0) {
+					runs.push({ fileId: it.fileId, entry, rec, runStart, runEnd, rStart, rLen });
+					totalBytes += rLen;
+				}
+				j = endJ + 1;
+			}
+		}
+		if (runs.length === 0 || totalBytes === 0) {
+			self.postMessage({ type: 'prefetch-done', downloadedBytes: 0, totalBytes: 0, elapsedMs: Math.round(performance.now() - t0) });
+			return;
+		}
+		let doneBytes = 0;
+		let nextIdx = 0;
+		let lastEmit = 0;
+		const emit = (force) => {
+			const now = performance.now();
+			if (!force && now - lastEmit < 120) return;
+			lastEmit = now;
+			const elapsedSec = Math.max(0.1, (now - t0) / 1000);
+			self.postMessage({
+				type: 'prefetch-progress',
+				doneBytes,
+				totalBytes,
+				speedBps: doneBytes / elapsedSec,
+				runsDone: nextIdx,
+				runsTotal: runs.length,
+			});
+		};
+		emit(true);
+		const concurrency = 6;
+		const workers = [];
+		for (let w = 0; w < concurrency; w++) {
+			workers.push((async () => {
+				while (nextIdx < runs.length) {
+					const idx = nextIdx++;
+					const run = runs[idx];
+					Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+					const sl = await fetchSliceAsync(run.entry, run.rStart, run.rLen);
+					if (!sl || sl.byteLength === 0) continue;
+					if (run.rec.noDiskCache || opfsSparseQuotaTight) {
+						for (let k = run.runStart; k <= run.runEnd; k++) {
+							const rel = (k - run.runStart) * SPARSE_BLK;
+							if (rel >= sl.byteLength) break;
+							sparseRamPut(run.fileId, k, sl.slice(rel, Math.min(sl.byteLength, rel + SPARSE_BLK)));
+						}
+					} else {
+						try {
+							run.rec.ah.write(sl, { at: run.rStart });
+							for (let k = run.runStart; k <= run.runEnd; k++) run.rec.bmap[k] = 1;
+							run.rec.bmah.write(run.rec.bmap.subarray(run.runStart, run.runEnd + 1), { at: run.runStart });
+						} catch (_) {
+							if (!opfsSparseQuotaTight) {
+								opfsSparseQuotaTight = true;
+								try { self.postMessage({ type: 'quota-tight' }); } catch (_) {}
+							}
+							run.rec.noDiskCache = true;
+							for (let k = run.runStart; k <= run.runEnd; k++) {
+								const rel = (k - run.runStart) * SPARSE_BLK;
+								if (rel >= sl.byteLength) break;
+								sparseRamPut(run.fileId, k, sl.slice(rel, Math.min(sl.byteLength, rel + SPARSE_BLK)));
+							}
+						}
+					}
+					doneBytes += sl.byteLength;
+					emit(false);
+				}
+			})());
+		}
+		await Promise.all(workers);
+		emit(true);
+		self.postMessage({
+			type: 'prefetch-done',
+			downloadedBytes: doneBytes,
+			totalBytes,
+			elapsedMs: Math.round(performance.now() - t0),
+		});
+	} finally {
+		Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+		Atomics.sub(ctrl, 6, 1);
+		Atomics.store(ctrl, 12, 0);
+	}
+}
+
 async function serveLoop() {
 	while (true) {
 		if (Atomics.load(ctrl, 8) >= 0 && Atomics.load(ctrl, 0) === 0) {
 			await handleBgPromote();
 		}
-		Atomics.wait(ctrl, 0, 0, 150);
+		if (Atomics.load(ctrl, 12) === 1 && Atomics.load(ctrl, 0) === 0) {
+			// Yield one macrotask so self.onmessage delivers the prefetch-match payload
+			await new Promise((r) => setTimeout(r, 0));
+			if (pendingPrefetchItems !== null) {
+				const items = pendingPrefetchItems;
+				pendingPrefetchItems = null;
+				await handleMatchPrefetch(items);
+			} else {
+				Atomics.store(ctrl, 12, 0);
+			}
+			continue;
+		}
+		Atomics.wait(ctrl, 0, 0, 100);
 		const st = Atomics.load(ctrl, 0);
 		if (st === 4) {
 			closeAllOpfs();
@@ -2187,6 +2558,16 @@ async function serveLoop() {
 		if (st === 0) {
 			if (Atomics.load(ctrl, 8) >= 0) {
 				await handleBgPromote();
+			}
+			if (Atomics.load(ctrl, 12) === 1) {
+				await new Promise((r) => setTimeout(r, 0));
+				if (pendingPrefetchItems !== null) {
+					const items = pendingPrefetchItems;
+					pendingPrefetchItems = null;
+					await handleMatchPrefetch(items);
+				} else {
+					Atomics.store(ctrl, 12, 0);
+				}
 			}
 			continue;
 		}
@@ -2515,6 +2896,7 @@ async function serveLoop() {
 		bgWorkerUrl: null,
 		pendingBgLaunch: null,
 		bootComplete: false,
+		matchPrefetch: { state: 'idle', label: '', pass: 1, doneBytes: 0, totalBytes: 0, elapsedMs: 0 },
 		bgState: { active: false, paused: false, done: false, quotaStopped: false, doneBytes: 0, totalBytes: 0, speedBps: 0, promotedFiles: 0, totalBgFiles: 0, currentFile: '' },
 		sab: null,
 		ctrl: null,
@@ -2687,6 +3069,7 @@ async function serveLoop() {
 		Atomics.store(state.ctrl, 8, -1);
 		Atomics.store(state.ctrl, 9, 0);
 		Atomics.store(state.ctrl, 11, 0);
+		Atomics.store(state.ctrl, 12, 0);
 		if (!state.workerUrl) {
 			state.workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }));
 		}
@@ -2696,6 +3079,39 @@ async function serveLoop() {
 			worker.onmessage = (ev) => {
 				if (ev.data && ev.data.type === 'ready') {
 					resolve();
+				} else if (ev.data && ev.data.type === 'prefetch-progress') {
+					const m = ev.data;
+					state.matchPrefetch.doneBytes = m.doneBytes || 0;
+					state.matchPrefetch.totalBytes = m.totalBytes || 0;
+					const bar = document.getElementById('bfme2-match-prefetch-bar');
+					const tit = document.getElementById('bfme2-mp-title');
+					const st = document.getElementById('bfme2-mp-stats');
+					const fl = document.getElementById('bfme2-mp-fill');
+					if (bar && m.totalBytes > 512 * 1024) {
+						bar.style.display = 'flex';
+						const OL = window.BFME2OL || ((tr, en) => en);
+						const lbl = state.matchPrefetch.label ? (' (' + state.matchPrefetch.label + ')') : '';
+						const stepTag = state.matchPrefetch.pass === 2
+							? OL('Dokular', 'Textures')
+							: OL('Modeller & Harita', 'Models & Map');
+						if (tit) tit.textContent = OL(`Maç hazırlanıyor${lbl} — ${stepTag}`, `Preparing match${lbl} — ${stepTag}`);
+						const pct = m.totalBytes > 0 ? Math.min(100, (m.doneBytes / m.totalBytes) * 100) : 100;
+						const doneM = (m.doneBytes / (1024 * 1024)).toFixed(1);
+						const totM = (m.totalBytes / (1024 * 1024)).toFixed(1);
+						const spdM = (m.speedBps || 0) / (1024 * 1024);
+						const pctStr = window.BFME2OverlayLang === 'tr' ? ('%' + pct.toFixed(0)) : (pct.toFixed(0) + '%');
+						if (st) st.textContent = `${pctStr} • ${doneM}/${totM} MiB` + (spdM > 0.2 ? ` • ${spdM.toFixed(1)} MiB/s` : '');
+						if (fl) fl.style.width = pct.toFixed(1) + '%';
+					}
+				} else if (ev.data && ev.data.type === 'prefetch-done') {
+					const m = ev.data;
+					state.matchPrefetch.state = 'done';
+					state.matchPrefetch.doneBytes = m.downloadedBytes || 0;
+					state.matchPrefetch.totalBytes = m.totalBytes || 0;
+					state.matchPrefetch.elapsedMs = m.elapsedMs || 0;
+					if (m.totalBytes > 0) {
+						console.log(`BFME2WebFS match prefetch pass ${state.matchPrefetch.pass} (${state.matchPrefetch.label || 'match'}): ${(m.downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB in ${m.elapsedMs} ms`);
+					}
 				} else if (ev.data && ev.data.type === 'bg-promoted') {
 					const pid = ev.data.fileId;
 					state.sparseIds.delete(pid);
@@ -2709,7 +3125,7 @@ async function serveLoop() {
 						const L = window.BFME2L || ((tr, en) => en);
 						const toast = document.createElement('div');
 						toast.id = 'bfme2-inprivate-toast';
-						toast.style.cssText = 'position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:1005;background:rgba(24,18,10,0.92);border:1px solid rgba(216,178,90,0.55);color:#f0dec0;padding:8px 14px;border-radius:8px;font:12px/1.4 system-ui,-apple-system,sans-serif;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,0.5);cursor:pointer;';
+						toast.style.cssText = 'position:fixed;top:42px;left:50%;transform:translateX(-50%);z-index:1002;background:rgba(24,18,10,0.92);border:1px solid rgba(216,178,90,0.55);color:#f0dec0;padding:8px 14px;border-radius:8px;font:12px/1.4 system-ui,-apple-system,sans-serif;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,0.5);cursor:pointer;';
 						toast.textContent = L(
 							'Gizli sekme / sınırlı disk önbelleği algılandı — 2–5 sn PC hızında harita yüklemesi için normal sekme kullanın. (Kapatmak için tıklayın)',
 							'Private/Incognito cache limit detected — use a normal tab for instant 2–5s PC-speed map loads. (Click to dismiss)'
@@ -3885,6 +4301,72 @@ async function serveLoop() {
 		},
 		isSparseStreaming() {
 			return state.source === 'http-remote' || state.sparseIds.size > 0;
+		},
+		startMatchPrefetch(specJson) {
+			try {
+				if (!state.worker || !state.ctrl || !this.isSparseStreaming()) {
+					state.matchPrefetch.state = 'done';
+					return false;
+				}
+				const spec = typeof specJson === 'string' ? JSON.parse(specJson) : specJson;
+				const rawRanges = Array.isArray(spec && spec.ranges) ? spec.ranges : [];
+				if (rawRanges.length === 0) {
+					state.matchPrefetch.state = 'done';
+					return false;
+				}
+				// Map relative archive paths (e.g. "W3D.big") to fileIds and deduplicate 64 KiB block indices
+				const idByLowPath = new Map();
+				for (let i = 0; i < state.entries.length; i++) {
+					idByLowPath.set(state.entries[i].path.toLowerCase(), i);
+				}
+				const blkSets = new Map();
+				for (let i = 0; i < rawRanges.length; i++) {
+					const r = rawRanges[i];
+					if (!Array.isArray(r) || r.length < 3) continue;
+					const rel = String(r[0] || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+					const off = Number(r[1]);
+					const sz = Number(r[2]);
+					if (!rel || !Number.isFinite(off) || !Number.isFinite(sz) || sz <= 0) continue;
+					const fid = idByLowPath.get(rel);
+					if (fid === undefined || !state.sparseIds.has(fid)) continue;
+					let set = blkSets.get(fid);
+					if (!set) { set = new Set(); blkSets.set(fid, set); }
+					const firstB = Math.floor(off / SPARSE_BLOCK_BYTES);
+					const lastB = Math.floor((off + sz - 1) / SPARSE_BLOCK_BYTES);
+					for (let b = firstB; b <= lastB; b++) set.add(b);
+				}
+				const items = [];
+				for (const [fid, set] of blkSets.entries()) {
+					const arr = Array.from(set).sort((a, b) => a - b);
+					if (arr.length > 0) items.push({ fileId: fid, blocks: arr });
+				}
+				if (items.length === 0) {
+					state.matchPrefetch.state = 'done';
+					return false;
+				}
+				state.matchPrefetch = {
+					state: 'running',
+					label: String((spec && spec.label) || state.matchPrefetch.label || ''),
+					pass: Number((spec && spec.pass) || 1),
+					doneBytes: 0,
+					totalBytes: 0,
+					elapsedMs: 0,
+				};
+				state.worker.postMessage({ type: 'prefetch-match', items });
+				Atomics.store(state.ctrl, 12, 1);
+				return true;
+			} catch (err) {
+				console.warn('BFME2WebFS startMatchPrefetch error:', err);
+				state.matchPrefetch.state = 'done';
+				return false;
+			}
+		},
+		getMatchPrefetchState() {
+			return state.matchPrefetch.state || 'idle';
+		},
+		hideMatchPrefetchBar() {
+			const bar = document.getElementById('bfme2-match-prefetch-bar');
+			if (bar) bar.style.display = 'none';
 		},
 		refreshBgUI: updateBgCacheUI,
 		notifyBootComplete() {
@@ -6091,6 +6573,7 @@ const engine = new Engine(GODOT_CONFIG);
 		]).finally(() => {
 			const L = window.BFME2L;
 			window.__bfme2Booting = true;
+			if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
 			function showBootFatal(msg) {
 				if (!window.__bfme2Booting || !window.BFME2Progress) return;
 				window.BFME2Progress.show({
@@ -6130,6 +6613,10 @@ const engine = new Engine(GODOT_CONFIG);
 			engine.startGame({
 				'onPrint': function (text) {
 					console.log(text);
+					if (typeof text === 'string' && text.includes('GAME screen: MainMenu.apt')) {
+						window.__bfme2Booting = false;
+						if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
+					}
 					if (window.__bfme2Booting && window.BFME2Progress && typeof text === 'string') {
 						if (text.includes('Godot Engine')) {
 							window.BFME2Progress.show({ sub: L('Oyun motoru hazır, WebGL2 başlatılıyor...', 'Engine ready, initializing WebGL2...'), file: text.slice(0, 80) });
@@ -6164,12 +6651,19 @@ const engine = new Engine(GODOT_CONFIG);
 					}
 				},
 			}).then(() => {
-				window.__bfme2Booting = false;
 				setStatusMode('hidden');
 				if (window.BFME2Progress) window.BFME2Progress.hide();
 				if (window.BFME2Net) window.BFME2Net.setChipVisible(true);
+				// Keep background-tab rAF ticker alive until MainMenu.apt actually prints (90s max safety fallback)
+				setTimeout(() => {
+					if (window.__bfme2Booting) {
+						window.__bfme2Booting = false;
+						if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
+					}
+				}, 90000);
 			}, (err) => {
 				window.__bfme2Booting = false;
+				if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
 				if (window.BFME2Progress) window.BFME2Progress.hide();
 				displayFailureNotice(err);
 			});

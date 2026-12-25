@@ -8,6 +8,7 @@
 // timing for load reports and wave pacing, which is presentation-only.
 
 #include "GodotDevice/GodotGameWorld.h"
+#include "GodotDevice/WebFileBridge.h"
 #include "GodotDevice/GodotPrewarmPolicy.h"
 #include "GodotDevice/GodotRetailFileSystem.h"
 #include "GodotDevice/GodotTiming.h"
@@ -15,6 +16,7 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/AsciiString.h"
+#include "Common/BfmeGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
@@ -22,10 +24,13 @@
 #include "GameClient/CameraSettings.h"
 #include "GameClient/ControlBarCommands.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/TerrainTypes.h"
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.h"
 #include "GameLogic/Module/HordeContain.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/Object/Object.h"
+#include "Libraries/WWVegas/WW3D2/assetmgr.h"
+#include "Libraries/WWVegas/WW3D2/textureloader.h"
 
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/object.hpp>
@@ -97,7 +102,438 @@ W3DInstancer *instancerOf(uint64_t id)
 	}
 	return Object::cast_to<W3DInstancer>(UtilityFunctions::instance_from_id(id));
 }
+
+std::string relativeWebArchivePath(const std::string &archivePath)
+{
+	std::string s = archivePath;
+	for (char &c : s)
+	{
+		if (c == '\\') c = '/';
+	}
+	const std::string prefix = std::string(WebFileBridge::kWebMountPoint) + "/";
+	if (s.size() > prefix.size() && s.compare(0, prefix.size(), prefix) == 0)
+	{
+		return s.substr(prefix.size());
+	}
+	while (!s.empty() && s.front() == '/')
+	{
+		s.erase(s.begin());
+	}
+	return s;
+}
+
+void scanW3dChunksForAssets(const uint8_t *data, size_t size, std::set<std::string> &outTextures, std::set<std::string> &outHierarchies, int depth = 0)
+{
+	if (!data || size < 8 || depth > 12)
+	{
+		return;
+	}
+	size_t pos = 0;
+	while (pos + 8 <= size)
+	{
+		const uint32_t chunkType = (uint32_t)data[pos] | ((uint32_t)data[pos + 1] << 8) | ((uint32_t)data[pos + 2] << 16) | ((uint32_t)data[pos + 3] << 24);
+		const uint32_t rawSize = (uint32_t)data[pos + 4] | ((uint32_t)data[pos + 5] << 8) | ((uint32_t)data[pos + 6] << 16) | ((uint32_t)data[pos + 7] << 24);
+		const bool isContainer = (rawSize & 0x80000000u) != 0;
+		const uint32_t payloadSize = rawSize & 0x7FFFFFFFu;
+		pos += 8;
+		if (payloadSize > size - pos)
+		{
+			break;
+		}
+		if (isContainer)
+		{
+			scanW3dChunksForAssets(data + pos, payloadSize, outTextures, outHierarchies, depth + 1);
+		}
+		else if (chunkType == 0x00000032u && payloadSize > 1) // W3D_CHUNK_TEXTURE_NAME
+		{
+			size_t len = 0;
+			while (len < payloadSize && data[pos + len] != 0) ++len;
+			if (len > 0)
+			{
+				outTextures.insert(std::string(reinterpret_cast<const char *>(data + pos), len));
+			}
+		}
+		else if (chunkType == 0x00000701u && payloadSize >= 40) // W3D_CHUNK_HLOD_HEADER (version[4], lodCount[4], name[16], hierarchyName[16])
+		{
+			size_t len = 0;
+			while (len < 16 && data[pos + 24 + len] != 0) ++len;
+			if (len > 0)
+			{
+				outHierarchies.insert(std::string(reinterpret_cast<const char *>(data + pos + 24), len));
+			}
+		}
+		pos += payloadSize;
+	}
+}
 } // namespace
+
+Dictionary GameWorld::collect_match_prefetch_spec()
+{
+	Dictionary out;
+	Array ranges;
+	out["ranges"] = ranges;
+	out["label"] = String();
+	m_matchPrefetchW3ds.clear();
+	if (!WebFileBridge::isRemoteStreaming() || !m_start || m_fs.is_null() || !m_world)
+	{
+		return out;
+	}
+	ArchiveFileSystem *fs = m_fs->archive_fs();
+	if (!fs)
+	{
+		return out;
+	}
+	const auto worldContext = m_world->enterContext();
+	const bool flatLayout = isBfme1Data(*fs);
+
+	std::set<std::string> seenVirtualPaths;
+	struct LocatedRange
+	{
+		std::string archive;
+		uint32_t offset;
+		uint32_t size;
+	};
+	std::vector<LocatedRange> located;
+	auto addVirtualFile = [&](const std::string &vpath, bool isW3d) {
+		if (vpath.empty()) return;
+		const std::string low = AsciiStringUtil::lowered(vpath);
+		if (!seenVirtualPaths.insert(low).second) return;
+		ArchivedFileInfo info;
+		if (!fs->locateFile(vpath, info) || info.m_size == 0) return;
+		const std::string rel = relativeWebArchivePath(info.m_archiveFilename);
+		if (rel.empty()) return;
+		located.push_back({ rel, info.m_offset, info.m_size });
+		if (isW3d)
+		{
+			m_matchPrefetchW3ds.push_back(vpath);
+		}
+	};
+	auto addW3dName = [&](const std::string &name) {
+		if (name.empty() || AsciiStringUtil::compareNoCase(name, "None") == 0) return;
+		addVirtualFile(W3D_Asset_Path(name, flatLayout), true);
+	};
+	auto addTextureName = [&](const std::string &name) {
+		if (name.empty() || AsciiStringUtil::compareNoCase(name, "None") == 0) return;
+		const TextureResolution res = Resolve_Packed_W3D_Texture(name, [&](const std::string &p) { return fs->doesFileExist(p); }, flatLayout);
+		for (const std::string &p : res.Tried)
+		{
+			if (fs->doesFileExist(p))
+			{
+				addVirtualFile(p, false);
+				break;
+			}
+		}
+	};
+
+	// 1. Collect all templates from the map (terrain tiles + map objects + build lists)
+	std::vector<const ThingTemplate *> pending;
+	{
+		const std::string mapKey = "maps\\" + m_start->mapName + "\\" + m_start->mapName + ".map";
+		std::vector<uint8_t> mapBytes;
+		std::string mapErr;
+		if (fs->readFile(mapKey, mapBytes, &mapErr) && !mapBytes.empty())
+		{
+			LoadedMap map;
+			MapReadOptions mopts;
+			mopts.strict = false;
+			mopts.bfme1 = flatLayout;
+			if (MapReader::load(mapBytes, mapKey, mopts, map, &mapErr))
+			{
+				TerrainTypeIndex ttypes;
+				std::string terrErr;
+				if (TerrainTypes::load(*fs, ttypes, &terrErr))
+				{
+					for (const TXTextureClass &c : map.heightMap.m_textureClasses)
+					{
+						if (const std::string *tex = ttypes.findTexture(c.name))
+						{
+							addVirtualFile(TerrainTypeIndex::textureArchivePath(*tex), false);
+							const std::string nrm = TerrainTypeIndex::normalMapName(*tex);
+							if (!nrm.empty())
+							{
+								addVirtualFile(TerrainTypeIndex::textureArchivePath(nrm), false);
+							}
+						}
+					}
+				}
+				for (const MapObject &obj : map.chunks.objects)
+				{
+					if (const ThingTemplate *tt = m_world->things().findTemplate(obj.m_objectName))
+					{
+						pending.push_back(tt);
+					}
+				}
+				for (const SidesInfo &side : map.sides.sides)
+				{
+					for (const BuildListInfo &entry : side.buildList)
+					{
+						if (const ThingTemplate *tt = m_world->things().findTemplate(entry.templateName))
+						{
+							pending.push_back(tt);
+						}
+					}
+				}
+				for (const FactionBuildList &bl : map.sides.factionBuildLists)
+				{
+					for (const BuildListInfo &entry : bl.entries)
+					{
+						if (const ThingTemplate *tt = m_world->things().findTemplate(entry.templateName))
+						{
+							pending.push_back(tt);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 2. Collect every resolved player faction's starting fortress/units, heroes, and buildable CommandSet graph
+	std::vector<std::string> factionLabels;
+	std::set<std::string> seenSides;
+	for (const SkirmishGameSlot &slot : m_start->message.game.slots)
+	{
+		if (slot.state < SLOT_EASY_AI || slot.state > SLOT_PLAYER || slot.playerTemplate < 0)
+		{
+			continue;
+		}
+		const PlayerTemplate *pt = m_world->playerTemplates().getNthPlayerTemplate(slot.playerTemplate);
+		if (!pt) continue;
+		if (!pt->m_side.empty() && seenSides.insert(pt->m_side).second)
+		{
+			factionLabels.push_back(pt->m_side);
+		}
+		if (!pt->m_startingBuilding.empty())
+		{
+			if (const ThingTemplate *tt = m_world->things().findTemplate(pt->m_startingBuilding))
+			{
+				pending.push_back(tt);
+			}
+		}
+		for (const std::string &u : pt->m_startingUnit)
+		{
+			if (!u.empty())
+			{
+				if (const ThingTemplate *tt = m_world->things().findTemplate(u))
+				{
+					pending.push_back(tt);
+				}
+			}
+		}
+		for (const std::string &h : pt->m_buildableHeroesMP)
+		{
+			if (const ThingTemplate *tt = m_world->things().findTemplate(h))
+			{
+				pending.push_back(tt);
+			}
+		}
+		for (const std::string &h : pt->m_buildableRingHeroesMP)
+		{
+			if (const ThingTemplate *tt = m_world->things().findTemplate(h))
+			{
+				pending.push_back(tt);
+			}
+		}
+		if (!pt->m_beaconName.empty())
+		{
+			if (const ThingTemplate *tt = m_world->things().findTemplate(pt->m_beaconName))
+			{
+				pending.push_back(tt);
+			}
+		}
+	}
+
+	// Common match indicators (move hint / rally / build plot markers)
+	for (const char *commonName : { "SCMoveHint", "MPBeacon", "RallyPointMarker" })
+	{
+		if (const ThingTemplate *tt = m_world->things().findTemplate(commonName))
+		{
+			pending.push_back(tt);
+		}
+	}
+
+	std::set<std::string> seenTemplates;
+	while (!pending.empty())
+	{
+		const ThingTemplate *tt = pending.back();
+		pending.pop_back();
+		if (!tt || !seenTemplates.insert(tt->getName()).second)
+		{
+			continue;
+		}
+		for (const ThingTemplate::Nugget &n : tt->getFinalOverride()->drawModules().nuggets())
+		{
+			if (const W3DModelDrawModuleData *draw = dynamic_cast<const W3DModelDrawModuleData *>(n.data.get()))
+			{
+				for (const ModelConditionInfo &state : draw->m_conditionStates)
+				{
+					for (const std::string &mn : state.modelNames)
+					{
+						addW3dName(mn);
+					}
+					for (const TextureSwap &ts : state.textures)
+					{
+						addTextureName(ts.first);
+						addTextureName(ts.second);
+					}
+				}
+				for (const AnimationStateInfo &as : draw->m_animationStates)
+				{
+					for (const W3DAnimationInfo &ai : as.animations)
+					{
+						addW3dName(ai.clipName());
+					}
+				}
+			}
+		}
+		for (const ThingTemplate::Nugget &n : tt->getFinalOverride()->behaviorModules().nuggets())
+		{
+			if (const HordeContainModuleData *horde = dynamic_cast<const HordeContainModuleData *>(n.data.get()))
+			{
+				for (const InitialPayloadEntry &entry : horde->m_transport.m_initialPayload)
+				{
+					if (const ThingTemplate *member = m_world->things().findTemplate(entry.name))
+					{
+						pending.push_back(member);
+					}
+				}
+				for (const std::string &bannerName : horde->m_bannerCarriersAllowed)
+				{
+					if (const ThingTemplate *banner = m_world->things().findTemplate(bannerName))
+					{
+						pending.push_back(banner);
+					}
+				}
+			}
+		}
+		if (const FieldValue *v = tt->findField("CommandSet"))
+		{
+			if (const std::string *csName = std::get_if<std::string>(v))
+			{
+				if (const CommandSet *set = m_world->commands().findCommandSet(*csName))
+				{
+					for (int i = 0; i < CommandSet::slotCapacity(); ++i)
+					{
+						if (const CommandButton *button = set->getCommandButton(i))
+						{
+							if (const ThingTemplate *built = button->getThingTemplate())
+							{
+								pending.push_back(built);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	std::sort(located.begin(), located.end(), [](const LocatedRange &a, const LocatedRange &b) {
+		if (a.archive != b.archive) return a.archive < b.archive;
+		return a.offset < b.offset;
+	});
+	for (const LocatedRange &lr : located)
+	{
+		Array item;
+		item.push_back(toGodot(lr.archive));
+		item.push_back((int64_t)lr.offset);
+		item.push_back((int64_t)lr.size);
+		ranges.push_back(item);
+	}
+	std::string label;
+	for (size_t i = 0; i < factionLabels.size(); ++i)
+	{
+		if (i > 0) label += " vs ";
+		label += factionLabels[i];
+	}
+	out["label"] = toGodot(label);
+	out["ranges"] = ranges;
+	out["w3d_count"] = (int64_t)m_matchPrefetchW3ds.size();
+	return out;
+}
+
+Dictionary GameWorld::collect_match_texture_prefetch_spec()
+{
+	Dictionary out;
+	Array ranges;
+	out["ranges"] = ranges;
+	if (!WebFileBridge::isRemoteStreaming() || m_fs.is_null() || m_matchPrefetchW3ds.empty())
+	{
+		m_matchPrefetchW3ds.clear();
+		return out;
+	}
+	ArchiveFileSystem *fs = m_fs->archive_fs();
+	if (!fs)
+	{
+		m_matchPrefetchW3ds.clear();
+		return out;
+	}
+	const bool flatLayout = isBfme1Data(*fs);
+	std::set<std::string> texNames;
+	std::set<std::string> hierarchies;
+	std::vector<uint8_t> buf;
+	std::string err;
+	for (const std::string &w3dPath : m_matchPrefetchW3ds)
+	{
+		buf.clear();
+		if (fs->readFile(w3dPath, buf, &err) && !buf.empty())
+		{
+			scanW3dChunksForAssets(buf.data(), buf.size(), texNames, hierarchies);
+		}
+	}
+	m_matchPrefetchW3ds.clear();
+
+	std::set<std::string> seenVirtualPaths;
+	struct LocatedRange
+	{
+		std::string archive;
+		uint32_t offset;
+		uint32_t size;
+	};
+	std::vector<LocatedRange> located;
+	auto addVirtualFile = [&](const std::string &vpath) {
+		if (vpath.empty()) return;
+		const std::string low = AsciiStringUtil::lowered(vpath);
+		if (!seenVirtualPaths.insert(low).second) return;
+		ArchivedFileInfo info;
+		if (!fs->locateFile(vpath, info) || info.m_size == 0) return;
+		const std::string rel = relativeWebArchivePath(info.m_archiveFilename);
+		if (rel.empty()) return;
+		located.push_back({ rel, info.m_offset, info.m_size });
+	};
+	for (const std::string &h : hierarchies)
+	{
+		if (!h.empty() && AsciiStringUtil::compareNoCase(h, "None") != 0)
+		{
+			addVirtualFile(W3D_Asset_Path(h, flatLayout));
+		}
+	}
+	for (const std::string &tn : texNames)
+	{
+		const TextureResolution res = Resolve_Packed_W3D_Texture(tn, [&](const std::string &p) { return fs->doesFileExist(p); }, flatLayout);
+		for (const std::string &p : res.Tried)
+		{
+			if (fs->doesFileExist(p))
+			{
+				addVirtualFile(p);
+				break;
+			}
+		}
+	}
+	std::sort(located.begin(), located.end(), [](const LocatedRange &a, const LocatedRange &b) {
+		if (a.archive != b.archive) return a.archive < b.archive;
+		return a.offset < b.offset;
+	});
+	for (const LocatedRange &lr : located)
+	{
+		Array item;
+		item.push_back(toGodot(lr.archive));
+		item.push_back((int64_t)lr.offset);
+		item.push_back((int64_t)lr.size);
+		ranges.push_back(item);
+	}
+	out["ranges"] = ranges;
+	out["texture_count"] = (int64_t)texNames.size();
+	return out;
+}
 
 // S-029 (1): no pivot-fade dither for the first two seconds of a game (the black dither pixels are conspicuous on snowy maps).
 void GameWorld::begin_fade_warmup()

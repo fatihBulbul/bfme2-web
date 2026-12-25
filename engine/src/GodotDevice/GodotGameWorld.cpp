@@ -271,6 +271,8 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("start_new_game", "options"), &GameWorld::start_new_game, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("begin_staged_new_game", "options"), &GameWorld::begin_staged_new_game, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("step_staged_new_game"), &GameWorld::step_staged_new_game);
+	ClassDB::bind_method(D_METHOD("collect_match_prefetch_spec"), &GameWorld::collect_match_prefetch_spec);
+	ClassDB::bind_method(D_METHOD("collect_match_texture_prefetch_spec"), &GameWorld::collect_match_texture_prefetch_spec);
 	ClassDB::bind_method(D_METHOD("advance", "delta"), &GameWorld::advance);
 	ClassDB::bind_method(D_METHOD("set_auto_advance", "enabled"), &GameWorld::set_auto_advance);
 	ClassDB::bind_method(D_METHOD("get_auto_advance"), &GameWorld::get_auto_advance);

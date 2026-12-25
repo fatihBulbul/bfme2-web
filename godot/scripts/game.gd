@@ -2405,10 +2405,11 @@ func _begin_game(message: Dictionary) -> void:
 		print("LOADSCREEN rank icons: the profile stats file could not be read, the players' rank icons show 0 points: " + str(cards.rank_stats_error)) # lane RANKICON-1
 	_show_rules_summary(str(cards.get("rules_summary", "")))
 	var local_card: int = cards.get("local_card", -1)
+	var load_music: String = ""
 	if local_card >= 0 and local_card < cards.cards.size():
-		var music: String = cards.cards[local_card].get("load_music", "")
-		if not music.is_empty():
-			_audio.play_music(music) # the local player's faction LoadScreenMusic
+		load_music = cards.cards[local_card].get("load_music", "")
+		if not OS.has_feature("web") and not load_music.is_empty():
+			_audio.play_music(load_music) # the local player's faction LoadScreenMusic
 	# lane MENU-1: a skirmish / LAN game (modes 2 / 1) from the lobby (GameLogic + 0x114 = 3) loads behind the players' screen LoadScreen.apt
 	# (GameLogic::getLoadScreen RW 0x626A87 -> AptLoadScreen RW 0x81D356)
 	var choice: Dictionary = _shell.choose_load_screen({"game_mode": 1 if _game_kind == "lan" else 2, "screen_kind": 3})
@@ -2416,6 +2417,8 @@ func _begin_game(message: Dictionary) -> void:
 		_fail("load screen: %s instead of the players' screen" % str(choice))
 		return
 	_shell_load_screen_push()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("if (window.BFME2SetMatchLoading) window.BFME2SetMatchLoading(true);")
 	# a few frames so the loading screen is on screen before the synchronous load starts
 	for i in 4:
 		await get_tree().process_frame
@@ -2423,11 +2426,18 @@ func _begin_game(message: Dictionary) -> void:
 	# LoadScreen opens by hiding the front-end background. Restore its rotating
 	# ring after the opening frames, before presenting load progress.
 	_shell.shell_fscommand("SetBackground", "fadein")
+	_on_load_progress(0) # present the initial bar before prefetch / loading
+	# Platform/Port (Web): Match-scoped 2-pass parallel prefetch (Map terrain + resolved factions' W3D models,
+	# then those W3D models' exact DDS/TGA textures & skeletons) before start_new_game runs so cold/Incognito
+	# matches load at SSD speed (~2-3s) with 0 main-thread blocking and continue even in background tabs!
+	if OS.has_feature("web") and _world.has_method("collect_match_prefetch_spec"):
+		await _web_prefetch_match_assets()
+	if OS.has_feature("web") and not load_music.is_empty():
+		_audio.play_music(load_music)
 	var started := Time.get_ticks_msec()
 	_load_log.clear()
 	var world_was_visible: bool = _world.visible
 	_world.hide() # keep partially constructed terrain behind the loading screen
-	_on_load_progress(0) # present the initial bar before synchronous loading
 	var opts := {"progress": Callable(self, "_on_load_progress"), "test_hooks": _end or _wotr_flow or not _zoom1.is_empty() or _rules_shot > 0 or not _gamemodes.is_empty() or _uber1 > 0 or _play_script.ends_with("spell3_player.gd") or _play_script.ends_with("weatherfx1_player.gd") or _play_script.ends_with("ownerfix1_player.gd") or _play_script.ends_with("devport7_player.gd") or _play_script.ends_with("banner1_player.gd") or _play_script.ends_with("ownerfix2_player.gd") or not _trees1.is_empty() or _play_script.ends_with("aidata1_player.gd")} # lane ZOOM-1: the bars scenario hurts some units (logged)
 	if _record and _net_state.is_empty():
 		opts["record"] = _last_replay_path() # lane MP-2: every skirmish is recorded
@@ -2441,6 +2451,7 @@ func _begin_game(message: Dictionary) -> void:
 		while rep.get("pending", false):
 			await get_tree().process_frame
 			rep = _world.step_staged_new_game()
+		JavaScriptBridge.eval("if (window.BFME2SetMatchLoading) window.BFME2SetMatchLoading(false);")
 	else:
 		rep = _world.start_new_game(opts)
 	_report = rep
@@ -2630,6 +2641,31 @@ func _hide_rules_summary() -> void:
 	if _rules_layer != null:
 		_rules_layer.queue_free()
 		_rules_layer = null
+
+
+func _web_prefetch_match_assets() -> void:
+	if not OS.has_feature("web"):
+		return
+	var spec1: Dictionary = _world.collect_match_prefetch_spec()
+	var ranges1: Array = spec1.get("ranges", [])
+	if ranges1.is_empty():
+		return
+	var label: String = str(spec1.get("label", ""))
+	var payload1: String = JSON.stringify({"label": label, "pass": 1, "ranges": ranges1})
+	var started1 = JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.startMatchPrefetch(" + JSON.stringify(payload1) + ") : false")
+	if started1:
+		while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
+			await get_tree().process_frame
+	if _world.has_method("collect_match_texture_prefetch_spec"):
+		var spec2: Dictionary = _world.collect_match_texture_prefetch_spec()
+		var ranges2: Array = spec2.get("ranges", [])
+		if not ranges2.is_empty():
+			var payload2: String = JSON.stringify({"label": label, "pass": 2, "ranges": ranges2})
+			var started2 = JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.startMatchPrefetch(" + JSON.stringify(payload2) + ") : false")
+			if started2:
+				while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
+					await get_tree().process_frame
+	JavaScriptBridge.eval("if (window.BFME2WebFS && window.BFME2WebFS.hideMatchPrefetchBar) window.BFME2WebFS.hideMatchPrefetchBar();")
 
 
 func _shell_load_screen_push() -> void:
