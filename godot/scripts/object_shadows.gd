@@ -29,10 +29,16 @@ static func configure(sun: DirectionalLight3D, lighting: Dictionary, lod: int = 
 	sun.shadow_bias = 0.05
 	sun.shadow_normal_bias = 0.5
 	var packed := int(lighting.shadow_color) # GlobalLighting's ShadowColor (the engine's lighting report)
-	RenderingServer.global_shader_parameter_set("w3d_shadow", Vector4(
-		float((packed >> 16) & 255) / 255.0,
-		float((packed >> 8) & 255) / 255.0,
-		float(packed & 255) / 255.0, 1.0 if enabled else 0.0))
+	if OS.has_feature("web") and not enabled:
+		# WebGL2 (gl_compatibility): keep w3d_shadow.w = 1.0 with neutral (1,1,1) color so terrain & W3D
+		# shaders continue through light() with exact sRGB gamma output while sun.shadow_enabled=false skips
+		# all directional shadow-map render passes.
+		RenderingServer.global_shader_parameter_set("w3d_shadow", Vector4(1.0, 1.0, 1.0, 1.0))
+	else:
+		RenderingServer.global_shader_parameter_set("w3d_shadow", Vector4(
+			float((packed >> 16) & 255) / 255.0,
+			float((packed >> 8) & 255) / 255.0,
+			float(packed & 255) / 255.0, 1.0 if enabled else 0.0))
 	ClassDB.class_call_static("W3DInstancer", "set_shadow_maps_enabled", enabled)
 	# lane MAPCAST-1: RotWK's own shadow map (ShadowLOD High / UltraHigh) draws every visible object, so the models that throw no volume shadow
 	# (SHADOW_DECAL infantry, cavalry, trees; SHADOW_NONE) cast into the map too; at Medium only the volume casters' substitute is drawn
