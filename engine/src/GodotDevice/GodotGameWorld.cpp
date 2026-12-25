@@ -9,6 +9,7 @@
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include "GodotDevice/GodotGameWorld.h"
+#include "GodotDevice/WebFileBridge.h"
 #include "GodotDevice/GodotW3DModelBuilder.h"
 #include <godot_cpp/classes/decal.hpp>
 #include "GodotDevice/GodotShaderBudget.h"
@@ -268,6 +269,8 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("load_map", "map_name", "options"), &GameWorld::load_map, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("prepare_new_game", "message"), &GameWorld::prepare_new_game);
 	ClassDB::bind_method(D_METHOD("start_new_game", "options"), &GameWorld::start_new_game, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("begin_staged_new_game", "options"), &GameWorld::begin_staged_new_game, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("step_staged_new_game"), &GameWorld::step_staged_new_game);
 	ClassDB::bind_method(D_METHOD("advance", "delta"), &GameWorld::advance);
 	ClassDB::bind_method(D_METHOD("set_auto_advance", "enabled"), &GameWorld::set_auto_advance);
 	ClassDB::bind_method(D_METHOD("get_auto_advance"), &GameWorld::get_auto_advance);
@@ -550,6 +553,22 @@ Dictionary GameWorld::get_audio_report() const
 	return d;
 }
 
+struct GameWorld::StagedLoad
+{
+	int stage = 0;
+	LiveGame::Options lo;
+	String mapName;
+	Dictionary options;
+	Callable progress;
+	bool withTerrain = true;
+	bool finalizeNewGame = false;
+	Dictionary report;
+	Array errors;
+	Array stops;
+	Dictionary timings;
+	W3DInstancer *dyn = nullptr;
+};
+
 GameWorld::GameWorld()
 {
 	m_choice.identityFor = [this](SimulationProfile p) { return profileIdentityFor(p); }; // lane UBERJOIN-1
@@ -557,6 +576,7 @@ GameWorld::GameWorld()
 
 GameWorld::~GameWorld()
 {
+	m_stagedLoad.reset();
 	// the game before the world and the assets it points into
 	m_netSession.reset(); // MP-1: the session points at the game
 	releaseLocalDrivers(); // lane MP-2: the recording / replay driver too
@@ -1153,44 +1173,8 @@ Dictionary GameWorld::prepare_new_game(const Dictionary &message)
 	return result;
 }
 
-Dictionary GameWorld::start_new_game(const Dictionary &options)
+void GameWorld::finalize_new_game_report(Dictionary &report, const Dictionary &options)
 {
-	const auto worldContext = m_world ? m_world->enterContext() : nullptr; // this world's stores and audio validator while it runs (several worlds may live)
-	if (!m_start)
-	{
-		Dictionary report;
-		Array errors;
-		errors.push_back("prepare_new_game has not run (or failed)");
-		report["errors"] = errors;
-		report["ok"] = false;
-		return report;
-	}
-	if (m_start->message.game.simulationProfile != m_choice.current)
-	{
-		// lane UBER-1 (review): the profile changed between prepare and start (set_simulation_profile in between): the prepared game is not started
-		Dictionary report;
-		Array errors;
-		errors.push_back(toGodot(std::string("the prepared game runs the simulation profile ") + simulationProfileName(m_start->message.game.simulationProfile) +
-			", this player now runs " + simulationProfileName(m_choice.current)));
-		report["errors"] = errors;
-		report["ok"] = false;
-		return report;
-	}
-	LiveGame::Options lo;
-	lo.start = m_start.get();
-	lo.maxFramesPerAdvance = (int)optInt(options, "max_frames_per_advance", 10);
-	lo.sixTickPacing = optBool(options, "six_tick_pacing", false);
-	// SMOOTH-1 (S-810): the logic on its worker thread (default) or on the main thread (the single-thread fallback); the presentation delay in seconds
-	lo.logicThread = optBool(options, "logic_thread", m_logicThreadDefault); // the game (start_new_game): the worker unless switched off
-	lo.presentationDelaySeconds = options.has("presentation_delay") ? (double)options["presentation_delay"] : (lo.logicThread ? 0.03 : 0.0);
-	lo.hashEveryFrame = optBool(options, "hash_every_frame", false);
-	Callable progress;
-	if (options.has("progress"))
-	{
-		progress = options["progress"];
-	}
-	m_testHooks = optBool(options, "test_hooks", false);
-	Dictionary report = load_internal(lo, toGodot(m_start->mapName), options, progress, true);
 	// WOTR2 milestone 6: a War of the Ring battle is recorded too (replay format 12 carries its start, NewGameMessage::livingWorldBattle)
 	if ((bool)report.get("ok", false) && options.has("record") && !m_netStarted)
 	{
@@ -1239,27 +1223,98 @@ Dictionary GameWorld::start_new_game(const Dictionary &options)
 			report["ok"] = false;
 		}
 	}
+}
+
+Dictionary GameWorld::begin_staged_new_game(const Dictionary &options)
+{
+	const auto worldContext = m_world ? m_world->enterContext() : nullptr;
+	if (!m_start)
+	{
+		Dictionary report;
+		Array errors;
+		errors.push_back("prepare_new_game has not run (or failed)");
+		report["errors"] = errors;
+		report["ok"] = false;
+		return report;
+	}
+	if (m_start->message.game.simulationProfile != m_choice.current)
+	{
+		Dictionary report;
+		Array errors;
+		errors.push_back(toGodot(std::string("the prepared game runs the simulation profile ") + simulationProfileName(m_start->message.game.simulationProfile) +
+			", this player now runs " + simulationProfileName(m_choice.current)));
+		report["errors"] = errors;
+		report["ok"] = false;
+		return report;
+	}
+	LiveGame::Options lo;
+	lo.start = m_start.get();
+	lo.maxFramesPerAdvance = (int)optInt(options, "max_frames_per_advance", 10);
+	lo.sixTickPacing = optBool(options, "six_tick_pacing", false);
+	lo.logicThread = optBool(options, "logic_thread", m_logicThreadDefault);
+	lo.presentationDelaySeconds = options.has("presentation_delay") ? (double)options["presentation_delay"] : (lo.logicThread ? 0.03 : 0.0);
+	lo.hashEveryFrame = optBool(options, "hash_every_frame", false);
+	Callable progress;
+	if (options.has("progress"))
+	{
+		progress = options["progress"];
+	}
+	m_testHooks = optBool(options, "test_hooks", false);
+	return load_internal_begin(lo, toGodot(m_start->mapName), options, progress, true, true);
+}
+
+Dictionary GameWorld::step_staged_new_game()
+{
+	if (!m_stagedLoad)
+	{
+		return m_report;
+	}
+	return load_internal_step();
+}
+
+Dictionary GameWorld::start_new_game(const Dictionary &options)
+{
+	Dictionary report = begin_staged_new_game(options);
+	while (m_stagedLoad && (bool)report.get("pending", false))
+	{
+		report = load_internal_step();
+	}
 	return report;
 }
 
 Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String &map_name, const Dictionary &options, const Callable &progress, bool withTerrain)
 {
+	Dictionary report = load_internal_begin(loIn, map_name, options, progress, withTerrain, false);
+	while (m_stagedLoad && (bool)report.get("pending", false))
+	{
+		report = load_internal_step();
+	}
+	return report;
+}
+
+Dictionary GameWorld::load_internal_begin(const LiveGame::Options &loIn, const String &map_name, const Dictionary &options, const Callable &progress, bool withTerrain, bool finalizeNewGame)
+{
 	const auto worldContext = m_world ? m_world->enterContext() : nullptr; // this world's stores and audio validator while it runs (several worlds may live)
-	Dictionary report;
-	Array errors, stops;
-	Dictionary timings;
-	report["errors"] = errors;
-	report["stops"] = stops;
-	report["timings_ms"] = timings;
-	report["map"] = map_name;
-	report["ok"] = false;
-	m_report = report;
+	m_stagedLoad.reset();
+	auto st = std::make_unique<StagedLoad>();
+	st->lo = loIn;
+	st->mapName = map_name;
+	st->options = options;
+	st->progress = progress;
+	st->withTerrain = withTerrain;
+	st->finalizeNewGame = finalizeNewGame;
+	st->report["errors"] = st->errors;
+	st->report["stops"] = st->stops;
+	st->report["timings_ms"] = st->timings;
+	st->report["map"] = map_name;
+	st->report["ok"] = false;
+	m_report = st->report;
 	auto fail = [&](const std::string &message) -> Dictionary {
-		errors.push_back(toGodot(message));
-		report["ok"] = false;
+		st->errors.push_back(toGodot(message));
+		st->report["ok"] = false;
 		UtilityFunctions::push_error("GameWorld: ", toGodot(message));
-		m_report = report;
-		return report;
+		m_report = st->report;
+		return st->report;
 	};
 	if (m_fs.is_null() || !m_world || !m_assets)
 	{
@@ -1270,12 +1325,13 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 	m_houseColors = optBool(options, "house_colors", true);
 	m_textureAnimation = optBool(options, "texture_animation", true);
 
-	LiveGame::Options lo = loIn;
+	LiveGame::Options &lo = st->lo;
 	lo.heroStatsProfile = m_heroStatsProfile;
 	lo.heroStatsMessage = [](const std::string &message) { UtilityFunctions::print(toGodot(message)); };
-	if (progress.is_valid())
+	if (st->progress.is_valid())
 	{
-		lo.progress = [&progress](int percent) { progress.call(percent); };
+		Callable prog = st->progress;
+		lo.progress = [prog](int percent) { prog.call(percent); };
 	}
 	m_netSession.reset(); // MP-1: the session points at the game
 	releaseLocalDrivers(); // lane MP-2: the recording / replay driver too
@@ -1327,7 +1383,7 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 	if (!m_game->load(lo, &error))
 	{
 		m_netSession.reset(); // MP-1: the session points at the game
-	releaseLocalDrivers(); // lane MP-2: the recording / replay driver too
+		releaseLocalDrivers(); // lane MP-2: the recording / replay driver too
 		m_audio.reset(); // AUDIO-2: the audio side reads the game
 		m_spellStore.reset(); // lane SPELL-2 (review r1): the spell book screens hold the game's player and templates: they go before it
 		m_spellBar.reset();
@@ -1336,7 +1392,7 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 		m_game.reset();
 		return fail(error);
 	}
-	timings["load_logic_ms"] = timing::elapsedMs(t0);
+	st->timings["load_logic_ms"] = timing::elapsedMs(t0);
 	// lane PERF-1: the map's weather, read once here (LiveGame::load sets it, nothing changes it later): the streaks read it every render frame, and
 	// m_game->logic() waits for the logic worker, which made every render frame during a logic frame wait for the whole frame (a 5 Hz hitch)
 	m_streakWeather = m_game->logic().settings().snowy ? 1 : 0;
@@ -1351,102 +1407,169 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 		{
 			m_fxPlayer->playback()->addMapScorch(s.position, s.radius, s.type);
 		}
-		// lane PERF-1 r2: every particle texture decoded during the load (280 retail textures, about 30-70 ms), not at its first use in a battle
+		// lane PERF-1 r2: every particle texture decoded during the load (280 retail textures, about 30-70 ms), not at its first use in a battle.
+		// Platform/Port (Web): skip speculative 280-texture prewarm while archives are still streaming over remote HTTP
+		// (Incognito / cold Instant Play) so synchronous map load stays well under Chromium's 15s Page Unresponsive watchdog.
 		const double tp = nowMs();
-		m_fxPlayer->preload_textures(0.0);
-		timings["fx_texture_preload_ms"] = timing::elapsedMs(tp);
-	}
-	auto emit = [&](int percent) {
-		if (progress.is_valid())
+		if (!WebFileBridge::isRemoteStreaming())
 		{
-			progress.call(percent);
+			m_fxPlayer->preload_textures(0.0);
+		}
+		st->timings["fx_texture_preload_ms"] = timing::elapsedMs(tp);
+	}
+	st->stage = 1;
+	m_stagedLoad = std::move(st);
+	Dictionary pending;
+	pending["pending"] = true;
+	pending["stage"] = 1;
+	return pending;
+}
+
+Dictionary GameWorld::load_internal_step()
+{
+	const auto worldContext = m_world ? m_world->enterContext() : nullptr;
+	if (!m_stagedLoad)
+	{
+		return m_report;
+	}
+	StagedLoad &st = *m_stagedLoad;
+	Dictionary &report = st.report;
+	Array &errors = st.errors;
+	Array &stops = st.stops;
+	Dictionary &timings = st.timings;
+	const Dictionary &options = st.options;
+	const String &map_name = st.mapName;
+	const LiveGame::Options &lo = st.lo;
+	auto emit = [&](int percent) {
+		if (st.progress.is_valid())
+		{
+			st.progress.call(percent);
 		}
 	};
-	if (withTerrain)
-	{
-		// the client terrain of the map (heightmap, water, rivers, roads) under this node: retail's TerrainVisual load (RW progress 96)
-		emit(96);
-		t0 = nowMs();
-		Ref<MapTerrainBuilder> terrainBuilder;
-		terrainBuilder.instantiate();
-		Dictionary terrainOptions = options.get("terrain_options", Dictionary());
-		if (!terrainOptions.has("markers"))
-		{
-			terrainOptions["markers"] = false; // the objects are live objects, not markers
-		}
-		if (!terrainOptions.has("fog"))
-		{
-			terrainOptions["fog"] = true; // lane WEATHER-1: the map's hardware fog as retail draws it (the free camera's extra distance is w3d_fog_shift, PLAY-1); {"fog": false} turns it off
-		}
-		Node3D *terrain = terrainBuilder->build_map(m_fs, map_name, terrainOptions);
-		const Dictionary trep = terrainBuilder->get_report();
-		// the terrain builder's own report (the map viewer prints the same "texture not found: SkyEnv.tga": no such file in the archives, RENDER-1's): kept in the
-		// report under terrain_errors and not counted as a failure of the start unless no terrain was built
-		report["terrain_errors"] = trep.get("errors", Array());
-		if (!terrain)
-		{
-			return fail("the terrain of the map could not be built");
-		}
-		terrain->set_name("Terrain");
-		add_child(terrain);
-		report["terrain"] = trep;
-		timings["terrain_ms"] = timing::elapsedMs(t0);
-	}
-	emit(97);
-	loadWeather(map_name, report); // lane WEATHER-1
+	auto fail = [&](const std::string &message) -> Dictionary {
+		errors.push_back(toGodot(message));
+		report["ok"] = false;
+		UtilityFunctions::push_error("GameWorld: ", toGodot(message));
+		m_report = report;
+		Dictionary out = report;
+		m_stagedLoad.reset();
+		return out;
+	};
 
+	if (st.stage == 1)
 	{
-		// lane GLOW-1 (S-5231): retail's glow pass and the effects-LOD gate on the post chain. The active GlowEffect is the world's after the map.ini was read
-		// (LiveGame::load above); the colour grade host is the terrain's.
-		GlowPostEffectHost *glow = memnew(GlowPostEffectHost);
-		glow->set_name("GlowPass");
-		MapPostEffectsHost *grade = nullptr;
-		if (Node *terrainRoot = get_node_or_null(NodePath("Terrain")))
+		if (st.withTerrain)
 		{
-			grade = Object::cast_to<MapPostEffectsHost>(terrainRoot->get_node_or_null(NodePath("PostEffects")));
-		}
-		glow->configure(m_world->glowEffect().active(), grade);
-		glow->set_effects_lod(m_effectsLod);
-		add_child(glow);
-		m_glowHost = glow->get_instance_id();
-		if (m_world->glowEffect().active().glowEnabled)
-		{
-			stops.push_back("S-5231");
-		}
-	}
-
-	t0 = nowMs();
-	build_static_layer(m_fs, report, errors, stops);
-	W3DInstancer *dyn = memnew(W3DInstancer);
-	dyn->set_shadow_receiving(true);
-	dyn->set_name("LiveObjects");
-	add_child(dyn);
-	m_dynamicId = dyn->get_instance_id();
-	{
-		const Dictionary s = dyn->setup(m_fs);
-		if (!(bool)s["ok"])
-		{
-			const Array e = s["errors"];
-			for (int64_t i = 0; i < e.size(); ++i)
+			// the client terrain of the map (heightmap, water, rivers, roads) under this node: retail's TerrainVisual load (RW progress 96)
+			emit(96);
+			const double t0 = nowMs();
+			Ref<MapTerrainBuilder> terrainBuilder;
+			terrainBuilder.instantiate();
+			Dictionary terrainOptions = options.get("terrain_options", Dictionary());
+			if (!terrainOptions.has("markers"))
 			{
-				errors.push_back(e[i]);
+				terrainOptions["markers"] = false; // the objects are live objects, not markers
+			}
+			if (!terrainOptions.has("fog"))
+			{
+				terrainOptions["fog"] = true; // lane WEATHER-1: the map's hardware fog as retail draws it (the free camera's extra distance is w3d_fog_shift, PLAY-1); {"fog": false} turns it off
+			}
+			Node3D *terrain = terrainBuilder->build_map(m_fs, map_name, terrainOptions);
+			const Dictionary trep = terrainBuilder->get_report();
+			// the terrain builder's own report (the map viewer prints the same "texture not found: SkyEnv.tga": no such file in the archives, RENDER-1's): kept in the
+			// report under terrain_errors and not counted as a failure of the start unless no terrain was built
+			report["terrain_errors"] = trep.get("errors", Array());
+			if (!terrain)
+			{
+				return fail("the terrain of the map could not be built");
+			}
+			terrain->set_name("Terrain");
+			add_child(terrain);
+			report["terrain"] = trep;
+			timings["terrain_ms"] = timing::elapsedMs(t0);
+		}
+		emit(97);
+		loadWeather(map_name, report); // lane WEATHER-1
+
+		{
+			// lane GLOW-1 (S-5231): retail's glow pass and the effects-LOD gate on the post chain. The active GlowEffect is the world's after the map.ini was read
+			// (LiveGame::load above); the colour grade host is the terrain's.
+			GlowPostEffectHost *glow = memnew(GlowPostEffectHost);
+			glow->set_name("GlowPass");
+			MapPostEffectsHost *grade = nullptr;
+			if (Node *terrainRoot = get_node_or_null(NodePath("Terrain")))
+			{
+				grade = Object::cast_to<MapPostEffectsHost>(terrainRoot->get_node_or_null(NodePath("PostEffects")));
+			}
+			glow->configure(m_world->glowEffect().active(), grade);
+			glow->set_effects_lod(m_effectsLod);
+			add_child(glow);
+			m_glowHost = glow->get_instance_id();
+			if (m_world->glowEffect().active().glowEnabled)
+			{
+				stops.push_back("S-5231");
 			}
 		}
+		st.stage = 2;
+		Dictionary pending;
+		pending["pending"] = true;
+		pending["stage"] = 2;
+		return pending;
 	}
-	dyn->set_house_colors_enabled(m_houseColors);
-	dyn->set_playing(false); // time only enters through set_instance_pose
-	dyn->set_pose_culling(m_perf3Client); // PiP supplies an additional frustum when a second camera sees the live objects.
-	dyn->set_draw_culling(m_drawCulling); // lane GPUPERF-2: the same frusta decide what is drawn
-	timings["static_layer_ms"] = timing::elapsedMs(t0);
+
+	if (st.stage == 2)
+	{
+		const double t0 = nowMs();
+		build_static_layer(m_fs, report, errors, stops);
+		W3DInstancer *dyn = memnew(W3DInstancer);
+		dyn->set_shadow_receiving(true);
+		dyn->set_name("LiveObjects");
+		add_child(dyn);
+		m_dynamicId = dyn->get_instance_id();
+		{
+			const Dictionary s = dyn->setup(m_fs);
+			if (!(bool)s["ok"])
+			{
+				const Array e = s["errors"];
+				for (int64_t i = 0; i < e.size(); ++i)
+				{
+					errors.push_back(e[i]);
+				}
+			}
+		}
+		dyn->set_house_colors_enabled(m_houseColors);
+		dyn->set_playing(false); // time only enters through set_instance_pose
+		dyn->set_pose_culling(m_perf3Client); // PiP supplies an additional frustum when a second camera sees the live objects.
+		dyn->set_draw_culling(m_drawCulling); // lane GPUPERF-2: the same frusta decide what is drawn
+		timings["static_layer_ms"] = timing::elapsedMs(t0);
+		st.dyn = dyn;
+		st.stage = 3;
+		Dictionary pending;
+		pending["pending"] = true;
+		pending["stage"] = 3;
+		return pending;
+	}
+
+	// Stage 3: live layer + final report
+	W3DInstancer *dyn = st.dyn;
 	// lane PERF-4 (owner report 2026-11-10): build the local faction's unit / building / placement-flag / move-hint models now, while the
 	// loading screen covers the map; their meshes, textures and materials are then cached for the first spawn or first placement. Its own
 	// timing is outside static_layer_ms, so the load report's total does not count it twice.
-	prewarm_match_models(*dyn, timings);
+	// Platform/Port (Web): skip speculative faction prewarm while W3D.big / Textures*.big are still streaming over remote HTTP
+	// (models load lazily on demand, avoiding 35+ seconds of synchronous HTTP blocking & Page Unresponsive in Incognito/Instant Play).
+	if (!WebFileBridge::isRemoteStreaming())
+	{
+		prewarm_match_models(*dyn, timings);
+	}
+	else
+	{
+		timings["model_preload_ms"] = 0.0;
+	}
 	// S-029 (1): no pivot-fade dither for the first two seconds of a game (the black dither pixels are conspicuous on snowy maps).
 	// Start it after the synchronous prewarm: a slow load must not consume the first played frames' warm-up.
 	begin_fade_warmup();
 
-	t0 = nowMs();
+	const double t0 = nowMs();
 	refresh_shroud(true);
 	refresh_views(0.0);
 	dyn->update_now();
@@ -1695,7 +1818,15 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 	report["ok"] = errors.is_empty();
 	m_report = report;
 	emit(100);
-	return report;
+	Dictionary finalReport = report;
+	Dictionary finalOpts = options;
+	const bool doFinalize = st.finalizeNewGame;
+	m_stagedLoad.reset();
+	if (doFinalize)
+	{
+		finalize_new_game_report(finalReport, finalOpts);
+	}
+	return finalReport;
 }
 
 void GameWorld::remove_view(uint32_t drawableId)

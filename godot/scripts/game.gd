@@ -2435,7 +2435,14 @@ func _begin_game(message: Dictionary) -> void:
 		opts["hash_every_frame"] = true # the ping wheel's check: every logic frame's state hash, compared with a run without pings
 	if _net_hash_every_frame:
 		opts["hash_every_frame"] = true # Faz 4: the peers' frame-by-frame comparison (a read of the state, the simulation is unchanged)
-	var rep: Dictionary = _world.start_new_game(opts)
+	var rep: Dictionary
+	if OS.has_feature("web") and _world.has_method("begin_staged_new_game"):
+		rep = _world.begin_staged_new_game(opts)
+		while rep.get("pending", false):
+			await get_tree().process_frame
+			rep = _world.step_staged_new_game()
+	else:
+		rep = _world.start_new_game(opts)
 	_report = rep
 	print("GAME load: %d ms, ok=%s" % [Time.get_ticks_msec() - started, rep.ok])
 	if rep.has("not_recorded"):

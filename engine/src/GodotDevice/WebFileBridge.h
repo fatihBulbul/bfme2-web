@@ -53,4 +53,25 @@ inline void syncUserFs()
 #endif
 }
 
+// Returns true when BFME2WebFS is still streaming large playable .big archives over remote HTTP
+// (e.g. Incognito/InPrivate mode or Instant Play before background OPFS completion). Used solely
+// to skip optional speculative client mesh/particle prewarms during synchronous map load so the
+// browser main thread never blocks past Chromium's 15s "Page Unresponsive" watchdog.
+inline bool isRemoteStreaming()
+{
+#ifdef __EMSCRIPTEN__
+	return emscripten_run_script_int(
+		"(function(){"
+		"if (typeof window === 'undefined') return 0;"
+		"if (window.BFME2WebFS && typeof window.BFME2WebFS.isSparseStreaming === 'function') {"
+		"  return window.BFME2WebFS.isSparseStreaming() ? 1 : 0;"
+		"}"
+		"return 0;"
+		"})()"
+	) != 0;
+#else
+	return false;
+#endif
+}
+
 } // namespace WebFileBridge

@@ -126,6 +126,12 @@ public:
 	// start: { slot_players, starting_objects: [{ template, id, x, y, z, structure }], errors, progress: [percent], local_player, local_start: Vector3 (Godot space, the
 	// local player's start structure or start waypoint) }.
 	Dictionary start_new_game(const Dictionary &options);
+	// Platform/Port (Web): staged equivalent of start_new_game() that splits the synchronous load
+	// across browser frames (logic -> terrain -> static layer -> live layer) so game.gd can await
+	// process_frame between stages and prevent Chromium's 15s "Page Unresponsive" dialog during
+	// cold remote/Incognito streaming. Zero simulation or report difference from start_new_game().
+	Dictionary begin_staged_new_game(const Dictionary &options);
+	Dictionary step_staged_new_game();
 
 	// Feeds `delta` seconds of wall time: runs the logic frames that are due, steps the animations, refreshes the poses (and creates or removes
 	// instances for objects that appeared or died). Does nothing while paused.
@@ -750,6 +756,11 @@ protected:
 private:
 	mutable Dictionary m_observedRead; ///< net_observed_unwaiting(): the last net_observed() read where the logic was held
 	Dictionary load_internal(const LiveGame::Options &lo, const String &map_name, const Dictionary &options, const Callable &progress, bool withTerrain);
+	struct StagedLoad;
+	std::unique_ptr<StagedLoad> m_stagedLoad;
+	Dictionary load_internal_begin(const LiveGame::Options &lo, const String &map_name, const Dictionary &options, const Callable &progress, bool withTerrain, bool finalizeNewGame);
+	Dictionary load_internal_step();
+	void finalize_new_game_report(Dictionary &report, const Dictionary &options);
 	Dictionary campaignHudStart() const; ///< lane BFME2CAMP1: the HUD's start of a campaign mission or tutorial (the local player, the first camera)
 	std::unique_ptr<NewGameStart> m_start;           ///< the prepared new game (LiveGame::Options::start points into it)
 	std::vector<MapCacheEntry> m_mapCache;           ///< maps\\mapcache.ini, read by setup()

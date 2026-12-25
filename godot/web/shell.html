@@ -1207,7 +1207,7 @@ body.bfme2-in-game #bfme2-room:hover {
 	const LRU_MAX_BLOCKS = IS_MOBILE_MEM_BUDGET ? 512 : 1536; // 32 MiB on iPadOS/mobile/<=4-CPU PCs, 96 MiB on 6+ core desktops
 	const REMOTE_WHOLE_FILE_MAX = 60 * 1024 * 1024;
 	const OPFS_DIR_NAME = 'bfme2-106-cache-v1';
-	const SPARSE_BLOCK_BYTES = 256 * 1024; // 256 KiB persistent OPFS sparse block for large archives
+	const SPARSE_BLOCK_BYTES = 64 * 1024; // 64 KiB persistent OPFS sparse block (4x less over-fetch on cold random .w3d/.dds reads)
 	const BIG_HEADER_PREFETCH_BYTES = 2 * 1024 * 1024; // Pre-cache first 2 MiB (BIGF directory table) of big .big files
 	const DEFAULT_MTIME_MS = 1159228800000; // 2006-09-26T00:00:00Z
 	// WebKit (Safari + all iOS/iPadOS browsers including Chrome CriOS) proxies Worker FileReaderSync,
@@ -1869,8 +1869,10 @@ const MAX_OPEN_OPFS = 16;
 let opfsSparseQuotaTight = false;
 let lastSparseFileId = -1;
 let lastSparseEndBlk = -1;
-const SPARSE_RAM_MAX_BLOCKS = 96; // 96 * 256 KiB = 24 MiB in-worker LRU for InPrivate / tight-quota sparse streaming
-let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=256KiB)
+let lastRamFileId = -1;
+let lastRamEndBlk = -1;
+const SPARSE_RAM_MAX_BLOCKS = ${IS_MOBILE_MEM_BUDGET ? 512 : 1536}; // 32 MiB mobile / 96 MiB desktop (64 KiB blocks) in-worker LRU for InPrivate / tight-quota streaming
+let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=64KiB)
 
 function sparseRamGet(fileId, blkIdx) {
 	const k = fileId + ':' + blkIdx;
@@ -1894,16 +1896,20 @@ function sparseRamPut(fileId, blkIdx, bytes) {
 function serveSparseRam(fileId, entry, rec, offset, clamped) {
 	const firstBlk = Math.floor(offset / SPARSE_BLK);
 	const lastBlk = Math.floor((offset + clamped - 1) / SPARSE_BLK);
+	const isSeqRam = (fileId === lastRamFileId && firstBlk === lastRamEndBlk + 1);
 	let b = firstBlk;
 	while (b <= lastBlk) {
 		if ((rec.bmap && rec.bmap[b] === 1) || sparseRamGet(fileId, b)) {
 			b++;
 			continue;
 		}
-		// Coalesce up to 4 blocks (1 MiB) read-ahead in one HTTP request to slash InPrivate/HTTP RTT!
+		// Random seeks in Incognito fetch ONLY the needed 64 KiB block(s) (16x less data than blind 1 MiB);
+		// sequential continuations coalesce up to 8 blocks (512 KiB) per HTTP request!
+		const maxBlk = isSeqRam
+			? Math.min(Math.ceil(entry.size / SPARSE_BLK) - 1, Math.max(lastBlk, b + 7))
+			: lastBlk;
 		let runEnd = b;
-		const maxBlk = Math.min(Math.ceil(entry.size / SPARSE_BLK) - 1, b + 3);
-		while (runEnd < maxBlk && !(rec.bmap && rec.bmap[runEnd + 1] === 1) && !sparseRamGet(fileId, runEnd + 1)) {
+		while (runEnd < maxBlk && (runEnd - b + 1) < 8 && !(rec.bmap && rec.bmap[runEnd + 1] === 1) && !sparseRamGet(fileId, runEnd + 1)) {
 			runEnd++;
 		}
 		const rStart = b * SPARSE_BLK;
@@ -1918,6 +1924,8 @@ function serveSparseRam(fileId, entry, rec, offset, clamped) {
 			Atomics.sub(ctrl, 6, 1);
 		}
 		if (!sl || sl.byteLength === 0) return -1;
+		lastRamFileId = fileId;
+		lastRamEndBlk = runEnd;
 		for (let k = b; k <= runEnd; k++) {
 			const rel = (k - b) * SPARSE_BLK;
 			if (rel >= sl.byteLength) break;
@@ -2254,14 +2262,14 @@ async function serveLoop() {
 								bIdx++;
 								continue;
 							}
-							// Random seeks inside huge .big files fetch ONLY the needed 256 KiB block(s)
-							// (avoiding 4x blind over-fetching on small 20-80 KiB models/textures);
-							// sequential continuations ramp up to 1 MiB (4 blocks) per HTTP request!
+							// Random seeks inside huge .big files fetch ONLY the needed 64 KiB block(s)
+							// (avoiding blind over-fetching on small 20-80 KiB models/textures);
+							// sequential continuations ramp up to 512 KiB (8 blocks) per HTTP request!
 							const targetEnd = isSeqSparse
-								? Math.min(rec.bmap.length - 1, Math.max(lastBlk, bIdx + 3))
+								? Math.min(rec.bmap.length - 1, Math.max(lastBlk, bIdx + 7))
 								: lastBlk;
 							let runEnd = bIdx;
-							while (runEnd < targetEnd && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 4) {
+							while (runEnd < targetEnd && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 8) {
 								runEnd++;
 							}
 							const rStart = bIdx * SPARSE_BLK;
@@ -3394,7 +3402,7 @@ async function serveLoop() {
 		await startWorker('opfs', workerFiles);
 		state.sparseIds.clear();
 		for (let i = 0; i < workerFiles.length; i++) {
-			if (workerFiles[i].sparse) state.sparseIds.add(i);
+			if (workerFiles[i].sparse && !isUnusedDesktopFile(entries[i].path)) state.sparseIds.add(i);
 		}
 		state.entries = entries;
 		state.simdataCache = Array.isArray(manifest.simdataCache) ? manifest.simdataCache.filter((s) => typeof s === 'string') : [];
@@ -3874,6 +3882,9 @@ async function serveLoop() {
 
 		getBgState() {
 			return JSON.stringify(Object.assign({ sparseRemaining: state.sparseIds.size }, state.bgState));
+		},
+		isSparseStreaming() {
+			return state.source === 'http-remote' || state.sparseIds.size > 0;
 		},
 		refreshBgUI: updateBgCacheUI,
 		notifyBootComplete() {
