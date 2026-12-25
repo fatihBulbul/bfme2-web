@@ -61,7 +61,7 @@ export default {
     }
 
     // Preflight-free GET slice endpoint: GET /__r/<offset>/<length>/<key>
-    // Avoids CORS OPTIONS preflight (no Range header) and allows immutable HTTP caching.
+    // Avoids CORS OPTIONS preflight (no Range header) and caches slices in Cloudflare Edge POP (caches.default).
     if (request.method === 'GET' && rawPath.startsWith('__r/')) {
       const m = /^__r\/(\d+)\/(\d+)\/(.+)$/.exec(rawPath);
       if (!m) return new Response('Bad Slice Path', { status: 400, headers: CORS_HEADERS });
@@ -76,6 +76,17 @@ export default {
       } catch (_) {
         return new Response('Bad Request', { status: 400, headers: CORS_HEADERS });
       }
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey = cache ? new Request(url.toString(), { method: 'GET' }) : null;
+      if (cache && cacheKey) {
+        const cached = await cache.match(cacheKey);
+        if (cached) {
+          const h = new Headers(cached.headers);
+          for (const [k, v] of Object.entries(CORS_HEADERS)) h.set(k, v);
+          h.set('X-BFME2-Cache', 'HIT');
+          return new Response(cached.body, { status: 200, headers: h });
+        }
+      }
       const obj = await env.BFME2_BUCKET.get(sliceKey, { range: { offset, length } });
       if (!obj || !obj.body) return new Response('Not Found', { status: 404, headers: CORS_HEADERS });
       const actualLen = Math.max(0, Math.min(length, obj.size - offset));
@@ -83,7 +94,13 @@ export default {
       headers.set('Content-Type', 'application/octet-stream');
       headers.set('Content-Length', String(actualLen));
       headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      headers.set('X-BFME2-Cache', 'MISS');
       if (obj.httpEtag) headers.set('ETag', obj.httpEtag);
+      if (cache && cacheKey && actualLen <= 8 * 1024 * 1024) {
+        const [toClient, toCache] = obj.body.tee();
+        ctx.waitUntil(cache.put(cacheKey, new Response(toCache, { status: 200, headers })));
+        return new Response(toClient, { status: 200, headers });
+      }
       return new Response(obj.body, { status: 200, headers });
     }
 

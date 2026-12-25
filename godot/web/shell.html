@@ -223,11 +223,13 @@ body {
 body.bfme2-in-game #bfme2-room {
 	top: auto;
 	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-	display: flex;
 	flex-direction: column-reverse;
 	align-items: flex-end;
 	gap: 6px;
 	opacity: 0.78;
+}
+body.bfme2-in-game #bfme2-room[style*="block"] {
+	display: flex !important;
 }
 body.bfme2-in-game #bfme2-room:hover {
 	opacity: 1;
@@ -705,6 +707,10 @@ body.bfme2-in-game #bfme2-room:hover {
 					<button id="bfme2-lang-file" class="bfme2-gfx-btn" type="button" title="Load custom .str or .csf language file">.str/.csf</button>
 					<input id="bfme2-lang-input" type="file" accept=".str,.csf" style="display:none;" />
 				</div>
+				<div id="bfme2-bg-cache-row" class="bfme2-gfx-row" style="display:none;">
+					<span id="bfme2-bg-cache-text" class="bfme2-gfx-label" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Cache: 0%</span>
+					<button id="bfme2-bg-cache-btn" class="bfme2-gfx-btn" type="button">Pause</button>
+				</div>
 			</div>
 		</div>
 		<div id="bfme2-touch-kbd" role="dialog" aria-label="Text Input">
@@ -745,7 +751,7 @@ body.bfme2-in-game #bfme2-room:hover {
 			</div>
 			<div id="bfme2-remote-opts">
 				<label><input id="bfme2-remote-auto" type="checkbox" checked /> <span id="bfme2-remote-auto-lbl">Auto-connect</span></label>
-				<label><input id="bfme2-remote-quick" type="checkbox" /> <span id="bfme2-remote-quick-lbl">Quick start (may stutter on first map)</span></label>
+				<label><input id="bfme2-remote-quick" type="checkbox" checked /> <span id="bfme2-remote-quick-lbl">Instant play (~224 MiB, rest downloads in background)</span></label>
 				<span><button id="bfme2-clear-cache-btn" class="bfme2-link-btn" type="button" style="display:none;">Clear Cache</button></span>
 			</div>
 			<div id="bfme2-picker-status">Recommended: Select your local BFME2 v1.06 folder for instant zero-copy launch, or connect a remote URL (cached once in local OPFS storage).</div>
@@ -832,6 +838,9 @@ body.bfme2-in-game #bfme2-room:hover {
 		if (window.BFME2Net && typeof window.BFME2Net.refreshUI === 'function') {
 			window.BFME2Net.refreshUI();
 		}
+		if (window.BFME2WebFS && typeof window.BFME2WebFS.refreshBgUI === 'function') {
+			window.BFME2WebFS.refreshBgUI();
+		}
 	}
 
 	window.BFME2SetGameLang = function (gameLang) {
@@ -851,7 +860,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		setA('bfme2-remote-url', 'placeholder', 'https://pub-xxxx.r2.dev  (veya .../manifest.json)');
 		setT('bfme2-remote-btn', "URL'den Bağlan");
 		setT('bfme2-remote-auto-lbl', 'Otomatik bağlan');
-		setT('bfme2-remote-quick-lbl', 'Hızlı başlat (ilk haritada takılabilir)');
+		setT('bfme2-remote-quick-lbl', 'Anında oyna (~224 MiB, kalanı arka planda iner)');
 		setT('bfme2-clear-cache-btn', 'Önbelleği Temizle');
 		setT('bfme2-picker-status', 'Önerilen: Yerel BFME2 v1.06 klasörünüzü seçin veya uzak URL ile bağlanın (ilk seferde yerel OPFS önbelleğine iner).');
 	}
@@ -1257,6 +1266,9 @@ body.bfme2-in-game #bfme2-room:hover {
 	function hideProgressOverlay() {
 		const el = document.getElementById('bfme2-progress-overlay');
 		if (el) el.style.display = 'none';
+		if (window.BFME2WebFS && typeof window.BFME2WebFS.notifyBootComplete === 'function') {
+			window.BFME2WebFS.notifyBootComplete();
+		}
 	}
 
 	window.BFME2Progress = { show: showProgressOverlay, hide: hideProgressOverlay };
@@ -1326,37 +1338,53 @@ self.onmessage = async function (ev) {
 			+ headerJobs.reduce((acc, h) => acc + h.headerBytes, 0);
 		const totalFiles = jobs.length + headerJobs.length;
 
-		// Check already-cached whole files (instant resume across reloads!)
+		// Check already-cached whole files (instant resume across reloads, including background-promoted .__bg files!)
 		const pending = [];
+		const fullOpfsNames = {};
 		let cachedBytes = 0;
 		let doneFiles = 0;
 		for (const job of jobs) {
 			const rec = doneMap[job.path];
 			let alreadyOk = false;
+			let actualName = safeKey(job.path);
 			if (rec && rec.size === job.size) {
+				const candName = (typeof rec.opfsName === 'string' && rec.opfsName) ? rec.opfsName : actualName;
 				try {
-					const fh = await dir.getFileHandle(safeKey(job.path));
+					const fh = await dir.getFileHandle(candName);
 					const f = await fh.getFile();
-					if (f.size === job.size) alreadyOk = true;
+					if (f.size === job.size) {
+						alreadyOk = true;
+						actualName = candName;
+					}
 				} catch (_) {}
 			}
 			if (alreadyOk) {
 				cachedBytes += job.size;
 				doneFiles++;
+				fullOpfsNames[job.path] = actualName;
 			} else {
 				pending.push(job);
 			}
 		}
 
-		// Check already-cached sparse BIGF headers for large archives
+		// Check already-cached sparse BIGF headers (or already background-completed whole archives!)
 		const pendingHeaders = [];
 		const SPARSE_BLK = ${SPARSE_BLOCK_BYTES};
 		for (const hj of headerJobs) {
 			const rec = doneMap[hj.path];
 			let ok = false;
 			if (rec && rec.size === hj.size) {
-				ok = true;
-			} else if (rec && rec.sparseHeader === hj.headerBytes && rec.totalSize === hj.size) {
+				const candName = (typeof rec.opfsName === 'string' && rec.opfsName) ? rec.opfsName : safeKey(hj.path);
+				try {
+					const fh = await dir.getFileHandle(candName);
+					const f = await fh.getFile();
+					if (f.size === hj.size) {
+						ok = true;
+						fullOpfsNames[hj.path] = candName;
+					}
+				} catch (_) {}
+			}
+			if (!ok && rec && rec.sparseHeader === hj.headerBytes && rec.totalSize === hj.size) {
 				try {
 					const bfh = await dir.getFileHandle(safeKey(hj.path) + '.__bmap');
 					const bf = await bfh.getFile();
@@ -1578,7 +1606,243 @@ self.onmessage = async function (ev) {
 		}
 
 		emitProgress(true);
-		self.postMessage({ type: 'done', totalBytes, totalFiles, cachedBytes });
+		self.postMessage({ type: 'done', totalBytes, totalFiles, cachedBytes, fullOpfsNames });
+	} catch (err) {
+		self.postMessage({ type: 'error', message: String(err && err.message ? err.message : err) });
+	}
+};
+`;
+
+	const BG_OPFS_WORKER_SOURCE = `
+'use strict';
+const OPFS_DIR = '${OPFS_DIR_NAME}';
+const DONE_META_NAME = '__done_manifest__.json';
+
+function safeKey(rel) {
+	return rel.replace(/\\//g, '__');
+}
+
+async function readDoneMap(dir) {
+	try {
+		const fh = await dir.getFileHandle(DONE_META_NAME);
+		const f = await fh.getFile();
+		const parsed = JSON.parse(await f.text());
+		return parsed && typeof parsed === 'object' ? parsed : {};
+	} catch (_) {
+		return {};
+	}
+}
+
+async function writeDoneMap(dir, map) {
+	const fh = await dir.getFileHandle(DONE_META_NAME, { create: true });
+	const ah = await fh.createSyncAccessHandle();
+	try {
+		const enc = new TextEncoder().encode(JSON.stringify(map));
+		ah.truncate(0);
+		ah.write(enc, { at: 0 });
+		ah.flush();
+	} finally {
+		ah.close();
+	}
+}
+
+function bgPriority(rel) {
+	const low = String(rel || '').toLowerCase();
+	if (low === 'textures0.big') return 1;
+	if (low === 'textures4.big') return 2;
+	if (low === 'terrain.big') return 3;
+	if (low === 'textures3.big') return 4;
+	if (low === 'textures1.big') return 5;
+	if (low === 'textures2.big') return 6;
+	if (low === 'w3d.big') return 7;
+	if (low === 'ambientstreams.big') return 8;
+	if (low === 'audio.big') return 9;
+	if (low === 'lang/englishaudio.big') return 10;
+	if (low === 'music.big') return 11;
+	return 12;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+self.onmessage = async function (ev) {
+	const msg = ev.data;
+	if (!msg || msg.type !== 'start') return;
+	const ctrl = new Int32Array(msg.sab, 0, 16);
+	const jobs = (msg.jobs || []).slice().sort((a, b) => (bgPriority(a.path) - bgPriority(b.path)) || (a.size - b.size));
+	const baseBytes = Number(msg.baseBytes || 0);
+	const totalBytes = Number(msg.totalBytes || 0);
+	if (jobs.length === 0) {
+		self.postMessage({ type: 'done', doneBytes: totalBytes, totalBytes, promotedFiles: 0, totalBgFiles: 0 });
+		return;
+	}
+	try {
+		// Brief grace period after MainMenu appears before starting background download
+		await sleep(1000);
+		if (Atomics.load(ctrl, 7) === 2) return;
+
+		const root = await navigator.storage.getDirectory();
+		const dir = await root.getDirectoryHandle(OPFS_DIR, { create: true });
+		const doneMap = await readDoneMap(dir);
+
+		let downloadedBytes = 0;
+		let promotedFiles = 0;
+		let currentFile = '';
+		const tStart = performance.now();
+		let lastEmit = 0;
+
+		function emitProgress(force) {
+			const now = performance.now();
+			if (!force && now - lastEmit < 400) return;
+			lastEmit = now;
+			const elapsed = Math.max(0.2, (now - tStart) / 1000);
+			const speedBps = downloadedBytes / elapsed;
+			self.postMessage({
+				type: 'progress',
+				doneBytes: Math.min(totalBytes, baseBytes + downloadedBytes),
+				totalBytes,
+				speedBps,
+				promotedFiles,
+				totalBgFiles: jobs.length,
+				currentFile,
+				paused: Atomics.load(ctrl, 7) === 1,
+			});
+		}
+
+		emitProgress(true);
+		const STALL_MS = 20000;
+
+		function makeStallGuard() {
+			const ac = typeof AbortController === 'function' ? new AbortController() : null;
+			let timer = null;
+			return {
+				signal: ac ? ac.signal : undefined,
+				arm() {
+					if (timer) clearTimeout(timer);
+					timer = setTimeout(() => { if (ac) { try { ac.abort(); } catch (_) {} } }, STALL_MS);
+				},
+				clear() { if (timer) { clearTimeout(timer); timer = null; } },
+			};
+		}
+
+		async function waitIfPausedOrBusy() {
+			while (true) {
+				const p = Atomics.load(ctrl, 7);
+				if (p === 2) return false;
+				if (p === 1) {
+					emitProgress(false);
+					await sleep(300);
+					continue;
+				}
+				// Yield 100% of bandwidth & NTFS disk whenever foreground game is fetching a sparse slice
+				// or finished a sparse fetch within the last 2.0s (active map loading burst!).
+				const nowDs = Math.floor(Date.now() / 100) & 0x7fffffff;
+				const lastFgDs = Atomics.load(ctrl, 11);
+				if (Atomics.load(ctrl, 6) > 0 || (lastFgDs > 0 && (nowDs - lastFgDs) >= 0 && (nowDs - lastFgDs) < 20)) {
+					await sleep(300);
+					continue;
+				}
+				return true;
+			}
+		}
+
+		for (let jIdx = 0; jIdx < jobs.length; jIdx++) {
+			const job = jobs[jIdx];
+			if (!(await waitIfPausedOrBusy())) return;
+			const sk = safeKey(job.path);
+			const bgKey = sk + '.__bg';
+			currentFile = job.path;
+			let ok = false;
+			for (let attempt = 0; attempt < 4; attempt++) {
+				if (!(await waitIfPausedOrBusy())) return;
+				let ah = null;
+				let writtenThisAttempt = 0;
+				const guard = makeStallGuard();
+				try {
+					const fh = await dir.getFileHandle(bgKey, { create: true });
+					ah = await fh.createSyncAccessHandle();
+					ah.truncate(0);
+					let fileOffset = 0;
+					for (let uIdx = 0; uIdx < job.urls.length; uIdx++) {
+						if (!(await waitIfPausedOrBusy())) {
+							guard.clear();
+							try { ah.close(); } catch (_) {}
+							try { await dir.removeEntry(bgKey); } catch (_) {}
+							return;
+						}
+						guard.arm();
+						const resp = await fetch(job.urls[uIdx], { mode: 'cors', signal: guard.signal });
+						if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
+						const reader = resp.body.getReader();
+						while (true) {
+							const nowDs = Math.floor(Date.now() / 100) & 0x7fffffff;
+							const lastFgDs = Atomics.load(ctrl, 11);
+							const fgBusy = Atomics.load(ctrl, 6) > 0 || (lastFgDs > 0 && (nowDs - lastFgDs) >= 0 && (nowDs - lastFgDs) < 20);
+							if (Atomics.load(ctrl, 7) !== 0 || fgBusy) {
+								guard.clear();
+								if (!(await waitIfPausedOrBusy())) {
+									try { reader.cancel(); } catch (_) {}
+									try { ah.close(); } catch (_) {}
+									try { await dir.removeEntry(bgKey); } catch (_) {}
+									return;
+								}
+							}
+							guard.arm();
+							const { done, value } = await reader.read();
+							if (done) break;
+							if (value && value.byteLength > 0) {
+								ah.write(value, { at: fileOffset });
+								fileOffset += value.byteLength;
+								writtenThisAttempt += value.byteLength;
+								downloadedBytes += value.byteLength;
+								emitProgress(false);
+							}
+						}
+						guard.clear();
+					}
+					if (fileOffset !== job.size) {
+						throw new Error('Size mismatch: ' + fileOffset + ' != ' + job.size);
+					}
+					ah.flush();
+					ah.close();
+					ah = null;
+
+					// Persist completion metadata before hot-swapping live I/O worker
+					doneMap[job.path] = { size: job.size, mtime: job.mtime, opfsName: bgKey };
+					await writeDoneMap(dir, doneMap);
+
+					// Signal I/O worker to hot-swap sparse -> full SyncAccessHandle (lock-free handshake)
+					Atomics.store(ctrl, 9, 0);
+					Atomics.store(ctrl, 8, job.fileId);
+					const waitStart = performance.now();
+					while (Atomics.load(ctrl, 9) === 0 && Atomics.load(ctrl, 7) !== 2) {
+						if (performance.now() - waitStart > 20000) break;
+						await sleep(40);
+					}
+					promotedFiles++;
+					ok = true;
+					emitProgress(true);
+					break;
+				} catch (err) {
+					guard.clear();
+					if (ah) { try { ah.close(); } catch (_) {} }
+					downloadedBytes = Math.max(0, downloadedBytes - writtenThisAttempt);
+					const msgStr = String(err && err.message ? err.message : err);
+					const isQuota = (err && err.name === 'QuotaExceededError') || /quota/i.test(msgStr);
+					if (isQuota) {
+						try { await dir.removeEntry(bgKey); } catch (_) {}
+						self.postMessage({ type: 'quota-stop' });
+						return;
+					}
+					await sleep((attempt + 1) * 1500);
+				}
+			}
+			if (!ok) {
+				try { await dir.removeEntry(bgKey); } catch (_) {}
+			}
+		}
+		currentFile = '';
+		emitProgress(true);
+		self.postMessage({ type: 'done', doneBytes: totalBytes, totalBytes, promotedFiles, totalBgFiles: jobs.length });
 	} catch (err) {
 		self.postMessage({ type: 'error', message: String(err && err.message ? err.message : err) });
 	}
@@ -1603,6 +1867,8 @@ let opfsFileCache = new Map(); // fileId -> { file, ah: null, bmah: null, bmap: 
 let opfsHandles = new Map(); // fileId -> { ah, bmah, bmap } (sparse sync access handles only, max 16 open)
 const MAX_OPEN_OPFS = 16;
 let opfsSparseQuotaTight = false;
+let lastSparseFileId = -1;
+let lastSparseEndBlk = -1;
 const SPARSE_RAM_MAX_BLOCKS = 96; // 96 * 256 KiB = 24 MiB in-worker LRU for InPrivate / tight-quota sparse streaming
 let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=256KiB)
 
@@ -1642,7 +1908,15 @@ function serveSparseRam(fileId, entry, rec, offset, clamped) {
 		}
 		const rStart = b * SPARSE_BLK;
 		const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
-		const sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+		Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+		Atomics.add(ctrl, 6, 1);
+		let sl = null;
+		try {
+			sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+		} finally {
+			Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+			Atomics.sub(ctrl, 6, 1);
+		}
 		if (!sl || sl.byteLength === 0) return -1;
 		for (let k = b; k <= runEnd; k++) {
 			const rel = (k - b) * SPARSE_BLK;
@@ -1858,13 +2132,55 @@ self.onmessage = async function (ev) {
 	}
 };
 
+async function handleBgPromote() {
+	const pid = Atomics.load(ctrl, 8);
+	if (pid < 0) return;
+	const entry = files[pid];
+	try {
+		if (entry && entry.sparse && opfsDir) {
+			const oldName = entry.opfsName;
+			const bgName = oldName.endsWith('.__bg') ? oldName : (oldName + '.__bg');
+			const oldRec = opfsHandles.get(pid);
+			if (oldRec) {
+				opfsHandles.delete(pid);
+				try { if (oldRec.ah) oldRec.ah.close(); } catch (_) {}
+				try { if (oldRec.bmah) oldRec.bmah.close(); } catch (_) {}
+			}
+			// Remove old sparse data + bitmap so OPFS disk usage never doubles
+			if (oldName !== bgName) {
+				try { await opfsDir.removeEntry(oldName); } catch (_) {}
+			}
+			try { await opfsDir.removeEntry(oldName + '.__bmap'); } catch (_) {}
+			entry.sparse = false;
+			entry.opfsName = bgName;
+			// Eagerly open fast native SyncAccessHandle (or lock-free File) for instant SSD reads
+			try {
+				await getOpfsRec(pid);
+			} catch (_) {}
+			try { self.postMessage({ type: 'bg-promoted', fileId: pid }); } catch (_) {}
+		}
+	} finally {
+		Atomics.store(ctrl, 8, -1);
+		Atomics.store(ctrl, 9, 1);
+	}
+}
+
 async function serveLoop() {
 	while (true) {
-		Atomics.wait(ctrl, 0, 0);
+		if (Atomics.load(ctrl, 8) >= 0 && Atomics.load(ctrl, 0) === 0) {
+			await handleBgPromote();
+		}
+		Atomics.wait(ctrl, 0, 0, 150);
 		const st = Atomics.load(ctrl, 0);
 		if (st === 4) {
 			closeAllOpfs();
 			return;
+		}
+		if (st === 0) {
+			if (Atomics.load(ctrl, 8) >= 0) {
+				await handleBgPromote();
+			}
+			continue;
 		}
 		if (st !== 1) {
 			continue;
@@ -1932,18 +2248,35 @@ async function serveLoop() {
 						let ok = true;
 						let quotaFallback = false;
 						let bIdx = firstBlk;
+						const isSeqSparse = (fileId === lastSparseFileId && firstBlk === lastSparseEndBlk + 1);
 						while (bIdx <= lastBlk) {
 							if (rec.bmap[bIdx] === 1) {
 								bIdx++;
 								continue;
 							}
+							// Random seeks inside huge .big files fetch ONLY the needed 256 KiB block(s)
+							// (avoiding 4x blind over-fetching on small 20-80 KiB models/textures);
+							// sequential continuations ramp up to 1 MiB (4 blocks) per HTTP request!
+							const targetEnd = isSeqSparse
+								? Math.min(rec.bmap.length - 1, Math.max(lastBlk, bIdx + 3))
+								: lastBlk;
 							let runEnd = bIdx;
-							while (runEnd < lastBlk && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 4) {
+							while (runEnd < targetEnd && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 4) {
 								runEnd++;
 							}
 							const rStart = bIdx * SPARSE_BLK;
 							const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
-							const sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+							Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+							Atomics.add(ctrl, 6, 1);
+							let sl = null;
+							try {
+								sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+							} finally {
+								Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+								Atomics.sub(ctrl, 6, 1);
+							}
+							lastSparseFileId = fileId;
+							lastSparseEndBlk = runEnd;
 							if (!sl || sl.byteLength === 0) {
 								ok = false;
 								break;
@@ -2170,6 +2503,11 @@ async function serveLoop() {
 		savedHandle: null,
 		worker: null,
 		workerUrl: null,
+		bgWorker: null,
+		bgWorkerUrl: null,
+		pendingBgLaunch: null,
+		bootComplete: false,
+		bgState: { active: false, paused: false, done: false, quotaStopped: false, doneBytes: 0, totalBytes: 0, speedBps: 0, promotedFiles: 0, totalBgFiles: 0, currentFile: '' },
 		sab: null,
 		ctrl: null,
 		offView: null,
@@ -2193,7 +2531,121 @@ async function serveLoop() {
 		state.sparseIds.clear();
 	}
 
+	function stopBgWorker() {
+		if (state.ctrl) {
+			Atomics.store(state.ctrl, 7, 2);
+		}
+		if (state.bgWorker) {
+			try { state.bgWorker.terminate(); } catch (_) {}
+			state.bgWorker = null;
+		}
+		state.bgState.active = false;
+	}
+
+	function updateBgCacheUI() {
+		const row = document.getElementById('bfme2-bg-cache-row');
+		const txt = document.getElementById('bfme2-bg-cache-text');
+		const btn = document.getElementById('bfme2-bg-cache-btn');
+		if (!row || !txt || !btn) return;
+		const bs = state.bgState;
+		if (!bs.active && !bs.done) {
+			row.style.display = 'none';
+			return;
+		}
+		const OL = window.BFME2OL || ((tr, en) => en);
+		row.style.display = 'flex';
+		if (bs.done) {
+			txt.textContent = OL('✓ Yerel Önbellek: %100', '✓ Local Cache: 100%');
+			btn.style.display = 'none';
+			return;
+		}
+		const pct = bs.totalBytes > 0 ? Math.min(99.9, (bs.doneBytes / bs.totalBytes) * 100) : 0;
+		const spd = bs.speedBps / (1024 * 1024);
+		const pctStr = window.BFME2OverlayLang === 'tr' ? ('%' + pct.toFixed(0)) : (pct.toFixed(0) + '%');
+		if (bs.paused) {
+			txt.textContent = OL(`Önbellek: ${pctStr} (duraklatıldı)`, `Cache: ${pctStr} (paused)`);
+			btn.textContent = OL('Devam', 'Resume');
+		} else {
+			const spdStr = spd > 0.1 ? ` • ${spd.toFixed(1)} MiB/s` : '';
+			txt.textContent = OL(`Önbellek: ${pctStr}${spdStr}`, `Cache: ${pctStr}${spdStr}`);
+			btn.textContent = OL('Duraklat', 'Pause');
+		}
+		btn.style.display = '';
+	}
+
+	function startBgPreloader(bgJobs, baseBytes, totalBytes) {
+		stopBgWorker();
+		if (!bgJobs || bgJobs.length === 0 || !state.sab || !state.ctrl) return;
+		Atomics.store(state.ctrl, 6, 0);
+		Atomics.store(state.ctrl, 7, 0);
+		Atomics.store(state.ctrl, 8, -1);
+		Atomics.store(state.ctrl, 9, 0);
+		Atomics.store(state.ctrl, 11, 0);
+		state.bgState = {
+			active: true,
+			paused: false,
+			done: false,
+			quotaStopped: false,
+			doneBytes: baseBytes,
+			totalBytes: totalBytes,
+			speedBps: 0,
+			promotedFiles: 0,
+			totalBgFiles: bgJobs.length,
+			currentFile: '',
+		};
+		updateBgCacheUI();
+		if (!state.bgWorkerUrl) {
+			state.bgWorkerUrl = URL.createObjectURL(new Blob([BG_OPFS_WORKER_SOURCE], { type: 'application/javascript' }));
+		}
+		const w = new Worker(state.bgWorkerUrl);
+		state.bgWorker = w;
+		w.onmessage = (ev) => {
+			const m = ev.data;
+			if (!m) return;
+			if (m.type === 'progress') {
+				state.bgState.doneBytes = m.doneBytes;
+				state.bgState.totalBytes = m.totalBytes;
+				state.bgState.speedBps = m.speedBps || 0;
+				state.bgState.promotedFiles = m.promotedFiles || 0;
+				state.bgState.totalBgFiles = m.totalBgFiles || bgJobs.length;
+				state.bgState.currentFile = m.currentFile || '';
+				state.bgState.paused = Boolean(m.paused);
+				updateBgCacheUI();
+			} else if (m.type === 'quota-stop') {
+				state.bgState.active = false;
+				state.bgState.quotaStopped = true;
+				updateBgCacheUI();
+				stopBgWorker();
+				console.log('BFME2WebFS background cache paused (browser storage quota tight)');
+			} else if (m.type === 'done') {
+				state.bgState.active = false;
+				state.bgState.done = true;
+				state.bgState.doneBytes = m.totalBytes;
+				state.bgState.promotedFiles = m.promotedFiles || bgJobs.length;
+				state.bgState.currentFile = '';
+				if (state.sparseIds.size === 0) state.source = 'opfs-full';
+				updateBgCacheUI();
+				stopBgWorker();
+				console.log(`BFME2WebFS background cache complete: ${state.bgState.promotedFiles}/${state.bgState.totalBgFiles} archives promoted to native OPFS!`);
+			}
+		};
+		w.onerror = () => { stopBgWorker(); };
+		w.postMessage({ type: 'start', sab: state.sab, jobs: bgJobs, baseBytes, totalBytes });
+		const btn = document.getElementById('bfme2-bg-cache-btn');
+		if (btn && !btn._bfme2Wired) {
+			btn._bfme2Wired = true;
+			btn.addEventListener('click', () => {
+				if (!state.ctrl || !state.bgState.active) return;
+				const next = state.bgState.paused ? 0 : 1;
+				Atomics.store(state.ctrl, 7, next);
+				state.bgState.paused = (next === 1);
+				updateBgCacheUI();
+			});
+		}
+	}
+
 	function shutdownWorker() {
+		stopBgWorker();
 		if (state.worker) {
 			try {
 				if (state.ctrl) {
@@ -2222,6 +2674,11 @@ async function serveLoop() {
 			state.dataView = new Uint8Array(state.sab, SAB_HEADER_BYTES, SAB_DATA_BYTES);
 		}
 		Atomics.store(state.ctrl, 0, 0);
+		Atomics.store(state.ctrl, 6, 0);
+		Atomics.store(state.ctrl, 7, 0);
+		Atomics.store(state.ctrl, 8, -1);
+		Atomics.store(state.ctrl, 9, 0);
+		Atomics.store(state.ctrl, 11, 0);
 		if (!state.workerUrl) {
 			state.workerUrl = URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }));
 		}
@@ -2231,7 +2688,15 @@ async function serveLoop() {
 			worker.onmessage = (ev) => {
 				if (ev.data && ev.data.type === 'ready') {
 					resolve();
+				} else if (ev.data && ev.data.type === 'bg-promoted') {
+					const pid = ev.data.fileId;
+					state.sparseIds.delete(pid);
+					const ent = state.entries[pid];
+					console.log(`BFME2WebFS hot-swapped to native OPFS: ${ent ? ent.path : pid} (remaining sparse=${state.sparseIds.size})`);
 				} else if (ev.data && ev.data.type === 'quota-tight') {
+					stopBgWorker();
+					state.bgState.quotaStopped = true;
+					updateBgCacheUI();
 					if (!document.getElementById('bfme2-inprivate-toast')) {
 						const L = window.BFME2L || ((tr, en) => en);
 						const toast = document.createElement('div');
@@ -2761,13 +3226,14 @@ async function serveLoop() {
 		return false;
 	}
 
-	async function syncRemoteToOpfsAndActivate(manifest, filesBaseUrl, fullDownload) {
+	async function syncRemoteToOpfsAndActivate(manifest, filesBaseUrl, fullDownload, enableBgPreload) {
 		const base = filesBaseUrl.replace(/\/+$/, '') + '/';
 		const chunkGet = await probeChunkGetSupport(base);
 		const entries = [];
 		const workerFiles = [];
 		const dlJobs = [];
 		const headerJobs = [];
+		const bgCandidates = [];
 		let bigCount = 0;
 		let totalBytes = 0;
 		const list = manifest.files || [];
@@ -2811,6 +3277,9 @@ async function serveLoop() {
 					partRelEncoded: partRelsEncoded,
 					partSize: hasParts ? f.partSize : 0,
 				});
+				if (!isUnusedDesktopFile(rel) && f.size > 0) {
+					bgCandidates.push({ fileId: id, path: rel, size: f.size, mtime: f.mtime || DEFAULT_MTIME_MS, urls: urls });
+				}
 				if (rel.toLowerCase().endsWith('.big') && f.size > 0) {
 					const hdrBytes = Math.min(f.size, BIG_HEADER_PREFETCH_BYTES);
 					headerJobs.push({
@@ -2853,14 +3322,15 @@ async function serveLoop() {
 					'One-time setup is cached in local browser storage (OPFS) and resumes automatically if closed. Once complete, the game launches at native SSD speed (zero stutter, 0 MB redownload).'
 				)
 				: L(
-					'Hızlı Başlat yalnızca ~224 MiB temel dosyaları indirir; yeni harita/ırk açılırken eksik parçalar internetten çekildiği için takılma yaşanabilir.',
-					'Quick Start downloads ~224 MiB of core files; loading new maps or factions may briefly pause while fetching remaining slices.'
+					'Anında Oyna yalnızca ~224 MiB temel dosyaları indirip oyunu hemen açar; kalan arşivler sen oynarken arka planda sessizce yerel diske (OPFS) tamamlanır.',
+					'Instant Play downloads ~224 MiB of core files and launches immediately; remaining archives download silently to local storage (OPFS) while you play.'
 				),
 			error: '',
 		});
 
 		const dlUrl = URL.createObjectURL(new Blob([OPFS_DL_WORKER_SOURCE], { type: 'application/javascript' }));
 		const dlWorker = new Worker(dlUrl);
+		let fullOpfsNames = {};
 		try {
 			await new Promise((resolve, reject) => {
 				dlWorker.onmessage = (ev) => {
@@ -2879,7 +3349,7 @@ async function serveLoop() {
 								? L('Temel oyun dosyaları hazır — oyun başlatılıyor...', 'Game files ready — launching...')
 								: (fullDownload
 									? L('Tüm oyun dosyaları cihaza indiriliyor...', 'Downloading game files to device...')
-									: L('Hızlı Başlat: temel dosyalar indiriliyor...', 'Quick Start: downloading core files...')),
+									: L('Anında Oyna: temel dosyalar hazırlanıyor (~224 MiB)...', 'Instant Play: preparing core files (~224 MiB)...')),
 							pct: pct,
 							stats: L(
 								`${doneMiB} / ${totMiB} MiB  •  ${speedStr}  •  Kalan: ${etaStr}  •  ${m.doneFiles}/${m.totalFiles} dosya`,
@@ -2888,7 +3358,8 @@ async function serveLoop() {
 							file: m.currentFile ? L(`Aktif: ${m.currentFile}`, `Active: ${m.currentFile}`) : '',
 						});
 					} else if (m.type === 'done') {
-						console.log(`BFME2WebFS OPFS sync complete (${fullDownload ? 'full' : 'quick'}, chunkGet=${chunkGet}): ${m.totalFiles} items (${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB, cached=${(m.cachedBytes / (1024 * 1024)).toFixed(1)} MiB)`);
+						fullOpfsNames = m.fullOpfsNames || {};
+						console.log(`BFME2WebFS OPFS sync complete (${fullDownload ? 'full' : 'quick'}, chunkGet=${chunkGet}): ${m.totalFiles} items (${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB, cached=${(m.cachedBytes / (1024 * 1024)).toFixed(1)} MiB, fullCached=${Object.keys(fullOpfsNames).length})`);
 						resolve();
 					} else if (m.type === 'error') {
 						reject(new Error(m.message || L('OPFS indirme hatası', 'OPFS download error')));
@@ -2902,6 +3373,24 @@ async function serveLoop() {
 			URL.revokeObjectURL(dlUrl);
 		}
 
+		// Upgrade any previously background-completed files straight to native full OPFS (sparse=false)
+		let alreadyFullBgBytes = 0;
+		const remainingBgJobs = [];
+		for (let i = 0; i < entries.length; i++) {
+			const fullName = fullOpfsNames[entries[i].path];
+			if (fullName) {
+				workerFiles[i].opfsName = fullName;
+				workerFiles[i].sparse = false;
+			}
+		}
+		for (const bj of bgCandidates) {
+			if (fullOpfsNames[bj.path]) {
+				alreadyFullBgBytes += bj.size;
+			} else {
+				remainingBgJobs.push(bj);
+			}
+		}
+
 		await startWorker('opfs', workerFiles);
 		state.sparseIds.clear();
 		for (let i = 0; i < workerFiles.length; i++) {
@@ -2912,11 +3401,29 @@ async function serveLoop() {
 		state.fileCount = entries.length;
 		state.bigCount = bigCount;
 		state.totalBytes = totalBytes;
-		state.source = fullDownload ? 'opfs-full' : 'opfs-quick';
+		const allComplete = state.sparseIds.size === 0;
+		state.source = allComplete ? 'opfs-full' : 'opfs-quick';
 		state.ready = entries.length > 0;
 		state.lastError = '';
 		state.generation++;
-		console.log(`BFME2WebFS ready (${state.source}): ${entries.length} files (${bigCount} .big, boot=${(bootBytes / (1024 * 1024)).toFixed(1)} MiB, chunkGet=${chunkGet})`);
+		console.log(`BFME2WebFS ready (${state.source}): ${entries.length} files (${bigCount} .big, boot=${(bootBytes / (1024 * 1024)).toFixed(1)} MiB, sparseRemaining=${state.sparseIds.size}, chunkGet=${chunkGet})`);
+
+		// Queue silent low-priority background preloader for remaining sparse archives (starts right after
+		// Godot + MainMenu finish booting so boot gets 100% of CPU, network, and NTFS disk!).
+		if (enableBgPreload && remainingBgJobs.length > 0 && !IS_WEBKIT_ENGINE) {
+			const totalPlayableBytes = dlJobs.reduce((a, j) => a + j.size, 0) + bgCandidates.reduce((a, j) => a + j.size, 0);
+			const doneSoFarBytes = dlJobs.reduce((a, j) => a + j.size, 0) + alreadyFullBgBytes;
+			state.pendingBgLaunch = { jobs: remainingBgJobs, baseBytes: doneSoFarBytes, totalBytes: totalPlayableBytes };
+			if (state.bootComplete) {
+				const p = state.pendingBgLaunch;
+				state.pendingBgLaunch = null;
+				startBgPreloader(p.jobs, p.baseBytes, p.totalBytes);
+			}
+		} else if (allComplete && !fullDownload) {
+			state.bgState.done = true;
+			state.bgState.active = false;
+			updateBgCacheUI();
+		}
 	}
 
 	async function connectRemoteUrl(rawInput, savePref) {
@@ -2961,18 +3468,22 @@ async function serveLoop() {
 				? new URL(manifest.filesBase, manifestUrl).toString()
 				: filesBaseUrl;
 
-			// Default: full OPFS persistent disk cache (1-time download, then PC-speed 0-stutter boot).
-			// Optional: ?quick=1 or checkbox for ~224 MiB quick boot, or ?stream=1 for direct HTTP streaming.
+			// Default (Chromium/Firefox): Instant Play (~224 MiB core + silent background OPFS completion with live hot-swap).
+			// WebKit (Safari/iPadOS): full upfront OPFS (sync XHR in worker deadlocks on WebKit).
+			// Optional: ?full=1 (or unchecking Instant Play) downloads all ~4 GB before starting; ?bg=0 disables background sync; ?stream=1 forces HTTP streaming.
 			const params = new URLSearchParams(window.location.search);
 			const forceStream = !IS_WEBKIT_ENGINE && params.get('stream') === '1';
+			const forceFull = params.get('full') === '1';
+			const forceQuick = params.get('quick') === '1';
 			const quickCb = document.getElementById('bfme2-remote-quick');
-			const quickMode = !IS_WEBKIT_ENGINE && (params.get('quick') === '1' || Boolean(quickCb && quickCb.checked));
+			const quickMode = !IS_WEBKIT_ENGINE && !forceFull && (forceQuick || !quickCb || Boolean(quickCb.checked));
 			let fullDownload = !quickMode;
+			let enableBgPreload = !IS_WEBKIT_ENGINE && params.get('bg') !== '0';
 			const canOpfs = !forceStream && (await hasOpfsSupport());
 
 			// Pre-check browser disk quota before attempting a ~4 GB OPFS cache (prevents hangs/QuotaExceeded
-			// on internet cafe / DeepFreeze / small C: drive PCs); auto-fallback to Quick Start (~224 MiB) if tight.
-			if (canOpfs && fullDownload && !IS_WEBKIT_ENGINE && navigator.storage && typeof navigator.storage.estimate === 'function') {
+			// on internet cafe / DeepFreeze / small C: drive PCs); auto-disable full/background cache if tight.
+			if (canOpfs && !IS_WEBKIT_ENGINE && navigator.storage && typeof navigator.storage.estimate === 'function') {
 				try {
 					const est = await navigator.storage.estimate();
 					const quota = Number(est && est.quota || 0);
@@ -2980,14 +3491,15 @@ async function serveLoop() {
 					const avail = Math.max(0, quota - usage);
 					const needBytes = 4200 * 1024 * 1024;
 					if (quota > 0 && avail < needBytes && usage < 3500 * 1024 * 1024) {
-						console.warn(`BFME2WebFS OPFS quota tight (${(avail / (1024 * 1024 * 1024)).toFixed(2)} GiB free); switching to Quick Start (~224 MiB)`);
+						console.warn(`BFME2WebFS OPFS quota tight (${(avail / (1024 * 1024 * 1024)).toFixed(2)} GiB free); using Instant Play without full background cache`);
 						fullDownload = false;
+						enableBgPreload = false;
 					}
 				} catch (_) {}
 			}
 
 			if (canOpfs) {
-				await syncRemoteToOpfsAndActivate(manifest, effectiveBase, fullDownload);
+				await syncRemoteToOpfsAndActivate(manifest, effectiveBase, fullDownload, enableBgPreload);
 			} else {
 				// Fallback: verify HTTP 206 Range + CORS for streaming mode
 				const probeItem = manifest.files.find((f) => f && f.size >= 32 && String(f.path || '').toLowerCase().endsWith('.big'))
@@ -3358,6 +3870,19 @@ async function serveLoop() {
 				bytesFromWorker: state.stats.bytesFromWorker,
 				cacheHits: state.stats.cacheHits,
 			});
+		},
+
+		getBgState() {
+			return JSON.stringify(Object.assign({ sparseRemaining: state.sparseIds.size }, state.bgState));
+		},
+		refreshBgUI: updateBgCacheUI,
+		notifyBootComplete() {
+			state.bootComplete = true;
+			if (state.pendingBgLaunch) {
+				const p = state.pendingBgLaunch;
+				state.pendingBgLaunch = null;
+				startBgPreloader(p.jobs, p.baseBytes, p.totalBytes);
+			}
 		},
 
 		pickFolder: pickFolderInteractive,

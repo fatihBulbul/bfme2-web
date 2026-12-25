@@ -408,7 +408,9 @@ export default {
                     'Cross-Origin-Opener-Policy': 'same-origin',
                     'Cross-Origin-Embedder-Policy': 'require-corp',
                     'Cross-Origin-Resource-Policy': 'same-origin',
-                    'Cache-Control': 'public, max-age=0, must-revalidate',
+                    'Cache-Control': url.searchParams.has('v')
+                      ? 'public, max-age=31536000, immutable'
+                      : 'public, max-age=0, must-revalidate',
                   },
                 });
               }
