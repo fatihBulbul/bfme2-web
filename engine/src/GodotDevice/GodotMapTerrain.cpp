@@ -4,6 +4,9 @@
 #include "Common/BfmeGame.h"
 #include "GodotDevice/GodotGammaComposite.h"
 #include "GodotDevice/GodotMapTerrain.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 #include "GodotDevice/GodotShaderBudget.h"
 
 #include "Common/ArchiveFileSystem.h"
@@ -921,11 +924,24 @@ Node3D *MapTerrainBuilder::build_map(const Ref<RetailFileSystem> &fsRef, const S
 			return fail(error);
 		}
 		Ref<ImageTexture> recordsTex = makeRecordsTexture(records);
-		Ref<Shader> terrainShader = loadShader("res://shaders/terrain.gdshader", errors);
+		const char *terrainShaderPath = "res://shaders/terrain.gdshader";
+#ifdef __EMSCRIPTEN__
+		// WebAssembly fast profile (low-core PCs, 2GB VRAM GPUs, iPadOS): load terrain_low.gdshader directly
+		// on initial build so Windows ANGLE D3D11 never compiles and discards the heavy normal-map terrain shader.
+		const int useLowTerrain = EM_ASM_INT({
+			return (typeof window !== "undefined" && window.BFME2Gfx && typeof window.BFME2Gfx.getProfile === "function"
+				&& window.BFME2Gfx.getProfile() === "fast") ? 1 : 0;
+		});
+		if (useLowTerrain)
+		{
+			terrainShaderPath = "res://shaders/terrain_low.gdshader";
+		}
+#endif
+		Ref<Shader> terrainShader = loadShader(terrainShaderPath, errors);
 		if (terrainShader.is_null())
 		{
 			memdelete(root);
-			return fail("terrain shader is missing (res://shaders/terrain.gdshader)");
+			return fail(std::string("terrain shader is missing (") + terrainShaderPath + ")");
 		}
 
 		// lane RENDER-4 (S-1651): the same hardware fog on the W3D models and the CPU particles (W3DHardwareFog.h)

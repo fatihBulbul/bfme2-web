@@ -3124,7 +3124,15 @@ func is_playing() -> bool:
 func set_shadow_lod(lod: int) -> void:
 	if _sun != null:
 		var drawn := lod
-		if _display != null and _display.tier() == "low" and (_shell == null or not _shell.get_options().has("StaticGameLOD")):
+		if OS.has_feature("web"):
+			var wp = JavaScriptBridge.eval("window.BFME2Gfx && window.BFME2Gfx.getProfile ? window.BFME2Gfx.getProfile() : ''", true)
+			if wp == "fast":
+				drawn = mini(drawn, 1)
+			elif wp == "balanced":
+				drawn = mini(drawn, 2)
+			else:
+				drawn = mini(drawn, 3)
+		elif _display != null and _display.tier() == "low" and (_shell == null or not _shell.get_options().has("StaticGameLOD")):
 			drawn = mini(lod, 1)
 		load("res://scripts/object_shadows.gd").configure(_sun, _shadow_lighting, drawn)
 

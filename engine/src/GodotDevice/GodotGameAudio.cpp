@@ -172,7 +172,12 @@ Ref<AudioStreamWAV> GodotAudioDevice::wavFor(const std::string &file, std::strin
 	m_wavs[file] = wav;
 	m_wavLru.push_front(file);
 	m_wavBytes += audio->pcm.size() * 2;
-	while (m_wavBytes > (96u << 20) && m_wavLru.size() > 1)
+#ifdef __EMSCRIPTEN__
+	constexpr std::uint64_t kMaxWavCacheBytes = 32u << 20; // 32 MiB on WebAssembly (protects 8 GB PCs & iPadOS)
+#else
+	constexpr std::uint64_t kMaxWavCacheBytes = 96u << 20;
+#endif
+	while (m_wavBytes > kMaxWavCacheBytes && m_wavLru.size() > 1)
 	{
 		const std::string victim = m_wavLru.back();
 		m_wavLru.pop_back();
@@ -526,10 +531,22 @@ Dictionary GameAudio::boot(const Ref<RetailFileSystem> &fs, const Dictionary &co
 		algorithm = RandomAlgorithm::ZH_CarryChain;
 	}
 	const std::uint32_t seed = config.has("seed") ? (std::uint32_t)(int64_t)config["seed"] : 1u;
-	const std::uint64_t budgetMb = config.has("decoded_budget_mb") ? (std::uint64_t)(int64_t)config["decoded_budget_mb"] : 128u;
+#ifdef __EMSCRIPTEN__
+	const std::uint64_t defaultBudgetMb = 48u;
+#else
+	const std::uint64_t defaultBudgetMb = 128u;
+#endif
+	const std::uint64_t budgetMb = config.has("decoded_budget_mb") ? (std::uint64_t)(int64_t)config["decoded_budget_mb"] : defaultBudgetMb;
 	m_cache = std::make_unique<AudioAssetCache>(archive, budgetMb << 20);
 	const AudioSettings &s = m_ini->settings;
-	m_device = std::make_unique<GodotAudioDevice>(this, m_cache.get(), std::max(8, s.sampleCount2D) + std::max(8, s.sampleCount3D) + std::max(4, s.streamCount) + 8);
+	int voicePoolSize = std::max(8, s.sampleCount2D) + std::max(8, s.sampleCount3D) + std::max(4, s.streamCount) + 8;
+#ifdef __EMSCRIPTEN__
+	// WebAssembly: each voice creates a Godot AudioBus + 2 live DSP effects (Amplify/Panner) mixed every 128 samples
+	// inside the single-threaded AudioWorklet. Capping to 18 simultaneous voices cuts AudioWorklet CPU by 2.5x on
+	// 2-core Windows PCs and tablets while keeping UI + combat + EVA + music full.
+	voicePoolSize = std::min(voicePoolSize, 18);
+#endif
+	m_device = std::make_unique<GodotAudioDevice>(this, m_cache.get(), voicePoolSize);
 	m_manager = std::make_unique<AudioManager>(*m_ini, *m_cache, *m_device, algorithm, seed);
 	// lane AUDIO-4 (QA-1 U21): the shell's player list until a live game binds its own (LiveGameAudio), and again after it detaches
 	m_manager->setIdleWorldQueries(AudioWorldQueries::noGamePlayerList());

@@ -263,7 +263,16 @@ func apply_global(values: Dictionary) -> PackedStringArray:
 	done.append("anisotropic " + aniso_key)
 	apply_look(values.OpenBFMELook)
 	done.append("look " + values.OpenBFMELook)
-	ProjectSettings.set_setting("openbfme/rendering/soft_particles", values.OpenBFMESoftParticles == "yes")
+	var soft_particles: bool = values.OpenBFMESoftParticles == "yes"
+	if OS.has_feature("web") and (_web_gfx_profile() == "fast" or _web_gfx_profile() == "balanced"):
+		# WebGL2 / Windows ANGLE D3D11: soft particles sample hint_depth_texture which triggers a full-screen
+		# depth buffer blit every frame (heavy pipeline stall on older GPUs); retail BFME2 uses hard-cut particles.
+		soft_particles = false
+	ProjectSettings.set_setting("openbfme/rendering/soft_particles", soft_particles)
+	if _world != null and _world.has_method("get_fx_player"):
+		var fx_sp = _world.get_fx_player()
+		if fx_sp != null and fx_sp.has_method("set_soft_particles"):
+			fx_sp.set_soft_particles(soft_particles)
 	var master := AudioServer.get_bus_index("Master")
 	AudioServer.set_bus_volume_db(master, linear_to_db(values.OpenBFMEMasterVolume.to_int() / 100.0) if values.OpenBFMEMasterVolume.to_int() > 0 else -80.0)
 	AudioServer.set_bus_mute(master, values.OpenBFMEMasterVolume.to_int() == 0 or (_focus_muted and values.OpenBFMEMuteUnfocused == "yes"))
@@ -313,6 +322,8 @@ func apply_look(look: String) -> void:
 
 ## lane WEATHERFX-1: the Enhanced weather's share of the static detail level: VeryLow / Low none, Medium half, High / UltraHigh / Custom all
 func weather_fx_detail() -> float:
+	if OS.has_feature("web") and _web_gfx_profile() == "fast":
+		return 0.0
 	var level := int(_detail.get("level", 3))
 	return 0.0 if level <= 1 else (0.5 if level == 2 else 1.0)
 
@@ -404,16 +415,18 @@ func apply_detail() -> Dictionary:
 	var shadow_lod := int(_detail.shadow_lod)
 	var web_profile := _web_gfx_profile()
 	if web_profile == "fast":
-		particle_cap = mini(particle_cap, 900)
-		shadow_lod = mini(shadow_lod, 2)
-		var line := "web fast graphics profile: 3D 65%%, 4x AF, %d particles, shadow lod %d (1024 2-split), terrain normal map off" % [particle_cap, shadow_lod]
+		reduction = maxi(reduction, 1)
+		particle_cap = mini(particle_cap, 450)
+		min_priority = maxi(min_priority, 3)
+		shadow_lod = mini(shadow_lod, 1)
+		var line := "web fast graphics profile: 3D 65%%, 4x AF, tex_red %d, %d particles, shadow lod %d (decals only, 0 shadow-map passes), soft particles off, terrain normal map off" % [reduction, particle_cap, shadow_lod]
 		if line != _preset_detail_logged:
 			_preset_detail_logged = line
 			print("GAME OPTIONS ", line)
 	elif web_profile == "balanced":
-		particle_cap = mini(particle_cap, 1800)
-		shadow_lod = mini(shadow_lod, 3)
-		var line := "web balanced graphics profile: 3D 80%%, 4x AF, %d particles, shadow lod %d (2048)" % [particle_cap, shadow_lod]
+		particle_cap = mini(particle_cap, 900)
+		shadow_lod = mini(shadow_lod, 2)
+		var line := "web balanced graphics profile: 3D 80%%, 4x AF, %d particles, shadow lod %d (1024 2-split), soft particles off" % [particle_cap, shadow_lod]
 		if line != _preset_detail_logged:
 			_preset_detail_logged = line
 			print("GAME OPTIONS ", line)
