@@ -211,13 +211,26 @@ body {
 /* Faz 4 platform layer: the WebRTC room chip (a room code / link; the game's own LAN lobby screens stay the original LanLobby.apt) */
 #bfme2-room {
 	position: fixed;
-	top: calc(30px + env(safe-area-inset-top, 0px));
+	top: calc(8px + env(safe-area-inset-top, 0px));
 	right: calc(8px + env(safe-area-inset-right, 0px));
 	z-index: 1001;
 	font-size: 12px;
 	color: #f4e6c4;
 	font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
 	user-select: none;
+	transition: opacity 0.2s ease;
+}
+body.bfme2-in-game #bfme2-room {
+	top: auto;
+	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+	display: flex;
+	flex-direction: column-reverse;
+	align-items: flex-end;
+	gap: 6px;
+	opacity: 0.78;
+}
+body.bfme2-in-game #bfme2-room:hover {
+	opacity: 1;
 }
 
 #bfme2-room-bar {
@@ -943,6 +956,63 @@ body {
 		return null;
 	}
 
+	async function fetchChunkWithRetry(url, init, onProgress) {
+		let lastErr = null;
+		const STALL_MS = 20000;
+		for (let attempt = 0; attempt < 4; attempt++) {
+			const ac = typeof AbortController === 'function' ? new AbortController() : null;
+			let timer = null;
+			const arm = () => {
+				if (timer) clearTimeout(timer);
+				timer = setTimeout(() => { if (ac) { try { ac.abort(); } catch (_) {} } }, STALL_MS);
+			};
+			const clear = () => { if (timer) { clearTimeout(timer); timer = null; } };
+			try {
+				arm();
+				const opts = Object.assign({}, init || {});
+				if (ac) opts.signal = ac.signal;
+				const r = await origFetch(url, opts);
+				if (!r.ok) {
+					clear();
+					throw new Error(`HTTP ${r.status}`);
+				}
+				if (r.body && typeof r.body.getReader === 'function') {
+					const reader = r.body.getReader();
+					const chunks = [];
+					let got = 0;
+					while (true) {
+						arm();
+						const { done, value } = await reader.read();
+						if (done) break;
+						if (value && value.byteLength > 0) {
+							chunks.push(value);
+							got += value.byteLength;
+							if (onProgress) onProgress(got);
+						}
+					}
+					clear();
+					const out = new Uint8Array(got);
+					let p = 0;
+					for (let j = 0; j < chunks.length; j++) {
+						out.set(chunks[j], p);
+						p += chunks[j].byteLength;
+					}
+					return out;
+				}
+				arm();
+				const ab = await r.arrayBuffer();
+				clear();
+				if (onProgress) onProgress(ab.byteLength);
+				return new Uint8Array(ab);
+			} catch (err) {
+				clear();
+				lastErr = err;
+				await new Promise((res) => setTimeout(res, (attempt + 1) * 800));
+			}
+		}
+		throw lastErr || new Error('Chunk download timed out');
+	}
+
 	window.fetch = function (input, init) {
 		const L = window.BFME2L;
 		const hit = lookupEntry(input);
@@ -963,6 +1033,8 @@ body {
 						merged = new Uint8Array(entry.totalSize);
 						let off = 0;
 						for (let i = 0; i < parts.length; i++) {
+							const baseOff = off;
+							let lastReport = 0;
 							reportBootStage(
 								L('Motor çekirdeği indiriliyor (index.side.wasm)...', 'Downloading engine core (index.side.wasm)...'),
 								L(
@@ -970,13 +1042,22 @@ body {
 									`Downloading chunk ${i + 1}/${parts.length} (${(off / (1024 * 1024)).toFixed(1)} / ${totalMiB} MiB)...`
 								)
 							);
-							const r = await origFetch(versionizeUrl(baseDir + parts[i]), init);
-							if (!r.ok) {
-								throw new Error(`Failed loading chunk ${parts[i]}: HTTP ${r.status}`);
-							}
-							const ab = await r.arrayBuffer();
-							merged.set(new Uint8Array(ab), off);
-							off += ab.byteLength;
+							const bytes = await fetchChunkWithRetry(versionizeUrl(baseDir + parts[i]), init, (got) => {
+								const now = performance.now();
+								if (now - lastReport > 250) {
+									lastReport = now;
+									const curMiB = ((baseOff + got) / (1024 * 1024)).toFixed(1);
+									reportBootStage(
+										L('Motor çekirdeği indiriliyor (index.side.wasm)...', 'Downloading engine core (index.side.wasm)...'),
+										L(
+											`Parça ${i + 1}/${parts.length} indiriliyor (${curMiB} / ${totalMiB} MiB)...`,
+											`Downloading chunk ${i + 1}/${parts.length} (${curMiB} / ${totalMiB} MiB)...`
+										)
+									);
+								}
+							});
+							merged.set(bytes, off);
+							off += bytes.byteLength;
 						}
 						if (off !== merged.byteLength) {
 							merged = merged.subarray(0, off);
@@ -984,24 +1065,20 @@ body {
 					} else {
 						let doneCount = 0;
 						const bufs = await Promise.all(parts.map(async (name) => {
-							const r = await origFetch(versionizeUrl(baseDir + name), init);
-							if (!r.ok) {
-								throw new Error(`Failed loading chunk ${name}: HTTP ${r.status}`);
-							}
-							const ab = await r.arrayBuffer();
+							const bytes = await fetchChunkWithRetry(versionizeUrl(baseDir + name), init, null);
 							doneCount++;
 							reportBootStage(
 								L('Motor çekirdeği indiriliyor (index.side.wasm)...', 'Downloading engine core (index.side.wasm)...'),
 								L(`${doneCount}/${parts.length} parça indirildi (${totalMiB} MiB)`, `${doneCount}/${parts.length} chunks downloaded (${totalMiB} MiB)`)
 							);
-							return ab;
+							return bytes;
 						}));
 						let total = 0;
 						for (let i = 0; i < bufs.length; i++) total += bufs[i].byteLength;
 						merged = new Uint8Array(total);
 						let off = 0;
 						for (let i = 0; i < bufs.length; i++) {
-							merged.set(new Uint8Array(bufs[i]), off);
+							merged.set(bufs[i], off);
 							off += bufs[i].byteLength;
 							bufs[i] = null;
 						}
@@ -1028,8 +1105,40 @@ body {
 		if (rawUrl && rawUrl.includes('openbfme.') && rawUrl.includes('.wasm')) {
 			reportBootStage(
 				L('Oyun kütüphanesi indiriliyor (openbfme.wasm)...', 'Downloading game library (openbfme.wasm)...'),
-				L('16.8 MiB indiriliyor ve derleniyor...', 'Downloading and compiling 16.8 MiB...')
+				L('0.0 / 17.0 MiB indiriliyor...', 'Downloading 0.0 / 17.0 MiB...')
 			);
+			return (async () => {
+				try {
+					let lastReport = 0;
+					const bytes = await fetchChunkWithRetry(versionizeUrl(rawUrl), init, (got) => {
+						const now = performance.now();
+						if (now - lastReport > 250) {
+							lastReport = now;
+							const curMiB = (got / (1024 * 1024)).toFixed(1);
+							reportBootStage(
+								L('Oyun kütüphanesi indiriliyor (openbfme.wasm)...', 'Downloading game library (openbfme.wasm)...'),
+								L(`${curMiB} / 17.0 MiB indiriliyor...`, `Downloading ${curMiB} / 17.0 MiB...`)
+							);
+						}
+					});
+					reportBootStage(
+						L('Oyun kütüphanesi derleniyor (openbfme.wasm)...', 'Compiling game library (openbfme.wasm)...'),
+						L(`${(bytes.byteLength / (1024 * 1024)).toFixed(1)} MiB hazır`, `${(bytes.byteLength / (1024 * 1024)).toFixed(1)} MiB ready`)
+					);
+					return new Response(bytes, {
+						status: 200,
+						statusText: 'OK',
+						headers: new Headers({
+							'Content-Type': 'application/wasm',
+							'Content-Length': String(bytes.byteLength),
+						}),
+					});
+				} catch (err) {
+					const msg = L('Oyun kütüphanesi indirilemedi: ', 'Failed to download game library: ') + String(err && err.message ? err.message : err);
+					reportBootStage(L('Oyun motoru yüklenemedi', 'Failed to load game engine'), '', msg);
+					throw err;
+				}
+			})();
 		}
 		if (typeof input === 'string') {
 			return origFetch(versionizeUrl(input), init);
@@ -1493,9 +1602,88 @@ let opfsSyncMap = new Map(); // fileId -> FileSystemSyncAccessHandle (WebKit pre
 let opfsFileCache = new Map(); // fileId -> { file, ah: null, bmah: null, bmap: null } (Chromium lock-free full OPFS File handles)
 let opfsHandles = new Map(); // fileId -> { ah, bmah, bmap } (sparse sync access handles only, max 16 open)
 const MAX_OPEN_OPFS = 16;
+let opfsSparseQuotaTight = false;
+const SPARSE_RAM_MAX_BLOCKS = 96; // 96 * 256 KiB = 24 MiB in-worker LRU for InPrivate / tight-quota sparse streaming
+let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=256KiB)
+
+function sparseRamGet(fileId, blkIdx) {
+	const k = fileId + ':' + blkIdx;
+	const v = sparseRamBlocks.get(k);
+	if (!v) return null;
+	sparseRamBlocks.delete(k);
+	sparseRamBlocks.set(k, v);
+	return v;
+}
+
+function sparseRamPut(fileId, blkIdx, bytes) {
+	const k = fileId + ':' + blkIdx;
+	if (sparseRamBlocks.has(k)) sparseRamBlocks.delete(k);
+	sparseRamBlocks.set(k, bytes);
+	while (sparseRamBlocks.size > SPARSE_RAM_MAX_BLOCKS) {
+		const oldest = sparseRamBlocks.keys().next().value;
+		sparseRamBlocks.delete(oldest);
+	}
+}
+
+function serveSparseRam(fileId, entry, rec, offset, clamped) {
+	const firstBlk = Math.floor(offset / SPARSE_BLK);
+	const lastBlk = Math.floor((offset + clamped - 1) / SPARSE_BLK);
+	let b = firstBlk;
+	while (b <= lastBlk) {
+		if ((rec.bmap && rec.bmap[b] === 1) || sparseRamGet(fileId, b)) {
+			b++;
+			continue;
+		}
+		// Coalesce up to 4 blocks (1 MiB) read-ahead in one HTTP request to slash InPrivate/HTTP RTT!
+		let runEnd = b;
+		const maxBlk = Math.min(Math.ceil(entry.size / SPARSE_BLK) - 1, b + 3);
+		while (runEnd < maxBlk && !(rec.bmap && rec.bmap[runEnd + 1] === 1) && !sparseRamGet(fileId, runEnd + 1)) {
+			runEnd++;
+		}
+		const rStart = b * SPARSE_BLK;
+		const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
+		const sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+		if (!sl || sl.byteLength === 0) return -1;
+		for (let k = b; k <= runEnd; k++) {
+			const rel = (k - b) * SPARSE_BLK;
+			if (rel >= sl.byteLength) break;
+			const end = Math.min(sl.byteLength, rel + SPARSE_BLK);
+			sparseRamPut(fileId, k, sl.slice(rel, end));
+		}
+		b = runEnd + 1;
+	}
+	let dst = 0;
+	let cur = offset;
+	let rem = clamped;
+	while (rem > 0) {
+		const blk = Math.floor(cur / SPARSE_BLK);
+		const inBlk = cur - blk * SPARSE_BLK;
+		const take = Math.min(rem, SPARSE_BLK - inBlk);
+		const ram = sparseRamGet(fileId, blk);
+		if (ram) {
+			const avail = Math.min(take, Math.max(0, ram.byteLength - inBlk));
+			if (avail > 0) dataView.set(ram.subarray(inBlk, inBlk + avail), dst);
+			dst += avail;
+			cur += avail;
+			rem -= avail;
+			if (avail < take) break;
+		} else if (rec.bmap && rec.bmap[blk] === 1 && rec.ah) {
+			const n = rec.ah.read(localBuf.subarray(0, take), { at: cur });
+			if (n > 0) dataView.set(localBuf.subarray(0, n), dst);
+			dst += n;
+			cur += n;
+			rem -= n;
+			if (n < take) break;
+		} else {
+			return -1;
+		}
+	}
+	return dst;
+}
 
 function closeAllOpfs() {
 	opfsMemCache.clear();
+	sparseRamBlocks.clear();
 	for (const ah of opfsSyncMap.values()) {
 		try { if (ah) ah.close(); } catch (_) {}
 	}
@@ -1723,34 +1911,84 @@ async function serveLoop() {
 				if (entry.sparse && rec.bmap) {
 					const firstBlk = Math.floor(offset / SPARSE_BLK);
 					const lastBlk = Math.floor((offset + clamped - 1) / SPARSE_BLK);
-					let ok = true;
-					let bIdx = firstBlk;
-					while (bIdx <= lastBlk) {
-						if (rec.bmap[bIdx] === 1) {
-							bIdx++;
+					let allOnDisk = true;
+					for (let b = firstBlk; b <= lastBlk; b++) {
+						if (rec.bmap[b] !== 1) { allOnDisk = false; break; }
+					}
+					if (!allOnDisk) {
+						if (rec.noDiskCache || opfsSparseQuotaTight) {
+							const n = serveSparseRam(fileId, entry, rec, offset, clamped);
+							if (n < 0) {
+								Atomics.store(ctrl, 3, 0);
+								Atomics.store(ctrl, 0, 3);
+								Atomics.notify(ctrl, 0);
+								continue;
+							}
+							Atomics.store(ctrl, 3, n);
+							Atomics.store(ctrl, 0, 2);
+							Atomics.notify(ctrl, 0);
 							continue;
 						}
-						let runEnd = bIdx;
-						while (runEnd < lastBlk && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 4) {
-							runEnd++;
+						let ok = true;
+						let quotaFallback = false;
+						let bIdx = firstBlk;
+						while (bIdx <= lastBlk) {
+							if (rec.bmap[bIdx] === 1) {
+								bIdx++;
+								continue;
+							}
+							let runEnd = bIdx;
+							while (runEnd < lastBlk && rec.bmap[runEnd + 1] === 0 && (runEnd - bIdx + 1) < 4) {
+								runEnd++;
+							}
+							const rStart = bIdx * SPARSE_BLK;
+							const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
+							const sl = fetchSliceSync(entry, rStart, rEnd - rStart);
+							if (!sl || sl.byteLength === 0) {
+								ok = false;
+								break;
+							}
+							try {
+								rec.ah.write(sl, { at: rStart });
+								for (let k = bIdx; k <= runEnd; k++) rec.bmap[k] = 1;
+								rec.bmah.write(rec.bmap.subarray(bIdx, runEnd + 1), { at: bIdx });
+							} catch (wErr) {
+								// Edge InPrivate / Chrome Incognito / tight NTFS quota: cache fetched blocks in
+								// 24 MiB in-worker RAM LRU with 1 MiB read-ahead instead of failing the read!
+								if (!opfsSparseQuotaTight) {
+									opfsSparseQuotaTight = true;
+									try { self.postMessage({ type: 'quota-tight' }); } catch (_) {}
+								}
+								rec.noDiskCache = true;
+								for (let k = bIdx; k <= runEnd; k++) {
+									const rel = (k - bIdx) * SPARSE_BLK;
+									if (rel >= sl.byteLength) break;
+									sparseRamPut(fileId, k, sl.slice(rel, Math.min(sl.byteLength, rel + SPARSE_BLK)));
+								}
+								quotaFallback = true;
+								break;
+							}
+							bIdx = runEnd + 1;
 						}
-						const rStart = bIdx * SPARSE_BLK;
-						const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
-						const sl = fetchSliceSync(entry, rStart, rEnd - rStart);
-						if (!sl || sl.byteLength === 0) {
-							ok = false;
-							break;
+						if (quotaFallback) {
+							const n = serveSparseRam(fileId, entry, rec, offset, clamped);
+							if (n < 0) {
+								Atomics.store(ctrl, 3, 0);
+								Atomics.store(ctrl, 0, 3);
+								Atomics.notify(ctrl, 0);
+								continue;
+							}
+							Atomics.store(ctrl, 3, n);
+							Atomics.store(ctrl, 0, 2);
+							Atomics.notify(ctrl, 0);
+							continue;
 						}
-						rec.ah.write(sl, { at: rStart });
-						for (let k = bIdx; k <= runEnd; k++) rec.bmap[k] = 1;
-						rec.bmah.write(rec.bmap.subarray(bIdx, runEnd + 1), { at: bIdx });
-						bIdx = runEnd + 1;
-					}
-					if (!ok) {
-						Atomics.store(ctrl, 3, 0);
-						Atomics.store(ctrl, 0, 3);
-						Atomics.notify(ctrl, 0);
-						continue;
+						if (!ok) {
+							Atomics.store(ctrl, 3, 0);
+							Atomics.store(ctrl, 0, 3);
+							Atomics.notify(ctrl, 0);
+							continue;
+						}
 					}
 				}
 				if (rec.file) {
@@ -1993,6 +2231,20 @@ async function serveLoop() {
 			worker.onmessage = (ev) => {
 				if (ev.data && ev.data.type === 'ready') {
 					resolve();
+				} else if (ev.data && ev.data.type === 'quota-tight') {
+					if (!document.getElementById('bfme2-inprivate-toast')) {
+						const L = window.BFME2L || ((tr, en) => en);
+						const toast = document.createElement('div');
+						toast.id = 'bfme2-inprivate-toast';
+						toast.style.cssText = 'position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:1005;background:rgba(24,18,10,0.92);border:1px solid rgba(216,178,90,0.55);color:#f0dec0;padding:8px 14px;border-radius:8px;font:12px/1.4 system-ui,-apple-system,sans-serif;max-width:90vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,0.5);cursor:pointer;';
+						toast.textContent = L(
+							'Gizli sekme / sınırlı disk önbelleği algılandı — 2–5 sn PC hızında harita yüklemesi için normal sekme kullanın. (Kapatmak için tıklayın)',
+							'Private/Incognito cache limit detected — use a normal tab for instant 2–5s PC-speed map loads. (Click to dismiss)'
+						);
+						toast.onclick = () => toast.remove();
+						document.body.appendChild(toast);
+						setTimeout(() => { if (toast.parentNode) toast.remove(); }, 18000);
+					}
 				}
 			};
 			worker.onerror = (err) => reject(err);
@@ -4934,6 +5186,7 @@ const engine = new Engine(GODOT_CONFIG);
 		},
 		setInGame(on) {
 			const next = Boolean(on);
+			try { document.body.classList.toggle('bfme2-in-game', next); } catch (_) {}
 			if (next !== inGame) {
 				inGame = next;
 				if (!inGame) {
