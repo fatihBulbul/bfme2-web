@@ -74,4 +74,27 @@ inline bool isRemoteStreaming()
 #endif
 }
 
+// True when these bytes of a mounted archive can be read without a network request. When false the browser starts to download them in
+// its I/O worker, so the caller can ask again in a later frame instead of blocking the main thread for the whole transfer.
+inline bool rangeReady(const std::string &archivePath, unsigned offset, unsigned size, bool request = true)
+{
+#ifdef __EMSCRIPTEN__
+	std::string path;
+	for (const char c : archivePath)
+	{
+		if (c == '\\') path += '/';
+		else if (c != '"' && (unsigned char)c >= 0x20) path += c;
+	}
+	const std::string js = "(function(){var w=typeof window==='undefined'?null:window.BFME2WebFS;"
+		"return (w&&w.rangeReady&&!w.rangeReady(\"" + path + "\"," + std::to_string(offset) + "," + std::to_string(size) + (request ? ",true" : ",false") + "))?0:1;})()";
+	return emscripten_run_script_int(js.c_str()) != 0;
+#else
+	(void)archivePath;
+	(void)offset;
+	(void)size;
+	(void)request;
+	return true;
+#endif
+}
+
 } // namespace WebFileBridge

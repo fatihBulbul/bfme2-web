@@ -12,6 +12,8 @@
 #include "Common/Audio/GameAudio.h"
 #include "Common/INI.h"
 #include "GodotDevice/GodotRetailFileSystem.h"
+#include "GodotDevice/WebFileBridge.h"
+#include "Common/ArchiveFileSystem.h"
 
 #include <godot_cpp/classes/audio_server.hpp>
 #include <godot_cpp/classes/audio_stream_mp3.hpp>
@@ -212,6 +214,43 @@ int GodotAudioDevice::startVoice(const VoiceStart &start, std::string *error)
 		return 0;
 	}
 	Slot &slot = m_slots[slotIndex];
+	if (!fileReady(start.file))
+	{
+		slot.waiting = true;
+		slot.waitingSince = m_nowMs;
+		slot.start = start;
+		slot.volume = 0.5f * (start.params.gainLeft + start.params.gainRight);
+	}
+	else if (!beginPlayback(slot, start, error))
+	{
+		return 0;
+	}
+	slot.voice = m_nextVoice++;
+	slot.loop = start.loop;
+	m_voiceSlot[slot.voice] = slotIndex;
+	++m_started;
+	return slot.voice;
+}
+
+// Platform/Port (Web): a sound or music track that is not cached yet would stop the whole game for its download (a 2.7 MiB track
+// froze a 50 Mbit/s player for 1.7 s). The voice waits in its slot instead and starts when the I/O worker has the file.
+bool GodotAudioDevice::fileReady(const std::string &file) const
+{
+#ifdef __EMSCRIPTEN__
+	ArchivedFileInfo info;
+	const ArchiveFileSystem *files = m_cache->files();
+	if (files && files->locateFile(file, info) && info.m_size > 0)
+	{
+		return WebFileBridge::rangeReady(info.m_archiveFilename, info.m_offset, info.m_size);
+	}
+#else
+	(void)file;
+#endif
+	return true;
+}
+
+bool GodotAudioDevice::beginPlayback(Slot &slot, const VoiceStart &start, std::string *error)
+{
 	Ref<AudioStream> stream;
 	double lengthSeconds = 0.0;
 	if (endsWithNoCase(start.file, ".mp3"))
@@ -219,7 +258,7 @@ int GodotAudioDevice::startVoice(const VoiceStart &start, std::string *error)
 		auto bytes = m_cache->readFile(start.file, error);
 		if (!bytes)
 		{
-			return 0;
+			return false;
 		}
 		Ref<AudioStreamMP3> mp3;
 		mp3.instantiate();
@@ -235,7 +274,7 @@ int GodotAudioDevice::startVoice(const VoiceStart &start, std::string *error)
 			{
 				*error = "Godot cannot read the MP3 data of '" + start.file + "'";
 			}
-			return 0;
+			return false;
 		}
 		stream = mp3;
 	}
@@ -244,7 +283,7 @@ int GodotAudioDevice::startVoice(const VoiceStart &start, std::string *error)
 		Ref<AudioStreamWAV> wav = wavFor(start.file, error);
 		if (wav.is_null())
 		{
-			return 0;
+			return false;
 		}
 		Ref<AudioStreamWAV> instance = wav; // the cached stream is shared: looping voices need their own loop settings
 		if (start.loop)
@@ -258,17 +297,13 @@ int GodotAudioDevice::startVoice(const VoiceStart &start, std::string *error)
 		lengthSeconds = instance->get_length();
 		stream = instance;
 	}
-	slot.voice = m_nextVoice++;
-	slot.loop = start.loop;
 	slot.fadeInMs = start.fadeInMs;
 	slot.startedMs = m_nowMs;
 	slot.player->set_stream(stream);
 	applyParams(slot, start.params, m_nowMs);
 	startAtVolume(slot);
 	slot.player->play((float)(start.startFraction * lengthSeconds));
-	m_voiceSlot[slot.voice] = slotIndex;
-	++m_started;
-	return slot.voice;
+	return true;
 }
 
 // QACRASH-1: the voice's volume is the slot bus's AudioEffectAmplify, never AudioStreamPlayer::volume_db. On Godot 4.7.2 every
@@ -316,7 +351,13 @@ void GodotAudioDevice::updateVoice(int voice, const VoiceParams &params)
 	const auto it = m_voiceSlot.find(voice);
 	if (it != m_voiceSlot.end())
 	{
-		applyParams(m_slots[it->second], params, m_nowMs);
+		Slot &slot = m_slots[it->second];
+		if (slot.waiting)
+		{
+			slot.start.params = params;
+			return;
+		}
+		applyParams(slot, params, m_nowMs);
 	}
 }
 
@@ -330,6 +371,7 @@ void GodotAudioDevice::stopVoice(int voice)
 	Slot &slot = m_slots[it->second];
 	slot.player->stop();
 	slot.voice = 0;
+	slot.waiting = false;
 	m_voiceSlot.erase(it);
 }
 
@@ -341,7 +383,7 @@ bool GodotAudioDevice::isVoicePlaying(int voice)
 		return false;
 	}
 	Slot &slot = m_slots[it->second];
-	return slot.loop || slot.player->is_playing();
+	return slot.waiting || slot.loop || slot.player->is_playing();
 }
 
 double GodotAudioDevice::fileLengthMs(const std::string &file, std::string *error)
@@ -354,6 +396,26 @@ void GodotAudioDevice::process(double nowMs)
 	m_nowMs = nowMs;
 	for (Slot &s : m_slots)
 	{
+		if (s.voice && s.waiting)
+		{
+			// a short effect that arrives seconds late would play out of place; music and loops are worth the wait
+			const double limitMs = (s.loop || s.start.kind == VoiceKind::Stream) ? 60000.0 : 1500.0;
+			if (nowMs - s.waitingSince > limitMs)
+			{
+				s.waiting = false; // not a loop: isVoicePlaying is false now, so the core drops the voice
+				s.loop = false;
+			}
+			else if (fileReady(s.start.file))
+			{
+				s.waiting = false;
+				std::string ignored;
+				if (!beginPlayback(s, s.start, &ignored))
+				{
+					s.loop = false;
+				}
+			}
+			continue;
+		}
 		if (s.voice && s.fadeInMs > 0.0 && nowMs - s.startedMs <= s.fadeInMs + 100.0)
 		{
 			setVolume(s, s.volume * (float)std::min(1.0, (nowMs - s.startedMs) / s.fadeInMs));
@@ -371,6 +433,7 @@ void GodotAudioDevice::stopAll()
 			s.player->set_stream(Ref<AudioStream>());
 		}
 		s.voice = 0;
+		s.waiting = false;
 	}
 	m_voiceSlot.clear();
 }
@@ -380,7 +443,7 @@ size_t GodotAudioDevice::activeVoices() const
 	size_t n = 0;
 	for (const Slot &s : m_slots)
 	{
-		n += (s.voice && (s.loop || s.player->is_playing()));
+		n += (s.voice && (s.waiting || s.loop || s.player->is_playing()));
 	}
 	return n;
 }

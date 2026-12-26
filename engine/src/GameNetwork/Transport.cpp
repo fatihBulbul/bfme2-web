@@ -945,6 +945,18 @@ int Transport::plannedRoundTripMs(int slot) const
 	return (int)std::min<std::uint32_t>(sorted[n * 4 / 5], 0x7FFFFFFF); // the 80th percentile: the 26th of 32
 }
 
+void Transport::sendAlive()
+{
+	for (int s = 0; s < MAX_SLOTS; ++s)
+	{
+		if (m_peers[(size_t)s].known && !m_peers[(size_t)s].dropped)
+		{
+			m_peers[(size_t)s].ackOwed = true;
+			flush(s, nowMs());
+		}
+	}
+}
+
 void Transport::flush(int slot, std::uint64_t now)
 {
 	Peer &p = m_peers[(size_t)slot];

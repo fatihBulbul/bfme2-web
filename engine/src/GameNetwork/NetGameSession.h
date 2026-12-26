@@ -54,6 +54,11 @@ public:
 	NetGameSession(UDP &socket, const LobbyStart &start, const Options &options);
 	~NetGameSession();
 
+	// while the map loads, before begin(): tells the others that this player is still there. Retail's loader sends its progress to every other player
+	// (ConnectionManager::updateLoadProgress, BFME2 decomp ConnectionManager.cpp:434), so a slow one keeps them on the load screen; a silent one brings
+	// up their disconnect screen (S-4811). An empty transport packet: no command, no acknowledgement of anything
+	static void announceLoading(UDP &socket, const LobbyStart &start);
+
 	// after game.load(): the slot -> player map, the network objects, the driver installed on `game`, LOADCOMPLETE sent. False + *error when a network
 	// slot has no player in the game or the replay cannot be written.
 	bool begin(LiveGame &game, std::string *error);

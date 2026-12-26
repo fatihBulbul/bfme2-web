@@ -81,7 +81,12 @@ private:
 		double fadeInMs = 0.0;
 		double startedMs = 0.0;
 		float volume = 1.0f;
+		bool waiting = false;    ///< the voice's file is still being downloaded (browser streaming only): process() starts it when it is here
+		double waitingSince = 0.0;
+		VoiceStart start;        ///< the request a waiting voice starts with
 	};
+	bool fileReady(const std::string &file) const;
+	bool beginPlayback(Slot &slot, const VoiceStart &start, std::string *error);
 	Ref<AudioStreamWAV> wavFor(const std::string &file, std::string *error);
 	void applyParams(Slot &slot, const VoiceParams &p, double nowMs);
 	static void setVolume(Slot &slot, float linear);

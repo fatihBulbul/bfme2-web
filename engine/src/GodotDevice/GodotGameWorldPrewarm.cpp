@@ -24,9 +24,14 @@
 #include "GameClient/CameraSettings.h"
 #include "GameClient/ControlBarCommands.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/TerrainRoads.h"
 #include "GameClient/TerrainTypes.h"
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.h"
+#include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DTreeDraw.h"
+#include "GameEngineDevice/W3DDevice/GameClient/HouseColor.h"
+#include "GameLogic/Combat/CombatNames.h"
 #include "GameLogic/Module/HordeContain.h"
+#include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/Object/Object.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
@@ -153,6 +158,27 @@ void scanW3dChunksForAssets(const uint8_t *data, size_t size, std::set<std::stri
 				outTextures.insert(std::string(reinterpret_cast<const char *>(data + pos), len));
 			}
 		}
+		else if (chunkType == 0x00000053u && payloadSize > 12) // W3D_CHUNK_SHADER_MATERIAL_PROPERTY (type, name length, name, value length, value): type 1 is a texture
+		{
+			const auto rd32 = [&](size_t at) {
+				return (uint32_t)data[at] | ((uint32_t)data[at + 1] << 8) | ((uint32_t)data[at + 2] << 16) | ((uint32_t)data[at + 3] << 24);
+			};
+			const uint32_t nameLen = rd32(pos + 4);
+			if (rd32(pos) == 1u && nameLen <= payloadSize - 12)
+			{
+				const size_t valueAt = pos + 12 + nameLen;
+				const uint32_t valueLen = rd32(pos + 8 + nameLen);
+				if (valueLen <= pos + payloadSize - valueAt)
+				{
+					size_t len = 0;
+					while (len < valueLen && data[valueAt + len] != 0) ++len;
+					if (len > 0)
+					{
+						outTextures.insert(std::string(reinterpret_cast<const char *>(data + valueAt), len));
+					}
+				}
+			}
+		}
 		else if (chunkType == 0x00000701u && payloadSize >= 40) // W3D_CHUNK_HLOD_HEADER (version[4], lodCount[4], name[16], hierarchyName[16])
 		{
 			size_t len = 0;
@@ -167,7 +193,9 @@ void scanW3dChunksForAssets(const uint8_t *data, size_t size, std::set<std::stri
 }
 } // namespace
 
-Dictionary GameWorld::collect_match_prefetch_spec()
+// `full` (after the match has started, downloaded in the background): every condition state and animation of everything the match's
+// factions can build. Otherwise only what the load and the first seconds of the match read.
+Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 {
 	Dictionary out;
 	Array ranges;
@@ -267,8 +295,17 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 						}
 					}
 				}
+				RoadTypeIndex roadTypes;
+				const bool haveRoads = TerrainRoads::load(*fs, roadTypes, &terrErr);
 				for (const MapObject &obj : map.chunks.objects)
 				{
+					if (const RoadType *road = haveRoads ? roadTypes.find(obj.m_objectName) : nullptr)
+					{
+						addTextureName(road->texture);
+						addTextureName(RoadShading::normalTextureName(road->texture));
+						addW3dName(road->bridgeModelName);
+						continue;
+					}
 					if (const ThingTemplate *tt = m_world->things().findTemplate(obj.m_objectName))
 					{
 						pending.push_back({ tt, 0, false });
@@ -339,6 +376,20 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		}
 	}
 
+	if (full)
+	{
+		for (const SkirmishGameSlot &slot : m_start->message.game.slots)
+		{
+			if (slot.state < SLOT_EASY_AI || slot.state > SLOT_PLAYER || slot.playerTemplate < 0) continue;
+			const PlayerTemplate *pt = m_world->playerTemplates().getNthPlayerTemplate(slot.playerTemplate);
+			if (!pt) continue;
+			for (const std::string &hero : pt->m_buildableHeroesMP)
+			{
+				if (const ThingTemplate *tt = m_world->things().findTemplate(hero)) pending.push_back({ tt, 1, false });
+			}
+		}
+	}
+
 	// Common match indicators (move hint / rally / build plot markers)
 	for (const char *commonName : { "SCMoveHint", "MPBeacon", "RallyPointMarker" })
 	{
@@ -348,11 +399,28 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		}
 	}
 
-	std::set<std::string> seenTemplates;
-	while (!pending.empty())
+	ModelConditionFlags lateConditions; // body damage and weather variants: not on screen when a match starts
+	for (const char *bit : { "DAMAGED", "REALLYDAMAGED", "RUBBLE", "SNOW", "POST_RUBBLE", "POST_COLLAPSE", "COLLAPSING" })
 	{
-		const PendingTemplate cur = pending.back();
-		pending.pop_back();
+		const int index = CombatNames::modelCondition(bit);
+		if (index >= 0) lateConditions.set(index);
+	}
+	const int maxDepth = full ? 4 : 1;
+	auto addAnimations = [&](const AnimationStateInfo &as) {
+		for (const W3DAnimationInfo &anim : as.animations)
+		{
+			// HIERARCHY.CLIP: the clip's file and its skeleton's file
+			const std::string &clip = anim.clipName();
+			const size_t dot = clip.find('.');
+			addW3dName(dot == std::string::npos ? clip : clip.substr(dot + 1));
+			if (dot != std::string::npos) addW3dName(clip.substr(0, dot));
+		}
+	};
+	std::set<std::string> seenTemplates;
+	// breadth first: a template is expanded at the smallest depth it is reached with
+	for (size_t next = 0; next < pending.size(); ++next)
+	{
+		const PendingTemplate cur = pending[next];
 		const ThingTemplate *tt = cur.tt;
 		if (!tt || !seenTemplates.insert(tt->getName()).second)
 		{
@@ -362,18 +430,23 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		{
 			if (const W3DModelDrawModuleData *draw = dynamic_cast<const W3DModelDrawModuleData *>(n.data.get()))
 			{
-				// Prefetch only the default/first condition state (skip DAMAGED/REALLYDAMAGED/RUBBLE/SNOW/UPGRADE variants)
-				bool addedDefaultState = false;
+				// Many buildings (every fortress) have a DefaultModelConditionState with the model None and name their real model in a later state,
+				// so the states after the default one count too when the default shows nothing.
+				bool haveModel = false;
 				for (const ModelConditionInfo &state : draw->m_conditionStates)
 				{
-					const bool isDef = !state.conditions.any();
-					if (!isDef && addedDefaultState)
+					if (!full && (haveModel || state.conditions.anyIntersectionWith(lateConditions)))
 					{
 						continue;
 					}
 					for (const std::string &mn : state.modelNames)
 					{
 						addW3dName(mn);
+						// a map object or a starting object shows its default state; a None state shows nothing, so look further
+						if (!state.conditions.any() && !mn.empty() && AsciiStringUtil::compareNoCase(mn, "None") != 0)
+						{
+							haveModel = true;
+						}
 					}
 					if (!state.skeleton.empty() && AsciiStringUtil::compareNoCase(state.skeleton, "None") != 0)
 					{
@@ -384,19 +457,38 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 						addTextureName(ts.first);
 						addTextureName(ts.second);
 					}
-					addedDefaultState = true;
-					if (isDef)
-					{
-						break;
-					}
 				}
-				// For starting fortresses & builders only, prefetch the first default/idle clip so frame 1 is instant
-				if (cur.includeIdleAnim && !draw->m_animationStates.empty())
+				if (full)
 				{
-					const AnimationStateInfo &as = draw->m_animationStates.front();
-					if (!as.animations.empty())
+					for (const AnimationStateInfo &as : draw->m_animationStates) addAnimations(as);
+				}
+				else if (cur.depth == 0)
+				{
+					// what stands on the map plays its idle state from the first frame
+					if (const AnimationStateInfo *as = draw->findBestAnimationState(ModelConditionFlags())) addAnimations(*as);
+				}
+				for (const W3DRandomTextureInfo &rt : draw->m_randomTextures)
+				{
+					for (const auto &entry : rt.entries) addTextureName(entry.replacement);
+				}
+				for (const W3DAttachModelInfo &am : draw->m_attachModels)
+				{
+					for (const auto &model : am.models) addW3dName(model.first);
+				}
+			}
+			else if (const W3DTreeDrawModuleData *tree = dynamic_cast<const W3DTreeDrawModuleData *>(n.data.get()))
+			{
+				addW3dName(tree->m_modelName);
+				addTextureName(tree->m_textureName);
+			}
+			else if (const W3DPropDrawModuleData *prop = dynamic_cast<const W3DPropDrawModuleData *>(n.data.get()))
+			{
+				addW3dName(prop->m_modelName); // a floor (W3DFloorDraw, the ground plates of buildings) is a prop draw too
+				if (const W3DFloorDrawModuleData *floor = dynamic_cast<const W3DFloorDrawModuleData *>(prop))
+				{
+					for (const auto &wt : floor->m_weatherTextures)
 					{
-						addVirtualFile(W3D_Asset_Path(as.animations.front().clipName(), flatLayout), false);
+						if (full || wt.first == 0) addTextureName(wt.second);
 					}
 				}
 			}
@@ -413,8 +505,19 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 					}
 				}
 			}
+			else if (const SpawnBehaviorModuleData *spawner = dynamic_cast<const SpawnBehaviorModuleData *>(n.data.get()))
+			{
+				// a lair on the map sends its creatures out in the first second of the match
+				for (const std::string &name : spawner->m_spawnTemplateNames)
+				{
+					if (const ThingTemplate *spawned = m_world->things().findTemplate(name))
+					{
+						pending.push_back({ spawned, cur.depth, cur.includeIdleAnim });
+					}
+				}
+			}
 		}
-		if (cur.depth < 1)
+		if (cur.depth < maxDepth)
 		{
 			if (const FieldValue *v = tt->findField("CommandSet"))
 			{
@@ -513,7 +616,10 @@ Dictionary GameWorld::step_match_texture_prefetch_scan(int max_ms)
 	while (scan.nextIdx < scan.w3dPaths.size())
 	{
 		scan.buf.clear();
-		if (fs->readFile(scan.w3dPaths[scan.nextIdx], scan.buf, &err) && !scan.buf.empty())
+		ArchivedFileInfo info;
+		// a model whose download failed or did not fit is left out: reading it here would stop the game for the download
+		const bool local = fs->locateFile(scan.w3dPaths[scan.nextIdx], info) && WebFileBridge::rangeReady(info.m_archiveFilename, info.m_offset, info.m_size, false);
+		if (local && fs->readFile(scan.w3dPaths[scan.nextIdx], scan.buf, &err) && !scan.buf.empty())
 		{
 			scanW3dChunksForAssets(scan.buf.data(), scan.buf.size(), scan.texNames, scan.hierarchies);
 		}
@@ -555,6 +661,18 @@ Dictionary GameWorld::step_match_texture_prefetch_scan(int max_ms)
 		{
 			addVirtualFile(W3D_Asset_Path(h, scan.flatLayout));
 		}
+	}
+	// the house colour textures of what the models use (housecolor.ini)
+	std::vector<uint8_t> hcBytes;
+	HouseColorTable houseColors;
+	if (fs->readFile("data\\ini\\housecolor.ini", hcBytes, &err) && houseColors.Parse(std::string(hcBytes.begin(), hcBytes.end()), &err))
+	{
+		std::vector<std::string> houseTextures;
+		for (const std::string &tn : scan.texNames)
+		{
+			if (const std::string *hc = houseColors.Find(tn)) houseTextures.push_back(*hc);
+		}
+		scan.texNames.insert(houseTextures.begin(), houseTextures.end());
 	}
 	for (const std::string &tn : scan.texNames)
 	{

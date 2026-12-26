@@ -46,6 +46,19 @@ NetGameSession::~NetGameSession()
 	}
 }
 
+void NetGameSession::announceLoading(UDP &socket, const LobbyStart &start)
+{
+	Transport transport(socket, start.localSlot, Transport::Options());
+	for (int s = 0; s < MAX_SLOTS; ++s)
+	{
+		if (start.networkSlot[(size_t)s] && s != start.localSlot)
+		{
+			transport.setPeer(s, start.addresses[(size_t)s]);
+		}
+	}
+	transport.sendAlive();
+}
+
 bool NetGameSession::begin(LiveGame &game, std::string *error)
 {
 	if (!setUp(game, error))

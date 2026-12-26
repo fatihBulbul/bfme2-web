@@ -9,6 +9,7 @@
 #include "Common/Crc32.h"
 #include "GameNetwork/LANLobby.h"
 #include "GameNetwork/ProfileIdentity.h"
+#include "GameNetwork/NetGameSession.h"
 #include "GameNetwork/NetPacket.h"
 #include "GameNetwork/Network.h"
 #include "GameNetwork/Transport.h"
@@ -995,6 +996,51 @@ TEST_CASE("net core: the UDP transport delivers every command once and in order 
 	NetSleepMilliseconds(20);
 	tb.service();
 	CHECK(tb.stats().badPackets == 1);
+}
+
+TEST_CASE("net core: a loading player's packet is heard by a running session and leaves its records untouched (NetGameSession::announceLoading)")
+{
+	UDP sa, sb;
+	std::string error;
+	REQUIRE_MESSAGE(sa.bind(0x7F000001u, 0, &error), error);
+	REQUIRE_MESSAGE(sb.bind(0x7F000001u, 0, &error), error);
+	LobbyStart start; // slot 1 loads, slot 0 is at the load barrier
+	start.localSlot = 1;
+	start.networkSlot[0] = start.networkSlot[1] = true;
+	start.addresses[0] = sa.localAddress();
+	Transport ta(sa, 0, Transport::Options());
+	ta.setPeer(1, sb.localAddress());
+	REQUIRE(ta.sendTo(1, { 7 }, nullptr)); // slot 0's LOADCOMPLETE waits for slot 1's session
+	CHECK(ta.lastHeardFrom(1) == 0);
+	const std::uint64_t since = NetMilliseconds();
+	for (int i = 0; ta.lastHeardFrom(1) == 0 && NetMilliseconds() - since < 5000; ++i)
+	{
+		if (i % 100 == 0)
+		{
+			NetGameSession::announceLoading(sb, start);
+		}
+		ta.service();
+		NetSleepMilliseconds(1);
+	}
+	CHECK(ta.lastHeardFrom(1) != 0);
+	CHECK(ta.stats().badPackets == 0);
+	CHECK_FALSE(ta.allAcked(1));
+	// slot 1's session begins: both directions work from their first record
+	Transport tb(sb, 1, Transport::Options());
+	tb.setPeer(0, sa.localAddress());
+	REQUIRE(tb.sendTo(0, { 9 }, nullptr));
+	int from = -1;
+	std::vector<std::uint8_t> atA, atB;
+	while ((atA.empty() || atB.empty()) && NetMilliseconds() - since < 10000)
+	{
+		ta.service();
+		tb.service();
+		ta.receive(from, atA);
+		tb.receive(from, atB);
+		NetSleepMilliseconds(1);
+	}
+	CHECK(atA == std::vector<std::uint8_t>{ 9 });
+	CHECK(atB == std::vector<std::uint8_t>{ 7 });
 }
 
 TEST_CASE("net core (ONLINE-1): the transport counts the datagram bytes it sends and reads and its ack-only packets")

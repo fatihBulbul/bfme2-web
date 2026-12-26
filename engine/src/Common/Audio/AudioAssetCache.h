@@ -50,6 +50,7 @@ public:
 	};
 	const Stats &stats() const { return m_stats; }
 	void clear();
+	ArchiveFileSystem *files() const { return m_files; }
 
 private:
 	struct Entry

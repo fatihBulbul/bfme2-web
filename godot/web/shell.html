@@ -1017,6 +1017,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		};
 		document.addEventListener('visibilitychange', syncTicker);
 		window.BFME2SetMatchLoading = function (on) {
+			window.BFME2Shaders.loading(on);
 			window.__bfme2MatchLoading = Boolean(on);
 			syncTicker();
 		};
@@ -1038,6 +1039,256 @@ body.bfme2-in-game #bfme2-room:hover {
 		setT('bfme2-clear-cache-btn', 'Önbelleği Temizle');
 		setT('bfme2-picker-status', 'Önerilen: Yerel BFME2 v1.06 klasörünüzü seçin veya uzak URL ile bağlanın (ilk seferde yerel OPFS önbelleğine iner).');
 	}
+}());
+		</script>
+
+		<script>
+// BFME2Shaders (Platform/Port layer): the engine compiles a shader program the first time something is drawn
+// with it and waits for the result, one program after another: about 230 in the frame a match appears in
+// (3 s on a fast machine). bfme2-shaders.json holds the sources those programs are made of, recorded from the
+// engine itself (tools/webperf/build_shader_set.py) for every faction and graphics profile; they are compiled here
+// from the moment the engine starts downloading, by the browser's parallel compiler and without waiting, and handed
+// over when the engine links the very same sources. The programs of the match being loaded go first.
+// A program that is not in the list, or did not compile, takes the engine's own way: the picture is the same.
+(function () {
+	const off = { start() {}, booted() {}, match() {}, loading() {}, pending: () => 0, stats: () => 'off' };
+	window.BFME2Shaders = off;
+	if (typeof WebGL2RenderingContext === 'undefined' || new URLSearchParams(window.location.search).get('shaders') === '0') return;
+	if (!/Chrome\/|Firefox\//.test(navigator.userAgent) || /Android|Mobile/.test(navigator.userAgent)) return; // WebKit and phones: not measured
+	const P = WebGL2RenderingContext.prototype;
+	const raw = {};
+	const COMPILE_STATUS = 0x8B81, LINK_STATUS = 0x8B82, COMPLETION_STATUS = 0x91B1;
+	let gl = null; // the engine's context
+	// { pieces, factions, profiles, programs: [[vs, fs, seen, start, copies], ...] }: a source is the numbers of its pieces; seen / start: one bit
+	// per profile and faction (the last faction: any) whose match used the program at all / by its opening seconds;
+	// copies: how many programs the engine links from the same sources (two materials that came out alike)
+	let list = null;
+	let queue = []; // the programs still to submit, the most urgent first
+	let needed = new Set(); // what the match being loaded uses
+	let factions = null; // of that match
+	let wanted = false;
+	let booted = false;
+	let busy = false; // a match is loading: nothing else needs the GPU
+	let timer = null;
+	let again = null;
+	const inFlight = new Set();
+	const prepared = new Map(); // key of both sources -> its entries
+	const known = new Set(); // hash of every source prepared
+	const own = new Map(); // key of every program the engine compiled itself -> how many
+	const count = { ready: 0, failed: 0, used: 0, missed: 0 };
+
+	function hash(str) { // 2 x 32 bits and the length
+		let a = 0xdeadbeef, b = 0x41c6ce57;
+		for (let i = 0; i < str.length; i++) {
+			const c = str.charCodeAt(i);
+			a = Math.imul(a ^ c, 2654435761);
+			b = Math.imul(b ^ c, 1597334677);
+		}
+		return (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36) + '.' + str.length;
+	}
+	const source = (ids) => ids.map((i) => list.pieces[i]).join('\n');
+	const bits = (n) => { let c = 0; for (; n; n &= n - 1) c++; return c; };
+	function order() { // again when the match or the profile changes
+		if (!list) return;
+		const p = Math.max(0, list.profiles.indexOf(window.BFME2Gfx ? window.BFME2Gfx.getProfile() : 'high')) * list.factions.length;
+		const all = ((1 << list.factions.length) - 1) << p;
+		let mine = 0;
+		for (const f of factions || []) mine |= list.factions.includes(f) ? 1 << (p + list.factions.indexOf(f)) : all;
+		const rank = (q) => (q[3] & mine ? 4000 : q[2] & mine ? 2000 : 0) + bits(q[3] & all) * 20 + bits(q[2] & all);
+		needed = new Set(list.programs.filter((q) => q[2] & mine));
+		queue = list.programs.filter((q) => !q.done && q[2] & all).sort((a, b) => rank(b) - rank(a));
+	}
+	function submit(q) {
+		q.done = true;
+		const sources = [source(q[0]), source(q[1])];
+		const e = { program: null, key: '', hashes: sources.map(hash), of: q };
+		e.key = e.hashes.join('|');
+		if (own.get(e.key) > 0) { // the engine was faster
+			own.set(e.key, own.get(e.key) - 1);
+			return;
+		}
+		e.program = raw.createProgram.call(gl);
+		for (const [type, src] of [[0x8B31, sources[0]], [0x8B30, sources[1]]]) {
+			const sh = raw.createShader.call(gl, type);
+			raw.shaderSource.call(gl, sh, src);
+			raw.compileShader.call(gl, sh);
+			raw.attachShader.call(gl, e.program, sh);
+			raw.deleteShader.call(gl, sh); // goes with its program
+		}
+		raw.linkProgram.call(gl, e.program);
+		e.hashes.forEach((h) => known.add(h));
+		prepared.set(e.key, [...(prepared.get(e.key) || []), e]);
+		inFlight.add(e);
+	}
+	function settle(e) { // the driver is done with it
+		inFlight.delete(e);
+		if (raw.getProgramParameter.call(gl, e.program, LINK_STATUS)) {
+			count.ready++;
+		} else {
+			count.failed++;
+			prepared.set(e.key, prepared.get(e.key).filter((x) => x !== e));
+			raw.deleteProgram.call(gl, e.program);
+		}
+	}
+	function pump() {
+		if (gl.isContextLost()) return stop();
+		for (const e of [...inFlight]) {
+			if (e.used) inFlight.delete(e);
+			else if (raw.getProgramParameter.call(gl, e.program, COMPLETION_STATUS)) settle(e);
+		}
+		const t = performance.now();
+		while (queue.length > 0 && inFlight.size < (busy ? 16 : booted ? 4 : 8) && performance.now() - t < 6) submit(queue.shift());
+		if (queue.length === 0 && inFlight.size === 0) {
+			stop();
+			console.log('BFME2Shaders: ' + window.BFME2Shaders.stats());
+		}
+	}
+	function stop() {
+		clearInterval(timer);
+		timer = null;
+	}
+	function begin() {
+		if (timer || !wanted || !gl || !list) return;
+		if (!gl.getExtension('KHR_parallel_shader_compile')) { // could only be waited for, which is what this avoids
+			list = null;
+			return;
+		}
+		if (!list.fitted) { // the one line that depends on the machine (drivers/gles3/rasterizer_canvas_gles3.cpp:2777)
+			list.fitted = true;
+			if (gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) >= 65536) {
+				list.pieces = list.pieces.map((t) => t.replace(/^#define MAX_LIGHTS 64$/m, '#define MAX_LIGHTS 256'));
+			}
+		}
+		order();
+		if (queue.length === 0) return;
+		timer = setInterval(pump, 16);
+	}
+
+	function wrap(name, fn) {
+		raw[name] = P[name];
+		P[name] = fn;
+	}
+	['createProgram', 'deleteShader'].forEach((n) => { raw[n] = P[n]; });
+	wrap('createShader', function (type) {
+		const sh = raw.createShader.call(this, type);
+		if (sh) sh.bfme2Vertex = type === 0x8B31;
+		return sh;
+	});
+	wrap('shaderSource', function (sh, src) {
+		if (!gl && this.canvas && this.canvas.id === 'canvas') {
+			gl = this;
+			begin();
+		}
+		if (this === gl && wanted) {
+			sh.bfme2Hash = hash(src);
+			if (known.has(sh.bfme2Hash)) {
+				sh.bfme2Held = src; // compiled only if its program turns out not to be prepared
+				return;
+			}
+		}
+		raw.shaderSource.call(this, sh, src);
+	});
+	wrap('compileShader', function (sh) {
+		if (!sh || sh.bfme2Held === undefined) raw.compileShader.call(this, sh);
+	});
+	wrap('getShaderParameter', function (sh, pname) {
+		return sh && sh.bfme2Held !== undefined && pname === COMPILE_STATUS ? true : raw.getShaderParameter.call(this, sh, pname);
+	});
+	wrap('attachShader', function (p, sh) {
+		(p.bfme2Shaders || (p.bfme2Shaders = [])).push(sh);
+		raw.attachShader.call(this, p, sh);
+	});
+	for (const n of ['bindAttribLocation', 'transformFeedbackVaryings']) {
+		wrap(n, function (p, ...a) {
+			p.bfme2Own = true; // linked with more than its sources say
+			raw[n].call(this, p, ...a);
+		});
+	}
+	function ownLink(ctx, p) {
+		for (const sh of p.bfme2Shaders || []) {
+			if (sh.bfme2Held === undefined) continue;
+			raw.shaderSource.call(ctx, sh, sh.bfme2Held);
+			raw.compileShader.call(ctx, sh);
+			delete sh.bfme2Held;
+		}
+		raw.linkProgram.call(ctx, p);
+	}
+	wrap('linkProgram', function (p) {
+		if (this === gl && wanted && p.bfme2Shaders) {
+			const key = [...p.bfme2Shaders].sort((a, b) => b.bfme2Vertex - a.bfme2Vertex).map((sh) => sh.bfme2Hash).join('|'); // vertex first, whatever order they were attached in
+			const e = p.bfme2Own || p.bfme2As ? null : (prepared.get(key) || []).shift();
+			if (e) {
+				e.used = true;
+				p.bfme2As = e.program;
+				p.bfme2Of = e.of;
+				count.used++;
+				return;
+			}
+			count.missed++;
+			own.set(key, (own.get(key) || 0) + 1);
+		}
+		ownLink(this, p);
+		if (!p.bfme2As) p.bfme2Shaders = null;
+	});
+	wrap('getProgramParameter', function (p, pname) {
+		if (p && p.bfme2As) {
+			const v = raw.getProgramParameter.call(this, p.bfme2As, pname);
+			if (pname !== LINK_STATUS || v) return v;
+			raw.deleteProgram.call(this, p.bfme2As); // it did not link after all: the engine's own way, with its own error
+			p.bfme2As = null;
+			ownLink(this, p);
+		}
+		return raw.getProgramParameter.call(this, p, pname);
+	});
+	wrap('deleteProgram', function (p) {
+		if (p && p.bfme2As) {
+			raw.deleteProgram.call(this, p.bfme2As);
+			p.bfme2As = null;
+			p.bfme2Of.done = false; // the match is over: made anew for the next one
+			clearTimeout(again);
+			again = setTimeout(begin, 500);
+		}
+		raw.deleteProgram.call(this, p);
+	});
+	wrap('useProgram', function (p) { raw.useProgram.call(this, p && p.bfme2As || p); });
+	for (const n of ['getProgramInfoLog', 'getUniformLocation', 'getUniformBlockIndex', 'uniformBlockBinding', 'getActiveUniform', 'getActiveAttrib',
+		'getActiveUniformBlockName', 'getActiveUniformBlockParameter', 'getActiveUniforms', 'getUniformIndices', 'getUniform', 'getAttribLocation',
+		'getFragDataLocation', 'getTransformFeedbackVarying', 'validateProgram']) {
+		wrap(n, function (p, ...a) { return raw[n].call(this, p && p.bfme2As || p, ...a); });
+	}
+
+	const togo = () => [...inFlight].filter((e) => !e.used && needed.has(e.of)).length + queue.filter((q) => needed.has(q)).length;
+	window.BFME2Shaders = {
+		start() { // the download begins
+			if (wanted) return;
+			wanted = true;
+			try { // the context the engine will ask for (platform/web/display_server_web.cpp), made now so that the download is not idle time
+				gl = document.getElementById('canvas').getContext('webgl2', {
+					alpha: false, depth: true, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true,
+					powerPreference: 'default', failIfMajorPerformanceCaveat: false,
+				});
+			} catch (_) {}
+			fetch('bfme2-shaders.json').then((r) => (r.ok ? r.json() : null)).then((j) => {
+				if (!j || !Array.isArray(j.programs) || !Array.isArray(j.factions)) return;
+				j.programs = j.programs.flatMap((q) => Array.from({ length: q[4] }, () => q.slice()));
+				list = j;
+				begin();
+			}).catch(() => {});
+		},
+		booted() { // the menus are up: the player may be moving about in them
+			booted = true;
+			console.log('BFME2Shaders at the main menu: ' + window.BFME2Shaders.stats());
+		},
+		match(label) { // "Men vs Elves": the match about to load
+			factions = String(label).split(' vs ');
+			order();
+			begin();
+		},
+		loading(on) { busy = Boolean(on); },
+		// Programs of this match not finished yet: the loading screen waits for these (bounded) instead of the first frame
+		pending: () => (timer ? togo() : 0),
+		stats: () => count.ready + ' ready, ' + count.failed + ' failed, ' + count.used + ' used, ' + count.missed + ' not prepared, ' + (queue.length + inFlight.size) + ' to go, ' + togo() + ' of them for this match',
+	};
 }());
 		</script>
 
@@ -1382,6 +1633,7 @@ body.bfme2-in-game #bfme2-room:hover {
 	const REMOTE_WHOLE_FILE_MAX = 60 * 1024 * 1024;
 	const OPFS_DIR_NAME = 'bfme2-106-cache-v1';
 	const SPARSE_BLOCK_BYTES = 64 * 1024; // 64 KiB persistent OPFS sparse block (4x less over-fetch on cold random .w3d/.dds reads)
+	const NET_SLICE_BYTES = 4 * 1024 * 1024; // One request of the several-connection download (the proxy serves at most 8 MiB)
 	const BIG_HEADER_PREFETCH_BYTES = 2 * 1024 * 1024; // Pre-cache first 2 MiB (BIGF directory table) of big .big files
 	const DEFAULT_MTIME_MS = 1159228800000; // 2006-09-26T00:00:00Z
 	// WebKit (Safari + all iOS/iPadOS browsers including Chrome CriOS) proxies Worker FileReaderSync,
@@ -1457,8 +1709,175 @@ body.bfme2-in-game #bfme2-room:hover {
 		return tr ? `~${m} dk ${rem} sn` : `~${m}m ${rem}s`;
 	}
 
+	// Remote downloads over several connections (platform layer). A browser puts every request to one
+	// host:port on a single HTTP/2 or HTTP/3 connection; now and then that one connection crawls at
+	// 0.1-0.6 MiB/s for tens of seconds while others on the same line are fast (measured side by side,
+	// see .ai-memory/DECISIONS.md). Other ports of the same host are other connections: a slice that crawls
+	// is continued, from the byte it reached, on a connection that does not. The workers get this
+	// function's own source, so it may use nothing from the page.
+	function remoteNetFactory(bases, limit) {
+		const TICK_MS = 500;
+		const WINDOW = 6; // ticks a connection is judged by: 3 s
+		const SLOW_BPS = 1024 * 1024;
+		const STALL_MS = 10000;
+		const BAD_MS = 30000; // how long a connection that crawled is left alone
+		const lanes = bases.map((base) => ({ base, active: 0, rate: 0, bytes: 0, win: [], badUntil: 0 }));
+		const streams = new Set();
+		const queue = [];
+		let running = 0;
+		let timer = null;
+		let lastTick = 0;
+		let moves = 0;
+
+		// The first connection carries everything (more of them at once only compete); one found crawling
+		// is left alone for a while and the next takes over. All of them crawling: the least slow one
+		function order() {
+			const now = performance.now();
+			const bad = (l) => l.badUntil > now;
+			return lanes.slice().sort((a, b) => (bad(a) - bad(b)) || (bad(a) ? b.rate - a.rate : 0));
+		}
+		function pick(avoid) {
+			const o = order();
+			return o[0] === avoid && o.length > 1 ? o[1] : o[0];
+		}
+		function tick() {
+			const now = performance.now();
+			const dt = now - lastTick;
+			lastTick = now;
+			const blocked = dt > TICK_MS * 3; // this thread was busy (a synchronous read): nothing was measured
+			for (const l of lanes) {
+				if (blocked || l.active === 0) {
+					l.win.length = 0;
+				} else {
+					l.win.push(l.bytes * 1000 / dt);
+					if (l.win.length > WINDOW) l.win.shift();
+					l.rate = l.win.reduce((a, b) => a + b, 0) / l.win.length;
+				}
+				l.bytes = 0;
+			}
+			const crawling = new Set();
+			for (const l of lanes) {
+				if (l.win.length === WINDOW && l.rate < SLOW_BPS && l.badUntil <= now) crawling.add(l);
+			}
+			for (const st of streams) {
+				if (blocked || st.held) {
+					st.last = now;
+					if (st.held) crawling.delete(st.lane); // the caller's pause, not the connection's
+					continue;
+				}
+				if (now - st.last > STALL_MS) {
+					st.lane.badUntil = now + BAD_MS;
+					st.ac.abort();
+				}
+			}
+			for (const l of crawling) {
+				const mine = [...streams].filter((st) => st.lane === l);
+				// Nearly done, or nowhere better to go: stay
+				if (mine.reduce((a, st) => a + st.left, 0) < l.rate * 3 || !lanes.some((x) => x !== l && x.badUntil <= now)) continue;
+				l.badUntil = now + BAD_MS;
+				l.win.length = 0;
+				for (const st of mine) {
+					st.moved = true;
+					moves++;
+					st.ac.abort();
+				}
+			}
+			if (streams.size === 0) {
+				clearInterval(timer);
+				timer = null;
+			}
+		}
+		function acquire() {
+			if (running < limit) {
+				running++;
+				return Promise.resolve();
+			}
+			return new Promise((res) => queue.push(res));
+		}
+		function release() {
+			const next = queue.shift();
+			if (next) next();
+			else running--;
+		}
+
+		// The bytes [off, off + len) of a file (fewer at its end), or null when every try failed.
+		// opt: onBytes(n), gate() (awaited between reads: the caller's pause), cache (fetch cache mode)
+		async function get(rel, off, len, opt) {
+			const o = opt || {};
+			const buf = new Uint8Array(len);
+			let got = 0;
+			let fails = 0;
+			let avoid = null;
+			await acquire();
+			try {
+				while (got < len) {
+					const lane = pick(avoid);
+					const st = { lane, ac: new AbortController(), last: performance.now(), left: len - got, held: false, moved: false };
+					lane.active++;
+					streams.add(st);
+					if (!timer) {
+						lastTick = performance.now();
+						timer = setInterval(tick, TICK_MS);
+					}
+					try {
+						const resp = await fetch(lane.base + '__r/' + (off + got) + '/' + (len - got) + '/' + rel, { mode: 'cors', signal: st.ac.signal, cache: o.cache || 'default' });
+						if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
+						const promised = Number(resp.headers.get('Content-Length') || 0);
+						const reader = resp.body.getReader();
+						let here = 0;
+						while (true) {
+							if (o.gate) {
+								st.held = true;
+								await o.gate();
+								st.held = false;
+							}
+							const { done, value } = await reader.read();
+							if (done) break;
+							const n = Math.min(value.byteLength, len - got);
+							buf.set(n === value.byteLength ? value : value.subarray(0, n), got);
+							got += n;
+							here += n;
+							st.left -= n;
+							st.last = performance.now();
+							lane.bytes += n;
+							if (o.onBytes) o.onBytes(n);
+						}
+						if (got < len) {
+							if (here > 0 && here === promised) break; // the end of the file
+							throw new Error('short read');
+						}
+					} catch (_) {
+						if (!st.moved) {
+							avoid = lane;
+							fails++;
+							if (fails >= 6) return null;
+							await new Promise((r) => setTimeout(r, Math.min(4000, fails * 500)));
+						}
+					} finally {
+						streams.delete(st);
+						lane.active--;
+					}
+				}
+			} finally {
+				release();
+			}
+			return got === len ? buf : buf.subarray(0, got);
+		}
+		return {
+			get,
+			// For a synchronous read: the connections, best first
+			bases: () => order().map((l) => l.base),
+			failed(base) { for (const l of lanes) if (l.base === base) l.badUntil = performance.now() + BAD_MS; },
+			moves: () => moves,
+			// KiB/s and open streams per connection, for the log
+			stats: () => lanes.map((l) => Math.round(l.rate / 1024) + '/' + l.active + (l.badUntil > performance.now() ? '!' : '')).join(' ') + ' moved ' + moves,
+		};
+	}
+
 	const OPFS_DL_WORKER_SOURCE = `
 'use strict';
+const makeRemoteNet = ${remoteNetFactory.toString()};
+let net = null;
 const OPFS_DIR = '${OPFS_DIR_NAME}';
 const DONE_META_NAME = '__done_manifest__.json';
 const IS_TR = ${window.BFME2Lang === 'tr'};
@@ -1503,6 +1922,8 @@ self.onmessage = async function (ev) {
 	const msg = ev.data;
 	if (!msg || msg.type !== 'sync') return;
 	try {
+		const concurrency = Number(self.navigator && self.navigator.hardwareConcurrency || 4) <= 4 ? (msg.lanes ? 5 : 3) : (msg.lanes ? 8 : 6);
+		if (msg.lanes) net = makeRemoteNet(msg.lanes, concurrency);
 		const root = await navigator.storage.getDirectory();
 		const dir = await root.getDirectoryHandle(OPFS_DIR, { create: true });
 		const doneMap = await readDoneMap(dir);
@@ -1593,6 +2014,7 @@ self.onmessage = async function (ev) {
 				speedBps,
 				currentFile: currentLabel,
 				resumedBytes: cachedBytes,
+				net: net ? net.stats() : '',
 			});
 		}
 
@@ -1604,7 +2026,6 @@ self.onmessage = async function (ev) {
 			let nextHdrIdx = 0;
 			let dirtyMeta = 0;
 			let firstErr = null;
-			const concurrency = Number(self.navigator && self.navigator.hardwareConcurrency || 4) <= 4 ? 3 : 6;
 			const STALL_MS = 20000;
 
 			function makeStallGuard() {
@@ -1634,20 +2055,26 @@ self.onmessage = async function (ev) {
 					const guard = makeStallGuard();
 					try {
 						currentLabel = hj.path + L(' (dizin başlığı)', ' (archive header)');
-						const srcUrl = (hj.partUrls && hj.partUrls.length > 0) ? hj.partUrls[0] : hj.url;
-						const fetchUrl = hj.chunkGet && hj.sliceBase
-							? (hj.sliceBase + '__r/0/' + hj.headerBytes + '/' + hj.firstRelEncoded)
-							: srcUrl;
-						guard.arm();
-						const resp = await fetch(fetchUrl, {
-							mode: 'cors',
-							signal: guard.signal,
-							headers: (hj.chunkGet && hj.sliceBase) ? {} : { Range: 'bytes=0-' + (hj.headerBytes - 1) },
-						});
-						if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status + ' (' + hj.path + ' header)');
-						guard.arm();
-						const buf = new Uint8Array(await resp.arrayBuffer());
-						guard.clear();
+						let buf;
+						if (net) {
+							buf = await net.get(hj.firstRelEncoded, 0, hj.headerBytes, { cache: 'no-store', onBytes: (n) => { written += n; downloadedBytes += n; emitProgress(false); } });
+							if (!buf || buf.byteLength !== hj.headerBytes) throw new Error(L('Başlık indirme başarısız: ', 'Header download failed: ') + hj.path);
+						} else {
+							const srcUrl = (hj.partUrls && hj.partUrls.length > 0) ? hj.partUrls[0] : hj.url;
+							const fetchUrl = hj.chunkGet && hj.sliceBase
+								? (hj.sliceBase + '__r/0/' + hj.headerBytes + '/' + hj.firstRelEncoded)
+								: srcUrl;
+							guard.arm();
+							const resp = await fetch(fetchUrl, {
+								mode: 'cors',
+								signal: guard.signal,
+								headers: (hj.chunkGet && hj.sliceBase) ? {} : { Range: 'bytes=0-' + (hj.headerBytes - 1) },
+							});
+							if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status + ' (' + hj.path + ' header)');
+							guard.arm();
+							buf = new Uint8Array(await resp.arrayBuffer());
+							guard.clear();
+						}
 						const got = Math.min(buf.byteLength, hj.headerBytes);
 						const fh = await dir.getFileHandle(sk, { create: true });
 						ah = await fh.createSyncAccessHandle();
@@ -1674,8 +2101,8 @@ self.onmessage = async function (ev) {
 						bmah.close();
 						bmah = null;
 
+						downloadedBytes += got - written;
 						written = got;
-						downloadedBytes += got;
 						doneMap[hj.path] = { sparseHeader: hj.headerBytes, totalSize: hj.size, mtime: hj.mtime };
 						doneFiles++;
 						await queueWriteDoneMap(dir, doneMap);
@@ -1693,7 +2120,50 @@ self.onmessage = async function (ev) {
 				throw lastErr || new Error(L('Başlık indirme başarısız: ', 'Header download failed: ') + hj.path);
 			}
 
+			// A whole file in slices, several at a time and each on whichever connection is quick
+			async function downloadSliced(job) {
+				const slices = [];
+				for (let i = 0, at = 0; i < job.rels.length; i++) {
+					const partLen = job.rels.length > 1 ? Math.min(job.partSize, job.size - at) : job.size;
+					for (let o = 0; o < partLen; o += ${NET_SLICE_BYTES}) slices.push({ rel: job.rels[i], off: o, at: at + o, len: Math.min(${NET_SLICE_BYTES}, partLen - o) });
+					at += partLen;
+				}
+				const fh = await dir.getFileHandle(safeKey(job.path), { create: true });
+				const ah = await fh.createSyncAccessHandle();
+				try {
+					ah.truncate(0);
+					let next = 0;
+					let failed = null;
+					const lane = async () => {
+						while (next < slices.length && !failed) {
+							const sl = slices[next++];
+							currentLabel = job.path;
+							const bytes = await net.get(sl.rel, sl.off, sl.len, { cache: 'no-store', onBytes: (n) => { downloadedBytes += n; emitProgress(false); } });
+							if (!bytes || bytes.byteLength !== sl.len) {
+								failed = new Error(L('İndirme başarısız: ', 'Download failed: ') + job.path);
+								return;
+							}
+							ah.write(bytes, { at: sl.at });
+						}
+					};
+					await Promise.all(Array.from({ length: Math.min(4, slices.length) }, lane));
+					if (failed) throw failed;
+					ah.flush();
+				} finally {
+					ah.close();
+				}
+				doneMap[job.path] = { size: job.size, mtime: job.mtime };
+				doneFiles++;
+				dirtyMeta++;
+				if (dirtyMeta >= 10 || job.size >= 10 * 1024 * 1024) {
+					dirtyMeta = 0;
+					await queueWriteDoneMap(dir, doneMap);
+				}
+				emitProgress(true);
+			}
+
 			async function downloadJob(job) {
+				if (net) return downloadSliced(job);
 				const sk = safeKey(job.path);
 				const urls = job.urls;
 				let lastErr = null;
@@ -1780,7 +2250,7 @@ self.onmessage = async function (ev) {
 		}
 
 		emitProgress(true);
-		self.postMessage({ type: 'done', totalBytes, totalFiles, cachedBytes, fullOpfsNames });
+		self.postMessage({ type: 'done', totalBytes, totalFiles, cachedBytes, fullOpfsNames, moves: net ? net.moves() : 0 });
 	} catch (err) {
 		self.postMessage({ type: 'error', message: String(err && err.message ? err.message : err) });
 	}
@@ -1789,6 +2259,8 @@ self.onmessage = async function (ev) {
 
 	const BG_OPFS_WORKER_SOURCE = `
 'use strict';
+const makeRemoteNet = ${remoteNetFactory.toString()};
+let net = null;
 const OPFS_DIR = '${OPFS_DIR_NAME}';
 const DONE_META_NAME = '__done_manifest__.json';
 
@@ -1844,6 +2316,7 @@ self.onmessage = async function (ev) {
 	const ctrl = new Int32Array(msg.sab, 0, 16);
 	const jobs = (msg.jobs || []).slice().sort((a, b) => (bgPriority(a.path) - bgPriority(b.path)) || (a.size - b.size));
 	const baseBytes = Number(msg.baseBytes || 0);
+	if (msg.lanes) net = makeRemoteNet(msg.lanes, 1);
 	const totalBytes = Number(msg.totalBytes || 0);
 	if (jobs.length === 0) {
 		self.postMessage({ type: 'done', doneBytes: totalBytes, totalBytes, promotedFiles: 0, totalBgFiles: 0 });
@@ -1936,7 +2409,26 @@ self.onmessage = async function (ev) {
 					ah = await fh.createSyncAccessHandle();
 					ah.truncate(0);
 					let fileOffset = 0;
-					for (let uIdx = 0; uIdx < job.urls.length; uIdx++) {
+					if (net) {
+						let stopped = false;
+						const gate = async () => { if (!stopped && !(await waitIfPausedOrBusy())) stopped = true; };
+						for (let i = 0; i < job.rels.length && !stopped; i++) {
+							const partLen = job.rels.length > 1 ? Math.min(job.partSize, job.size - fileOffset) : job.size;
+							for (let o = 0; o < partLen && !stopped; o += ${NET_SLICE_BYTES}) {
+								const len = Math.min(${NET_SLICE_BYTES}, partLen - o);
+								const bytes = await net.get(job.rels[i], o, len, { cache: 'no-store', gate, onBytes: (n) => { writtenThisAttempt += n; downloadedBytes += n; emitProgress(false); } });
+								if (!bytes || bytes.byteLength !== len) throw new Error('Download failed: ' + job.path);
+								ah.write(bytes, { at: fileOffset });
+								fileOffset += len;
+							}
+						}
+						if (stopped) {
+							try { ah.close(); } catch (_) {}
+							try { await dir.removeEntry(bgKey); } catch (_) {}
+							return;
+						}
+					}
+					for (let uIdx = 0; !net && uIdx < job.urls.length; uIdx++) {
 						if (!(await waitIfPausedOrBusy())) {
 							guard.clear();
 							try { ah.close(); } catch (_) {}
@@ -2025,6 +2517,8 @@ self.onmessage = async function (ev) {
 
 	const WORKER_SOURCE = `
 'use strict';
+const makeRemoteNet = ${remoteNetFactory.toString()};
+let net = null;
 const OPFS_DIR = '${OPFS_DIR_NAME}';
 const SPARSE_BLK = ${SPARSE_BLOCK_BYTES};
 let ctrl = null;
@@ -2046,8 +2540,12 @@ let lastSparseFileId = -1;
 let lastSparseEndBlk = -1;
 let lastRamFileId = -1;
 let lastRamEndBlk = -1;
-let pendingPrefetchItems = null;
-let prefetchActive = false;
+let asyncJobs = 0; // running async downloads (match prefetch, background prefetch, wanted ranges): serveLoop must not block the thread meanwhile
+let matchJobs = 0; // match prefetches among them: the background prefetch waits for these
+let bgPrefetchGen = 0; // a newer background prefetch replaces the older one
+let sparseWriters = 0; // downloads writing into a sparse archive right now (promotion waits for them)
+let promotingId = -1;
+const inflightBlk = new Map(); // "fileId:blkIdx" -> Promise of the download that brings this block
 const SPARSE_RAM_MAX_BLOCKS = ${IS_MOBILE_MEM_BUDGET ? 768 : 3072}; // 48 MiB mobile / 192 MiB desktop (64 KiB blocks) in-worker LRU so a full 2-faction Incognito match fits in RAM!
 let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=64KiB)
 
@@ -2231,12 +2729,15 @@ async function getOpfsRec(fileId) {
 }
 
 function fetchSliceSync(entry, rStart, rLen) {
+	const bases = net && entry.chunkGet ? net.bases() : null;
 	function oneFetch(url, sliceBase, relEncoded, off, len) {
-		for (let attempt = 0; attempt < 3; attempt++) {
+		for (let attempt = 0; attempt < (bases ? 4 : 3); attempt++) {
+			const base = bases ? bases[attempt % bases.length] : sliceBase;
 			try {
 				const xhr = new XMLHttpRequest();
 				if (entry.chunkGet && sliceBase && relEncoded) {
-					xhr.open('GET', sliceBase + '__r/' + off + '/' + len + '/' + relEncoded, false);
+					xhr.open('GET', base + '__r/' + off + '/' + len + '/' + relEncoded, false);
+					if (bases && attempt < 3) xhr.timeout = 5000 + len / 64; // a crawling connection: the next one is tried
 				} else {
 					xhr.open('GET', url, false);
 					xhr.setRequestHeader('Range', 'bytes=' + off + '-' + (off + len - 1));
@@ -2251,6 +2752,7 @@ function fetchSliceSync(entry, rStart, rLen) {
 					return bytes.subarray(off, Math.min(bytes.byteLength, off + len));
 				}
 			} catch (_) {}
+			if (bases) net.failed(base);
 		}
 		return null;
 	}
@@ -2281,9 +2783,11 @@ function fetchSliceSync(entry, rStart, rLen) {
 
 self.onmessage = async function (ev) {
 	const msg = ev.data;
-	if (msg && msg.type === 'prefetch-match') {
-		pendingPrefetchItems = msg.items || [];
-		launchMatchPrefetchIfPending();
+	if (msg && (msg.type === 'prefetch-match' || msg.type === 'prefetch-bg' || msg.type === 'want')) {
+		if (ctrl) Atomics.sub(ctrl, 12, 1); // the doorbell the page rang so that serveLoop lets this message in
+		if (msg.type === 'prefetch-match') handleMatchPrefetch(msg.items || []).catch(() => {});
+		else if (msg.type === 'prefetch-bg') handleBgPrefetch(msg.items || [], msg.parallel).catch(() => {});
+		else handleWant(msg.fileId, msg.blocks || []).catch(() => {});
 		return;
 	}
 	if (msg.type === 'init') {
@@ -2292,6 +2796,7 @@ self.onmessage = async function (ev) {
 		dataView = new Uint8Array(msg.sab, ${SAB_HEADER_BYTES}, ${SAB_DATA_BYTES});
 		localBuf = new Uint8Array(${SAB_DATA_BYTES});
 		mode = msg.mode;
+		net = msg.lanes ? makeRemoteNet(msg.lanes, 16) : null;
 		files = msg.files;
 		if (mode === 'files') {
 			reader = new FileReaderSync();
@@ -2349,6 +2854,8 @@ async function handleBgPromote() {
 	const entry = files[pid];
 	try {
 		if (entry && entry.sparse && opfsDir) {
+			promotingId = pid;
+			while (sparseWriters > 0) await new Promise((r) => setTimeout(r, 0));
 			const oldName = entry.opfsName;
 			const bgName = oldName.endsWith('.__bg') ? oldName : (oldName + '.__bg');
 			const oldRec = opfsHandles.get(pid);
@@ -2371,6 +2878,7 @@ async function handleBgPromote() {
 			try { self.postMessage({ type: 'bg-promoted', fileId: pid }); } catch (_) {}
 		}
 	} finally {
+		promotingId = -1;
 		Atomics.store(ctrl, 8, -1);
 		Atomics.store(ctrl, 9, 1);
 	}
@@ -2378,6 +2886,7 @@ async function handleBgPromote() {
 
 async function fetchSliceAsync(entry, rStart, rLen) {
 	async function oneFetch(url, sliceBase, relEncoded, off, len) {
+		if (net && entry.chunkGet && sliceBase && relEncoded) return net.get(relEncoded, off, len);
 		for (let attempt = 0; attempt < 3; attempt++) {
 			const ac = typeof AbortController === 'function' ? new AbortController() : null;
 			const timer = setTimeout(() => { if (ac) { try { ac.abort(); } catch (_) {} } }, 20000);
@@ -2431,59 +2940,152 @@ async function fetchSliceAsync(entry, rStart, rLen) {
 	return oneFetch(entry.url, entry.sliceBase, entry.relEncoded, rStart, rLen);
 }
 
+function hasBlock(fileId, rec, b) {
+	return (rec.bmap && rec.bmap[b] === 1) || sparseRamBlocks.has(fileId + ':' + b);
+}
+
+function beginAsyncJob() {
+	asyncJobs++;
+	Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+	Atomics.add(ctrl, 6, 1); // the whole-archive background download makes way for these
+}
+
+function endAsyncJob() {
+	asyncJobs--;
+	Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
+	Atomics.sub(ctrl, 6, 1);
+}
+
+// The missing blocks of a sparse archive as runs of at most 8 blocks (512 KiB), one HTTP request each.
+function missingRuns(fileId, entry, rec, blocks) {
+	const runs = [];
+	let j = 0;
+	while (j < blocks.length) {
+		const b = blocks[j];
+		if (hasBlock(fileId, rec, b)) { j++; continue; }
+		let endJ = j;
+		while (endJ + 1 < blocks.length && blocks[endJ + 1] === blocks[endJ] + 1 && (blocks[endJ + 1] - b + 1) <= 8
+			&& !hasBlock(fileId, rec, blocks[endJ + 1])) {
+			endJ++;
+		}
+		const rStart = b * SPARSE_BLK;
+		const rLen = Math.min(entry.size, (blocks[endJ] + 1) * SPARSE_BLK) - rStart;
+		if (rLen > 0) runs.push({ fileId, entry, runStart: b, runEnd: blocks[endJ], rStart, rLen });
+		j = endJ + 1;
+	}
+	return runs;
+}
+
+function putRunInRam(run, sl) {
+	for (let k = run.runStart; k <= run.runEnd; k++) {
+		const rel = (k - run.runStart) * SPARSE_BLK;
+		if (rel >= sl.byteLength) break;
+		sparseRamPut(run.fileId, k, sl.slice(rel, Math.min(sl.byteLength, rel + SPARSE_BLK)));
+	}
+}
+
+// Downloads one run and stores it (sparse OPFS file, or RAM when the browser gives no disk space). Returns the bytes received, 0 on failure.
+async function fetchRun(run) {
+	if (!run.entry.sparse) return run.rLen; // promoted to a complete local archive meanwhile
+	const waits = new Set();
+	let allInflight = true;
+	for (let k = run.runStart; k <= run.runEnd; k++) {
+		const p = inflightBlk.get(run.fileId + ':' + k);
+		if (p) waits.add(p); else allInflight = false;
+	}
+	if (allInflight) {
+		await Promise.all(waits);
+		return run.rLen;
+	}
+	const p = (async () => {
+		const sl = await fetchSliceAsync(run.entry, run.rStart, run.rLen);
+		if (!sl || sl.byteLength === 0) return 0;
+		if (!run.entry.sparse || promotingId === run.fileId) return sl.byteLength;
+		sparseWriters++;
+		try {
+			const rec = await getOpfsRec(run.fileId);
+			if (rec && rec.bmap && sl.byteLength === run.rLen) {
+				if (rec.noDiskCache || opfsSparseQuotaTight) {
+					putRunInRam(run, sl);
+				} else {
+					try {
+						rec.ah.write(sl, { at: run.rStart });
+						for (let k = run.runStart; k <= run.runEnd; k++) rec.bmap[k] = 1;
+						rec.bmah.write(rec.bmap.subarray(run.runStart, run.runEnd + 1), { at: run.runStart });
+					} catch (_) {
+						if (!opfsSparseQuotaTight) {
+							opfsSparseQuotaTight = true;
+							try { self.postMessage({ type: 'quota-tight' }); } catch (_) {}
+						}
+						rec.noDiskCache = true;
+						putRunInRam(run, sl);
+					}
+				}
+				self.postMessage({ type: 'blk-ready', fileId: run.fileId, first: run.runStart, last: run.runEnd });
+			}
+		} catch (_) {
+			return 0;
+		} finally {
+			sparseWriters--;
+		}
+		return sl.byteLength;
+	})();
+	for (let k = run.runStart; k <= run.runEnd; k++) inflightBlk.set(run.fileId + ':' + k, p);
+	try {
+		return await p;
+	} finally {
+		for (let k = run.runStart; k <= run.runEnd; k++) {
+			if (inflightBlk.get(run.fileId + ':' + k) === p) inflightBlk.delete(run.fileId + ':' + k);
+		}
+	}
+}
+
+// Before a foreground read of blocks that are not here: joins downloads already under way and fetches a large read in parallel, instead of
+// one 512 KiB request after the other. What is still missing afterwards goes through the synchronous path of serveLoop.
+async function fetchForeground(fileId, entry, rec, firstBlk, lastBlk) {
+	const blocks = [];
+	for (let b = firstBlk; b <= lastBlk; b++) blocks.push(b);
+	const runs = missingRuns(fileId, entry, rec, blocks);
+	let joins = false;
+	for (const b of blocks) if (inflightBlk.has(fileId + ':' + b)) { joins = true; break; }
+	if (runs.length < 2 && !joins) return;
+	beginAsyncJob();
+	try {
+		await Promise.race([Promise.all(runs.map((r) => fetchRun(r))), new Promise((r) => setTimeout(r, 8000))]);
+	} finally {
+		endAsyncJob();
+	}
+}
+
+async function collectRuns(items, capBytes) {
+	const runs = [];
+	let totalBytes = 0;
+	for (const it of items) {
+		const entry = files[it.fileId];
+		if (!entry || !entry.sparse) continue;
+		let rec = null;
+		try { rec = await getOpfsRec(it.fileId); } catch (_) { continue; }
+		if (!rec) continue;
+		for (const run of missingRuns(it.fileId, entry, rec, it.blocks || [])) {
+			if (opfsSparseQuotaTight && totalBytes + run.rLen > capBytes) break;
+			runs.push(run);
+			totalBytes += run.rLen;
+		}
+	}
+	return { runs, totalBytes };
+}
+
 async function handleMatchPrefetch(items) {
 	const t0 = performance.now();
-	Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
-	Atomics.add(ctrl, 6, 1);
+	beginAsyncJob();
+	matchJobs++;
 	try {
-		if (!items || items.length === 0 || mode !== 'opfs' || !opfsDir) {
+		if (items.length === 0 || mode !== 'opfs' || !opfsDir) {
 			self.postMessage({ type: 'prefetch-done', downloadedBytes: 0, totalBytes: 0, elapsedMs: 0 });
 			return;
 		}
-		const runs = [];
-		let totalBytes = 0;
-		for (let i = 0; i < items.length; i++) {
-			const it = items[i];
-			const entry = files[it.fileId];
-			if (!entry || !entry.sparse) continue;
-			let rec = null;
-			try {
-				rec = await getOpfsRec(it.fileId);
-			} catch (_) {
-				continue;
-			}
-			if (!rec) continue;
-			const blocks = it.blocks || [];
-			let j = 0;
-			while (j < blocks.length) {
-				const b = blocks[j];
-				if ((rec.bmap && rec.bmap[b] === 1) || sparseRamGet(it.fileId, b)) {
-					j++;
-					continue;
-				}
-				let endJ = j;
-				// Coalesce contiguous missing 64 KiB blocks up to 512 KiB (8 blocks) per parallel HTTP request
-				while (endJ + 1 < blocks.length && blocks[endJ + 1] === blocks[endJ] + 1 && (blocks[endJ + 1] - b + 1) <= 8) {
-					const nb = blocks[endJ + 1];
-					if ((rec.bmap && rec.bmap[nb] === 1) || sparseRamGet(it.fileId, nb)) break;
-					endJ++;
-				}
-				const runStart = b;
-				const runEnd = blocks[endJ];
-				const rStart = runStart * SPARSE_BLK;
-				const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
-				const rLen = rEnd - rStart;
-				if (rLen > 0) {
-					if (opfsSparseQuotaTight && (totalBytes + rLen) > Math.floor(SPARSE_RAM_MAX_BLOCKS * 0.85) * SPARSE_BLK) {
-						break;
-					}
-					runs.push({ fileId: it.fileId, entry, runStart, runEnd, rStart, rLen });
-					totalBytes += rLen;
-				}
-				j = endJ + 1;
-			}
-		}
-		if (runs.length === 0 || totalBytes === 0) {
+		const { runs, totalBytes } = await collectRuns(items, Math.floor(SPARSE_RAM_MAX_BLOCKS * 0.85) * SPARSE_BLK);
+		if (runs.length === 0) {
 			self.postMessage({ type: 'prefetch-done', downloadedBytes: 0, totalBytes: 0, elapsedMs: Math.round(performance.now() - t0) });
 			return;
 		}
@@ -2505,79 +3107,79 @@ async function handleMatchPrefetch(items) {
 			});
 		};
 		emit(true);
-		const concurrency = 6;
 		const workers = [];
-		for (let w = 0; w < concurrency; w++) {
+		for (let w = 0; w < 6; w++) {
 			workers.push((async () => {
 				while (nextIdx < runs.length) {
-					const idx = nextIdx++;
-					const run = runs[idx];
-					if (!run.entry.sparse) continue; // Already promoted to native full OPFS by background worker
-					Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
-					const sl = await fetchSliceAsync(run.entry, run.rStart, run.rLen);
-					if (!sl || sl.byteLength === 0) continue;
-					if (!run.entry.sparse) {
-						doneBytes += sl.byteLength;
-						emit(false);
-						continue;
-					}
-					let rec = null;
-					try { rec = await getOpfsRec(run.fileId); } catch (_) { continue; }
-					if (!rec || !rec.bmap) continue;
-					if (rec.noDiskCache || opfsSparseQuotaTight) {
-						for (let k = run.runStart; k <= run.runEnd; k++) {
-							const rel = (k - run.runStart) * SPARSE_BLK;
-							if (rel >= sl.byteLength) break;
-							sparseRamPut(run.fileId, k, sl.slice(rel, Math.min(sl.byteLength, rel + SPARSE_BLK)));
-						}
-					} else {
-						try {
-							rec.ah.write(sl, { at: run.rStart });
-							for (let k = run.runStart; k <= run.runEnd; k++) rec.bmap[k] = 1;
-							rec.bmah.write(rec.bmap.subarray(run.runStart, run.runEnd + 1), { at: run.runStart });
-						} catch (_) {
-							if (!opfsSparseQuotaTight) {
-								opfsSparseQuotaTight = true;
-								try { self.postMessage({ type: 'quota-tight' }); } catch (_) {}
-							}
-							rec.noDiskCache = true;
-							for (let k = run.runStart; k <= run.runEnd; k++) {
-								const rel = (k - run.runStart) * SPARSE_BLK;
-								if (rel >= sl.byteLength) break;
-								sparseRamPut(run.fileId, k, sl.slice(rel, Math.min(sl.byteLength, rel + SPARSE_BLK)));
-							}
-						}
-					}
-					doneBytes += sl.byteLength;
+					const run = runs[nextIdx++];
+					const got = await fetchRun(run); // not "+= await": that adds to the value from before the wait
+					doneBytes += got;
 					emit(false);
 				}
 			})());
 		}
 		await Promise.all(workers);
 		emit(true);
-		self.postMessage({
-			type: 'prefetch-done',
-			downloadedBytes: doneBytes,
-			totalBytes,
-			elapsedMs: Math.round(performance.now() - t0),
-		});
+		self.postMessage({ type: 'prefetch-done', downloadedBytes: doneBytes, totalBytes, elapsedMs: Math.round(performance.now() - t0) });
 	} finally {
-		prefetchActive = false;
-		Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
-		Atomics.sub(ctrl, 6, 1);
-		Atomics.store(ctrl, 12, 0);
+		matchJobs--;
+		endAsyncJob();
 	}
 }
 
-function launchMatchPrefetchIfPending() {
-	if (prefetchActive || pendingPrefetchItems === null) return false;
-	const items = pendingPrefetchItems;
-	pendingPrefetchItems = null;
-	prefetchActive = true;
-	// Run concurrently WITHOUT blocking serveLoop() so any foreground workerReadSync from
-	// Godot/audio/APT during LoadScreen is answered in <4ms (prevents Page Unresponsive!).
-	handleMatchPrefetch(items).catch(() => {});
-	return true;
+// While the menu or a match runs: downloads what is likely needed next, a few requests at a time, without holding up anything.
+async function handleBgPrefetch(items, parallel) {
+	const gen = ++bgPrefetchGen;
+	const t0 = performance.now();
+	let doneBytes = 0;
+	let totalBytes = 0;
+	beginAsyncJob();
+	try {
+		if (mode === 'opfs' && opfsDir) {
+			const freeBlocks = Math.max(0, Math.floor(SPARSE_RAM_MAX_BLOCKS * 0.95) - sparseRamBlocks.size);
+			const col = await collectRuns(items, freeBlocks * SPARSE_BLK);
+			totalBytes = col.totalBytes;
+			let nextIdx = 0;
+			const workers = [];
+			for (let w = 0; w < parallel; w++) {
+				workers.push((async () => {
+					while (nextIdx < col.runs.length && gen === bgPrefetchGen) {
+						if (matchJobs > 0) { await new Promise((r) => setTimeout(r, 200)); continue; }
+						if (opfsSparseQuotaTight && sparseRamBlocks.size > SPARSE_RAM_MAX_BLOCKS * 0.95) return;
+						const got = await fetchRun(col.runs[nextIdx++]);
+						doneBytes += got;
+					}
+				})());
+			}
+			await Promise.all(workers);
+		}
+	} finally {
+		endAsyncJob();
+		if (gen === bgPrefetchGen) {
+			self.postMessage({ type: 'prefetch-bg-done', downloadedBytes: doneBytes, totalBytes, elapsedMs: Math.round(performance.now() - t0) });
+		}
+	}
+}
+
+// A sound or music file the game wants to play as soon as it is here.
+async function handleWant(fileId, blocks) {
+	const entry = files[fileId];
+	if (!entry || mode !== 'opfs' || !opfsDir || blocks.length === 0) return;
+	if (!entry.sparse) {
+		self.postMessage({ type: 'blk-ready', fileId, first: blocks[0], last: blocks[blocks.length - 1] });
+		return;
+	}
+	beginAsyncJob();
+	try {
+		const rec = await getOpfsRec(fileId);
+		if (!rec) return;
+		for (const b of blocks) {
+			if (hasBlock(fileId, rec, b)) self.postMessage({ type: 'blk-ready', fileId, first: b, last: b });
+		}
+		await Promise.all(missingRuns(fileId, entry, rec, blocks).map((r) => fetchRun(r)));
+	} finally {
+		endAsyncJob();
+	}
 }
 
 async function waitCtrlAsyncOrShort() {
@@ -2593,17 +3195,16 @@ async function waitCtrlAsyncOrShort() {
 
 async function serveLoop() {
 	while (true) {
-		if (Atomics.load(ctrl, 8) >= 0 && Atomics.load(ctrl, 0) === 0 && !prefetchActive) {
+		if (Atomics.load(ctrl, 8) >= 0 && Atomics.load(ctrl, 0) === 0) {
 			await handleBgPromote();
 		}
-		if (!prefetchActive && (pendingPrefetchItems !== null || Atomics.load(ctrl, 12) === 1) && Atomics.load(ctrl, 0) === 0) {
-			// Yield one macrotask so self.onmessage delivers the prefetch-match payload
+		if (Atomics.load(ctrl, 12) > 0 && Atomics.load(ctrl, 0) === 0) {
+			// Yield one macrotask so self.onmessage delivers what the page posted
 			await new Promise((r) => setTimeout(r, 0));
-			launchMatchPrefetchIfPending();
-			if (prefetchActive) continue;
+			if (Atomics.load(ctrl, 12) > 0) continue;
 		}
-		if (prefetchActive) {
-			// Never call blocking Atomics.wait while async fetch() prefetch workers are active!
+		if (asyncJobs > 0) {
+			// Never call blocking Atomics.wait while async downloads are running!
 			await waitCtrlAsyncOrShort();
 		} else {
 			Atomics.wait(ctrl, 0, 0, 100);
@@ -2614,13 +3215,6 @@ async function serveLoop() {
 			return;
 		}
 		if (st === 0) {
-			if (Atomics.load(ctrl, 8) >= 0 && !prefetchActive) {
-				await handleBgPromote();
-			}
-			if (!prefetchActive && (pendingPrefetchItems !== null || Atomics.load(ctrl, 12) === 1)) {
-				await new Promise((r) => setTimeout(r, 0));
-				launchMatchPrefetchIfPending();
-			}
 			continue;
 		}
 		if (st !== 1) {
@@ -2673,6 +3267,7 @@ async function serveLoop() {
 						if (rec.bmap[b] !== 1) { allOnDisk = false; break; }
 					}
 					if (!allOnDisk) {
+						await fetchForeground(fileId, entry, rec, firstBlk, lastBlk);
 						if (rec.noDiskCache || opfsSparseQuotaTight) {
 							const n = serveSparseRam(fileId, entry, rec, offset, clamped);
 							if (n < 0) {
@@ -2861,6 +3456,9 @@ async function serveLoop() {
 }
 `;
 
+	// Written by tools/webperf/build_prefetch_sets.py from recorded sessions: positions (64 KiB block, count) only, no names and no content.
+	const PREFETCH_SETS = /*PREFETCH_SETS_BEGIN*/{"sizes":{"ambientstreams.big":57258662,"audio.big":389964738,"lang/englishaudio.big":517443862,"terrain.big":356737592,"textures0.big":35923222,"textures1.big":352128360,"textures2.big":490142126,"textures3.big":245867627,"textures4.big":121058389,"w3d.big":1050024230},"sets":{"boot":{"ambientstreams.big":[0,2],"audio.big":[0,6,4388,3,4429,3],"lang/englishaudio.big":[0,9],"terrain.big":[0,2],"textures0.big":[0,2,401,10,492,1],"textures1.big":[0,3,9,13,32,5],"textures2.big":[0,3,6219,22],"textures3.big":[0,2,2635,23],"textures4.big":[0,2],"w3d.big":[0,9,14858,3,14862,4]},"common":{"audio.big":[2041,2,2078,3,2085,1,2091,3,2848,7,5542,19,5724,7,5791,18],"terrain.big":[5352,2],"textures0.big":[345,1,350,2],"textures1.big":[3,6,2681,1,4914,1,4946,1,5068,2,5123,2,5167,1,5175,7,5239,2],"textures2.big":[845,2,1499,3,1519,4,1533,17,3379,2,3469,2,7400,1,7410,2],"textures3.big":[276,1,284,17,373,24,409,16,774,1,783,8,956,1,1066,2,1207,7,1376,1,1424,1,2622,1,3152,3,3603,1,3717,2],"textures4.big":[439,1],"w3d.big":[357,2,1923,2,4837,3,5107,4,5142,9,5161,5,5168,1,5235,10,5290,5,5305,3,5530,4,5539,1,5541,4,5576,5,5586,4,5640,1,6098,2,6161,3,6229,8,6593,10,6608,1,6674,9,6761,2,6782,3,6795,10,6807,1,6904,2,7104,3,7127,3,7156,8,7166,1,7198,1,9696,5,9736,10,9747,1,9841,14,10098,8,10107,1,10130,7,10171,1,10197,5,10206,1,10366,6,10428,1,10437,3,10454,7,10464,2,10490,6,10501,1,10504,5,10515,5,10522,1,10557,14,10585,4,10604,11,10622,8,10633,2,10664,19,10688,1,12082,1,12271,5,12313,3,12462,1,12467,5,12680,5,12705,2,12710,2,12721,3,12727,1,12729,3,13103,2,13112,2,13117,4,13200,3,13204,1,13301,1,13455,2,13476,1,13478,2,13631,1,13658,1,13662,1,13709,1,13731,1,14810,1,15663,1,16019,2]}}}/*PREFETCH_SETS_END*/;
+
 	const IDB_NAME = 'bfme2-web-fs';
 	const IDB_STORE = 'handles';
 	const IDB_KEY = 'bfme2-106';
@@ -2948,6 +3546,8 @@ async function serveLoop() {
 		bgWorkerUrl: null,
 		pendingBgLaunch: null,
 		bootComplete: false,
+		bgPrefetch: { state: 'idle', label: '' },
+		blkState: new Map(), // sparse fileId -> Uint8Array per 64 KiB block: 1 = local, 2 = asked for
 		matchPrefetch: { state: 'idle', label: '', pass: 1, doneBytes: 0, totalBytes: 0, elapsedMs: 0 },
 		bgState: { active: false, paused: false, done: false, quotaStopped: false, doneBytes: 0, totalBytes: 0, speedBps: 0, promotedFiles: 0, totalBgFiles: 0, currentFile: '' },
 		sab: null,
@@ -2971,6 +3571,8 @@ async function serveLoop() {
 		state.lruMap.clear();
 		state.wholeFiles.clear();
 		state.sparseIds.clear();
+		state.blkState.clear();
+		state.idByLowPath = null;
 	}
 
 	function stopBgWorker() {
@@ -3072,7 +3674,7 @@ async function serveLoop() {
 			}
 		};
 		w.onerror = () => { stopBgWorker(); };
-		w.postMessage({ type: 'start', sab: state.sab, jobs: bgJobs, baseBytes, totalBytes });
+		w.postMessage({ type: 'start', sab: state.sab, jobs: bgJobs, baseBytes, totalBytes, lanes: state.lanes });
 		const btn = document.getElementById('bfme2-bg-cache-btn');
 		if (btn && !btn._bfme2Wired) {
 			btn._bfme2Wired = true;
@@ -3164,6 +3766,14 @@ async function serveLoop() {
 					if (m.totalBytes > 0) {
 						console.log(`BFME2WebFS match prefetch pass ${state.matchPrefetch.pass} (${state.matchPrefetch.label || 'match'}): ${(m.downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB in ${m.elapsedMs} ms`);
 					}
+				} else if (ev.data && ev.data.type === 'blk-ready') {
+					markBlocks(ev.data.fileId, ev.data.first, ev.data.last, 1);
+				} else if (ev.data && ev.data.type === 'prefetch-bg-done') {
+					const m = ev.data;
+					state.bgPrefetch.state = 'done';
+					if (m.totalBytes > 0) {
+						console.log(`BFME2WebFS background prefetch (${state.bgPrefetch.label}): ${(m.downloadedBytes / 1048576).toFixed(1)} / ${(m.totalBytes / 1048576).toFixed(1)} MiB in ${(m.elapsedMs / 1000).toFixed(1)}s`);
+					}
 				} else if (ev.data && ev.data.type === 'bg-promoted') {
 					const pid = ev.data.fileId;
 					state.sparseIds.delete(pid);
@@ -3194,9 +3804,76 @@ async function serveLoop() {
 				sab: state.sab,
 				mode: mode,
 				files: workerFiles,
+				lanes: mode === 'opfs' ? state.lanes : null,
 				preloadSyncOpfs: IS_WEBKIT_ENGINE,
 			});
 		});
+	}
+
+	function markBlocks(fileId, first, last, value) {
+		const entry = state.entries[fileId];
+		if (!entry || !state.sparseIds.has(fileId)) return;
+		let map = state.blkState.get(fileId);
+		if (!map) {
+			map = new Uint8Array(Math.ceil(entry.size / SPARSE_BLOCK_BYTES));
+			state.blkState.set(fileId, map);
+		}
+		map.fill(value, first, last + 1);
+	}
+
+	function fileIdByPath(path) {
+		if (!state.idByLowPath) {
+			state.idByLowPath = new Map();
+			for (let i = 0; i < state.entries.length; i++) state.idByLowPath.set(state.entries[i].path.toLowerCase(), i);
+		}
+		const rel = String(path || '').replace(/\\/g, '/').replace(/^\/bfme2\//, '').replace(/^\/+/, '').toLowerCase();
+		return state.idByLowPath.get(rel);
+	}
+
+	// [[archive, offset, size], ...] and the names of PREFETCH_SETS lists -> the sparse archives' blocks for the I/O worker
+	function prefetchItems(ranges, setNames) {
+		const blkSets = new Map();
+		const add = (fid, first, last) => {
+			if (fid === undefined || !state.sparseIds.has(fid)) return;
+			let set = blkSets.get(fid);
+			if (!set) { set = new Set(); blkSets.set(fid, set); }
+			for (let b = first; b <= last; b++) set.add(b);
+		};
+		for (const r of ranges || []) {
+			if (!Array.isArray(r) || r.length < 3) continue;
+			const off = Number(r[1]);
+			const sz = Number(r[2]);
+			if (!Number.isFinite(off) || !Number.isFinite(sz) || sz <= 0) continue;
+			add(fileIdByPath(r[0]), Math.floor(off / SPARSE_BLOCK_BYTES), Math.floor((off + sz - 1) / SPARSE_BLOCK_BYTES));
+		}
+		for (const name of setNames || []) {
+			for (const [rel, runs] of Object.entries(PREFETCH_SETS.sets[name] || {})) {
+				const fid = fileIdByPath(rel);
+				// the lists hold positions: they only fit the archive they were recorded with
+				if (fid === undefined || state.entries[fid].size !== PREFETCH_SETS.sizes[rel]) continue;
+				for (let i = 0; i + 1 < runs.length; i += 2) add(fid, runs[i], runs[i] + runs[i + 1] - 1);
+			}
+		}
+		const items = [];
+		for (const [fid, set] of blkSets.entries()) items.push({ fileId: fid, blocks: Array.from(set).sort((a, b) => a - b) });
+		return items;
+	}
+
+	function postToWorker(msg) {
+		state.worker.postMessage(msg);
+		Atomics.add(state.ctrl, 12, 1); // doorbell: serveLoop yields until the message is in
+		Atomics.notify(state.ctrl, 0);
+	}
+
+	function startBackgroundPrefetch(label, ranges, setNames, parallel) {
+		const items = state.worker && state.sparseIds.size > 0 ? prefetchItems(ranges, setNames) : [];
+		if (items.length === 0) {
+			state.bgPrefetch.state = 'done';
+			return false;
+		}
+		state.bgPrefetch = { state: 'running', label: label };
+		postToWorker({ type: 'prefetch-bg', items, parallel: parallel || 3 });
+		return true;
 	}
 
 	function workerReadSync(fileId, offset, reqLen) {
@@ -3218,6 +3895,7 @@ async function serveLoop() {
 			throw new Error('BFME2WebFS worker read failed (fileId=' + fileId + ', offset=' + offset + ', len=' + clamped + ')');
 		}
 		state.stats.bytesFromWorker += got;
+		if (got > 0 && state.sparseIds.has(fileId)) markBlocks(fileId, Math.floor(offset / SPARSE_BLOCK_BYTES), Math.floor((offset + got - 1) / SPARSE_BLOCK_BYTES), 1);
 		return got;
 	}
 
@@ -3702,9 +4380,35 @@ async function serveLoop() {
 		return false;
 	}
 
+	// The same proxy on Cloudflare's other HTTPS ports: every port is a connection of its own (see
+	// remoteNetFactory). A port that does not answer in time (a firewall) is not used; ?lanes=1 turns it off.
+	async function probeLanes(base) {
+		const max = Number(new URLSearchParams(window.location.search).get('lanes') || 4);
+		const lanes = [base];
+		const url = new URL(base);
+		if (url.protocol !== 'https:' || url.port || !(max > 1)) return lanes;
+		const found = await Promise.all([8443, 2053, 2083].slice(0, max - 1).map(async (port) => {
+			const alt = new URL(base);
+			alt.port = String(port);
+			const ac = new AbortController();
+			const timer = setTimeout(() => ac.abort(), 1500);
+			try {
+				const r = await fetch(alt.toString(), { mode: 'cors', cache: 'no-store', signal: ac.signal });
+				const j = r.ok ? await r.json() : null;
+				return j && j.chunkGet ? alt.toString() : null;
+			} catch (_) {
+				return null;
+			} finally {
+				clearTimeout(timer);
+			}
+		}));
+		return lanes.concat(found.filter(Boolean));
+	}
+
 	async function syncRemoteToOpfsAndActivate(manifest, filesBaseUrl, fullDownload, enableBgPreload) {
 		const base = filesBaseUrl.replace(/\/+$/, '') + '/';
 		const chunkGet = await probeChunkGetSupport(base);
+		state.lanes = chunkGet ? await probeLanes(base) : null;
 		const entries = [];
 		const workerFiles = [];
 		const dlJobs = [];
@@ -3739,7 +4443,7 @@ async function serveLoop() {
 			const downloadWhole = !isUnusedDesktopFile(rel) && (fullDownload || isQuickBootCoreFile(rel, f.size));
 			if (downloadWhole) {
 				workerFiles.push({ opfsName: opfsName, size: f.size, sparse: false });
-				dlJobs.push({ path: rel, size: f.size, mtime: f.mtime || DEFAULT_MTIME_MS, urls: urls });
+				dlJobs.push({ path: rel, size: f.size, mtime: f.mtime || DEFAULT_MTIME_MS, urls: urls, rels: hasParts ? partRelsEncoded : [relEncoded], partSize: hasParts ? f.partSize : 0 });
 			} else {
 				workerFiles.push({
 					opfsName: opfsName,
@@ -3754,7 +4458,7 @@ async function serveLoop() {
 					partSize: hasParts ? f.partSize : 0,
 				});
 				if (!isUnusedDesktopFile(rel) && f.size > 0) {
-					bgCandidates.push({ fileId: id, path: rel, size: f.size, mtime: f.mtime || DEFAULT_MTIME_MS, urls: urls });
+					bgCandidates.push({ fileId: id, path: rel, size: f.size, mtime: f.mtime || DEFAULT_MTIME_MS, urls: urls, rels: hasParts ? partRelsEncoded : [relEncoded], partSize: hasParts ? f.partSize : 0 });
 				}
 				if (rel.toLowerCase().endsWith('.big') && f.size > 0) {
 					const hdrBytes = Math.min(f.size, BIG_HEADER_PREFETCH_BYTES);
@@ -3813,6 +4517,7 @@ async function serveLoop() {
 					const m = ev.data;
 					if (!m) return;
 					if (m.type === 'progress') {
+						state.netStats = m.net || '';
 						const pct = m.totalBytes > 0 ? (m.doneBytes / m.totalBytes) * 100 : 100;
 						const doneMiB = (m.doneBytes / (1024 * 1024)).toFixed(1);
 						const totMiB = (m.totalBytes / (1024 * 1024)).toFixed(1);
@@ -3835,14 +4540,14 @@ async function serveLoop() {
 						});
 					} else if (m.type === 'done') {
 						fullOpfsNames = m.fullOpfsNames || {};
-						console.log(`BFME2WebFS OPFS sync complete (${fullDownload ? 'full' : 'quick'}, chunkGet=${chunkGet}): ${m.totalFiles} items (${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB, cached=${(m.cachedBytes / (1024 * 1024)).toFixed(1)} MiB, fullCached=${Object.keys(fullOpfsNames).length})`);
+						console.log(`BFME2WebFS OPFS sync complete (${fullDownload ? 'full' : 'quick'}, chunkGet=${chunkGet}): ${m.totalFiles} items (${(m.totalBytes / (1024 * 1024)).toFixed(1)} MiB, cached=${(m.cachedBytes / (1024 * 1024)).toFixed(1)} MiB, fullCached=${Object.keys(fullOpfsNames).length}, connections=${state.lanes ? state.lanes.length : 1}, moved=${m.moves || 0})`);
 						resolve();
 					} else if (m.type === 'error') {
 						reject(new Error(m.message || L('OPFS indirme hatası', 'OPFS download error')));
 					}
 				};
 				dlWorker.onerror = (err) => reject(new Error(err.message || L('OPFS Worker hatası', 'OPFS Worker error')));
-				dlWorker.postMessage({ type: 'sync', jobs: dlJobs, headerJobs: headerJobs });
+				dlWorker.postMessage({ type: 'sync', jobs: dlJobs, headerJobs: headerJobs, lanes: state.lanes });
 			});
 		} finally {
 			dlWorker.terminate();
@@ -3869,6 +4574,8 @@ async function serveLoop() {
 
 		await startWorker('opfs', workerFiles);
 		state.sparseIds.clear();
+		state.blkState.clear();
+		state.idByLowPath = null;
 		for (let i = 0; i < workerFiles.length; i++) {
 			if (workerFiles[i].sparse && !isUnusedDesktopFile(entries[i].path)) state.sparseIds.add(i);
 		}
@@ -3882,6 +4589,11 @@ async function serveLoop() {
 		state.ready = entries.length > 0;
 		state.lastError = '';
 		state.generation++;
+		// The menu's pictures, models and music, before the engine asks for them on the main thread
+		if (startBackgroundPrefetch('boot', [], ['boot'], 6)) {
+			const until = performance.now() + 8000;
+			while (state.bgPrefetch.state === 'running' && performance.now() < until) await new Promise((res) => setTimeout(res, 50));
+		}
 		console.log(`BFME2WebFS ready (${state.source}): ${entries.length} files (${bigCount} .big, boot=${(bootBytes / (1024 * 1024)).toFixed(1)} MiB, sparseRemaining=${state.sparseIds.size}, chunkGet=${chunkGet})`);
 
 		// Queue silent low-priority background preloader for remaining sparse archives (starts right after
@@ -3903,6 +4615,7 @@ async function serveLoop() {
 	}
 
 	async function connectRemoteUrl(rawInput, savePref) {
+		window.BFME2Shaders.start(); // the archives and the engine download now: time to compile in
 		const pickBtn = document.getElementById('bfme2-pick-dir-btn');
 		const reconnBtn = document.getElementById('bfme2-reconnect-btn');
 		const remoteBtn = document.getElementById('bfme2-remote-btn');
@@ -4361,37 +5074,7 @@ async function serveLoop() {
 					return false;
 				}
 				const spec = typeof specJson === 'string' ? JSON.parse(specJson) : specJson;
-				const rawRanges = Array.isArray(spec && spec.ranges) ? spec.ranges : [];
-				if (rawRanges.length === 0) {
-					state.matchPrefetch.state = 'done';
-					return false;
-				}
-				// Map relative archive paths (e.g. "W3D.big") to fileIds and deduplicate 64 KiB block indices
-				const idByLowPath = new Map();
-				for (let i = 0; i < state.entries.length; i++) {
-					idByLowPath.set(state.entries[i].path.toLowerCase(), i);
-				}
-				const blkSets = new Map();
-				for (let i = 0; i < rawRanges.length; i++) {
-					const r = rawRanges[i];
-					if (!Array.isArray(r) || r.length < 3) continue;
-					const rel = String(r[0] || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
-					const off = Number(r[1]);
-					const sz = Number(r[2]);
-					if (!rel || !Number.isFinite(off) || !Number.isFinite(sz) || sz <= 0) continue;
-					const fid = idByLowPath.get(rel);
-					if (fid === undefined || !state.sparseIds.has(fid)) continue;
-					let set = blkSets.get(fid);
-					if (!set) { set = new Set(); blkSets.set(fid, set); }
-					const firstB = Math.floor(off / SPARSE_BLOCK_BYTES);
-					const lastB = Math.floor((off + sz - 1) / SPARSE_BLOCK_BYTES);
-					for (let b = firstB; b <= lastB; b++) set.add(b);
-				}
-				const items = [];
-				for (const [fid, set] of blkSets.entries()) {
-					const arr = Array.from(set).sort((a, b) => a - b);
-					if (arr.length > 0) items.push({ fileId: fid, blocks: arr });
-				}
+				const items = prefetchItems(spec && spec.ranges, spec && spec.sets);
 				if (items.length === 0) {
 					state.matchPrefetch.state = 'done';
 					return false;
@@ -4404,15 +5087,50 @@ async function serveLoop() {
 					totalBytes: 0,
 					elapsedMs: 0,
 				};
-				state.worker.postMessage({ type: 'prefetch-match', items });
-				Atomics.store(state.ctrl, 12, 1);
-				Atomics.notify(state.ctrl, 0);
+				postToWorker({ type: 'prefetch-match', items });
 				return true;
 			} catch (err) {
 				console.warn('BFME2WebFS startMatchPrefetch error:', err);
 				state.matchPrefetch.state = 'done';
 				return false;
 			}
+		},
+		startBackgroundPrefetch(specJson) {
+			try {
+				const spec = JSON.parse(specJson);
+				return startBackgroundPrefetch(String(spec.label || ''), spec.ranges, spec.sets);
+			} catch (err) {
+				console.warn('BFME2WebFS startBackgroundPrefetch error:', err);
+				state.bgPrefetch.state = 'done';
+				return false;
+			}
+		},
+		getBackgroundPrefetchState() {
+			return state.bgPrefetch.state;
+		},
+		// True when these bytes of an archive are local; otherwise (unless request is false) their download starts and the caller asks again later.
+		rangeReady(path, offset, size, request) {
+			const fid = fileIdByPath(path);
+			if (fid === undefined || !state.worker || !state.sparseIds.has(fid) || size <= 0) return true;
+			const first = Math.floor(offset / SPARSE_BLOCK_BYTES);
+			const last = Math.floor((offset + size - 1) / SPARSE_BLOCK_BYTES);
+			const map = state.blkState.get(fid);
+			const want = [];
+			let ready = true;
+			for (let b = first; b <= last; b++) {
+				const v = map ? map[b] : 0;
+				if (v !== 1) ready = false;
+				if (v === 0) want.push(b);
+			}
+			if (want.length > 0 && request !== false) {
+				for (const b of want) markBlocks(fid, b, b, 2);
+				postToWorker({ type: 'want', fileId: fid, blocks: want });
+				setTimeout(() => { // a failed download may be asked for again
+					const m = state.blkState.get(fid);
+					if (m) for (const b of want) if (m[b] === 2) m[b] = 0;
+				}, 15000);
+			}
+			return ready;
 		},
 		getMatchPrefetchState() {
 			return state.matchPrefetch.state || 'idle';
@@ -4423,7 +5141,9 @@ async function serveLoop() {
 		},
 		refreshBgUI: updateBgCacheUI,
 		notifyBootComplete() {
+			window.BFME2Shaders.booted();
 			state.bootComplete = true;
+			startBackgroundPrefetch('common', [], ['boot', 'common']); // what every match reads, while the player is in the menus
 			if (state.pendingBgLaunch) {
 				const p = state.pendingBgLaunch;
 				state.pendingBgLaunch = null;
@@ -6663,6 +7383,7 @@ const engine = new Engine(GODOT_CONFIG);
 					error: swWarn,
 				});
 			}
+			window.BFME2Shaders.start();
 			engine.startGame({
 				'onPrint': function (text) {
 					console.log(text);

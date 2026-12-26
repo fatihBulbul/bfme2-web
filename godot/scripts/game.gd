@@ -306,6 +306,8 @@ var _check := false
 var _print_report := false
 var _map_key := DEFAULT_MAP
 var _faction := "FactionMen"
+var _load_hold := PackedStringArray() # --load-hold=<ms>[:silent]: a slow loader in a multiplayer test (silent: the others do not hear it)
+var _ai_faction := "" # --ai-faction=: the AI slots' faction in a scripted run (tools/webperf: one recording per faction)
 var _ai := 3
 var _color := -1
 var _advance := 3.0
@@ -1010,6 +1012,10 @@ func _ready() -> void:
 			_map_key = arg.substr(6)
 		elif arg.begins_with("--faction="):
 			_faction = arg.substr(10)
+		elif arg.begins_with("--load-hold="):
+			_load_hold = arg.substr(12).split(":")
+		elif arg.begins_with("--ai-faction="):
+			_ai_faction = arg.substr(13)
 		elif arg.begins_with("--ai="):
 			_ai = int(arg.substr(5))
 		elif arg.begins_with("--opponents="):
@@ -1450,6 +1456,14 @@ func _fail(message: String) -> void:
 		Release.fatal(message) # lane RELEASE-1: a message box naming the session log, then quit
 
 
+## Platform/Port: the browser's main thread is the engine's: between two long steps of the start it gets a few frames, so that they are
+## not one long block (the browser's "Page Unresponsive" on a slow machine). Nothing on other platforms.
+func _web_breathe() -> void:
+	if OS.has_feature("web"):
+		for i in 2:
+			await get_tree().process_frame
+
+
 func _boot() -> void:
 	if not ClassDB.class_exists("AptMenuPlayer") or not ClassDB.class_exists("GameWorld"):
 		_fail("the openbfme extension is not loaded (or too old); " + Release.extension_hint())
@@ -1483,6 +1497,7 @@ func _boot() -> void:
 	if _fs.is_bfme1():
 		DisplayServer.window_set_title("OpenBFME — BFME1")
 		if _options_file.is_empty(): _options_file = "user://bfme1-Options.ini"
+	await _web_breathe()
 	_world = ClassDB.instantiate("GameWorld")
 	_world.name = "GameWorld"
 	add_child(_world)
@@ -1493,6 +1508,7 @@ func _boot() -> void:
 		return
 	if not _boot_audio():
 		return
+	await _web_breathe()
 	await _play_intro_movies() # lane CAMP-2
 	_shell = ClassDB.instantiate("AptMenuPlayer")
 	_shell.name = "Shell"
@@ -2419,6 +2435,8 @@ func _begin_game(message: Dictionary) -> void:
 	_shell_load_screen_push()
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("if (window.BFME2SetMatchLoading) window.BFME2SetMatchLoading(true);")
+		if not _net_state.is_empty() and _load_hold.size() < 2:
+			_web_net_loading()
 	# a few frames so the loading screen is on screen before the synchronous load starts
 	for i in 4:
 		await get_tree().process_frame
@@ -2451,6 +2469,14 @@ func _begin_game(message: Dictionary) -> void:
 		while rep.get("pending", false):
 			await get_tree().process_frame
 			rep = _world.step_staged_new_game()
+		# Platform/Port (Web): the shader programs still being compiled (shell.html, BFME2Shaders): waited for here, where the browser
+		# answers in between, and not one after another in the first frame the match is drawn in
+		var shaders_since := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - shaders_since < 120000 and int(JavaScriptBridge.eval("window.BFME2Shaders ? window.BFME2Shaders.pending() : 0")) > 0:
+			await get_tree().process_frame
+		while not _load_hold.is_empty() and Time.get_ticks_msec() - shaders_since < int(_load_hold[0]):
+			await get_tree().process_frame
+		print("GAME shaders: waited %d ms; %s" % [Time.get_ticks_msec() - shaders_since, str(JavaScriptBridge.eval("window.BFME2Shaders ? window.BFME2Shaders.stats() : 'none'"))])
 		JavaScriptBridge.eval("if (window.BFME2SetMatchLoading) window.BFME2SetMatchLoading(false);")
 	else:
 		rep = _world.start_new_game(opts)
@@ -2467,7 +2493,11 @@ func _begin_game(message: Dictionary) -> void:
 		_fail("start_new_game failed")
 		return
 	_world.visible = world_was_visible
+	if OS.has_feature("web"):
+		await get_tree().process_frame # the load's last step and the HUD's start in two frames: the browser answers in between
 	_enter_game(rep)
+	if OS.has_feature("web"):
+		_web_background_prefetch(_games_started)
 	if _online_spectate:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--caster-live-check="):
@@ -2647,11 +2677,12 @@ func _web_prefetch_match_assets() -> void:
 	if not OS.has_feature("web"):
 		return
 	var spec1: Dictionary = _world.collect_match_prefetch_spec()
+	JavaScriptBridge.eval("if (window.BFME2Shaders) window.BFME2Shaders.match(" + JSON.stringify(str(spec1.get("label", ""))) + ")")
 	var ranges1: Array = spec1.get("ranges", [])
 	if ranges1.is_empty():
 		return
 	var label: String = str(spec1.get("label", ""))
-	var payload1: String = JSON.stringify({"label": label, "pass": 1, "ranges": ranges1})
+	var payload1: String = JSON.stringify({"label": label, "pass": 1, "ranges": ranges1, "sets": ["common"]})
 	var started1 = JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.startMatchPrefetch(" + JSON.stringify(payload1) + ") : false")
 	if started1:
 		while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
@@ -2672,6 +2703,49 @@ func _web_prefetch_match_assets() -> void:
 			while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
 				await get_tree().process_frame
 	JavaScriptBridge.eval("if (window.BFME2WebFS && window.BFME2WebFS.hideMatchPrefetchBar) window.BFME2WebFS.hideMatchPrefetchBar();")
+
+
+## Platform/Port (Web): the other players hear this one while it downloads and loads (GameNetwork/NetGameSession.h, announceLoading)
+func _web_net_loading() -> void:
+	while _state == State.LOADING:
+		_world.net_loading()
+		await get_tree().create_timer(1.0).timeout
+
+
+## Platform/Port (Web): once the match runs, the rest of what its factions can bring (every condition state, animation and later unit) is downloaded in
+## the background, so the first look at it does not stop the game for a download. The engine never waits for this.
+func _web_background_prefetch(game_number: int) -> void:
+	if not _world.has_method("collect_match_prefetch_spec"):
+		return
+	for i in 120: # let the opening seconds settle first
+		await get_tree().process_frame
+	var running := func() -> bool: return _state == State.PLAYING and _games_started == game_number
+	if not running.call():
+		return
+	var t0 := Time.get_ticks_usec()
+	var spec: Dictionary = _world.collect_match_prefetch_spec(true)
+	print("GAME background prefetch: %d files, collected in %.1f ms" % [spec.get("ranges", []).size(), (Time.get_ticks_usec() - t0) / 1000.0])
+	if not await _web_background_download(str(spec.get("label", "")) + " models", spec.get("ranges", []), running):
+		return
+	var tex: Dictionary = _world.begin_match_texture_prefetch_scan()
+	while tex.get("pending", false):
+		await get_tree().process_frame
+		if not running.call():
+			return
+		tex = _world.step_match_texture_prefetch_scan(2)
+	await _web_background_download(str(spec.get("label", "")) + " textures", tex.get("ranges", []), running)
+
+
+func _web_background_download(label: String, ranges: Array, running: Callable) -> bool:
+	if ranges.is_empty():
+		return running.call()
+	var payload: String = JSON.stringify({"label": label, "ranges": ranges})
+	JavaScriptBridge.eval("window.BFME2WebFS && window.BFME2WebFS.startBackgroundPrefetch(" + JSON.stringify(payload) + ")")
+	while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getBackgroundPrefetchState() : 'done'")) == "running":
+		await get_tree().create_timer(0.5).timeout
+		if not running.call():
+			return false
+	return running.call()
 
 
 func _shell_load_screen_push() -> void:
@@ -3899,6 +3973,8 @@ func _auto_lobby_and_start() -> bool:
 		slots[0]["hero"] = _cah_hero_id # lane CAH-1: the Hero combo
 	for i in range(1, _opponents + 1):
 		slots.append({"slot": i, "state": _ai})
+		if not _ai_faction.is_empty():
+			slots[i]["faction"] = _ai_faction
 	for i in range(mini(_teams.size(), slots.size())): # lane QA-1: --teams
 		slots[i]["team"] = int(_teams[i])
 	if _play_script == "res://scripts/edainfactions1_player.gd":
@@ -4048,7 +4124,8 @@ func _auto_lobby_and_start() -> bool:
 		_save_named("gamemodes1-sandbox-lobby")
 	# the game starts from _process (take_new_game); wait for it, play, report
 	var waited := 0
-	while _state != State.PLAYING and _state != State.FAILED and waited < 900:
+	var wait_since := Time.get_ticks_msec() # on the web frames keep running while the match's files are fetched, so there the limit is a time
+	while _state != State.PLAYING and _state != State.FAILED and (waited < 900 or (OS.has_feature("web") and Time.get_ticks_msec() - wait_since < 180000)):
 		await get_tree().process_frame
 		waited += 1
 	if _state != State.PLAYING:
@@ -4059,9 +4136,19 @@ func _auto_lobby_and_start() -> bool:
 	return true
 
 
+func _print_frame_hashes() -> void:
+	var fh: Array = _world.get_frame_hashes()
+	var parts := PackedStringArray()
+	for pair in fh:
+		parts.append("%d:%08X" % [int(pair[0]), int(pair[1]) & 0xFFFFFFFF])
+	print("GAME NET frame hashes %d: %s" % [fh.size(), ",".join(parts)])
+
+
 func _auto_report() -> void:
 	var gs: Dictionary = _world.get_stats()
 	print("GAME ran %.1f s: logic frame %d, %d objects, hash %d" % [_advance, gs.frame, gs.objects, _world.get_state_hash()])
+	if _net_hash_every_frame:
+		_print_frame_hashes() # a run without a network, compared with another build's
 	var shell_report: Dictionary = _shell.get_shell_report()
 	print("GAME shell notes: ", JSON.stringify(shell_report.get("notes", {})))
 	for e in shell_report.get("errors", []):
@@ -6743,11 +6830,7 @@ func _net_tick() -> void:
 		print("GAME NET status: ", JSON.stringify(st))
 		if _net_hash_every_frame:
 			# Faz 4: every completed frame's { frame, hash } (GameWorld.get_frame_hashes), one line the two peers' logs are compared with
-			var fh: Array = _world.get_frame_hashes()
-			var parts := PackedStringArray()
-			for pair in fh:
-				parts.append("%d:%08X" % [int(pair[0]), int(pair[1]) & 0xFFFFFFFF])
-			print("GAME NET frame hashes %d: %s" % [fh.size(), ",".join(parts)])
+			_print_frame_hashes()
 		if _hud != null and _hud.has_method("beacon_state"): # lane CHAT-1: what this client saw of the chat and the beacons
 			print("GAME BEACON state: ", JSON.stringify(_hud.beacon_state()))
 			print("GAME CHAT stats: ", JSON.stringify(_world.net_chat_stats()), " lines ", JSON.stringify(_hud.message_lines_state().get("history", [])))

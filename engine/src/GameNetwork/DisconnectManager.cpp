@@ -1088,7 +1088,7 @@ std::vector<std::string> DisconnectManager::stopLines()
 		"DISCONNECTSCREENOFF, this peer's release or screen-off; RW 0x8D836B ignores any announcement at or below the known frame): here a screen goes off "
 		"when the silence ends, not when a frame runs, and with retail's rule a crash could freeze the game for good; a game whose packet router runs a "
 		"client without this rule still freezes that way (every player must update)",
-		"[S-4811] loading: OpenBFME's client sends nothing while it loads (RotWK's handles NETCOMMANDTYPE_PROGRESS), so a player still loading four times "
+		"[S-4811] loading: OpenBFME's desktop client sends nothing while it loads (RotWK's handles NETCOMMANDTYPE_PROGRESS; the browser's sends an empty packet every second, NetGameSession::announceLoading), so a player still loading four times "
 		"NetworkDisconnectTime after the others reach the start is silent to them: they leave the load screen (RW 0x62B385), the disconnect screen "
 		"opens and its bar can drop it",
 		"[S-4812] drop validation: OpenBFME refuses a DISCONNECTPLAYER the whole decision does not support (its target, its departed list, a frame its "

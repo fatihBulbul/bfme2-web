@@ -142,6 +142,7 @@ def main() -> int:
     parser.add_argument("--ice", default="off", choices=["off", "auto", "relay"], help="ICE/STUN mode: off (host-only), auto (public STUN + optional TURN), relay")
     parser.add_argument("--prefix", default="faz4-web", help="Output screenshot/log filename prefix")
     parser.add_argument("--frames", type=int, default=300)
+    parser.add_argument("--join-extra", default="", help="Extra game args for the joining peer, e.g. --load-hold=35000 (slow loader)")
     parser.add_argument("--seed", type=int, default=3826)
     parser.add_argument("--timeout", type=float, default=240.0)
     parser.add_argument("--evidence-dir", default="docs/evidence")
@@ -214,6 +215,8 @@ def main() -> int:
 
         host_args = f"--lan=host,--lan-players=2,--net-name=Aragorn,--seed={args.seed},--net-script,--net-frames={args.frames},--net-hash-every-frame,--net-overlay"
         join_args = f"--lan=join,--net-name=Legolas,--net-script,--net-frames={args.frames},--net-hash-every-frame,--net-overlay"
+        if args.join_extra:
+            join_args += "," + args.join_extra
 
         extra_qs = f"&ice={urllib.parse.quote(args.ice)}"
         if args.sig_url:

@@ -134,6 +134,8 @@ public:
 	};
 	Transport(UDP &socket, int localSlot, const Options &options);
 	~Transport() override; ///< lane ONLINE-2: in relay mode, says BYE to the relay
+	/// One empty packet to every peer: "still here", for a player whose session has not begun (NetGameSession::announceLoading)
+	void sendAlive();
 
 	// sendStart / receiveStart: the first sequence number of the records sent to / expected from the peer (0 in a game; a test uses others to cross the 32-bit wrap)
 	void setPeer(int slot, const NetAddress &address, std::uint32_t sendStart = 0, std::uint32_t receiveStart = 0);

@@ -271,7 +271,7 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("start_new_game", "options"), &GameWorld::start_new_game, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("begin_staged_new_game", "options"), &GameWorld::begin_staged_new_game, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("step_staged_new_game"), &GameWorld::step_staged_new_game);
-	ClassDB::bind_method(D_METHOD("collect_match_prefetch_spec"), &GameWorld::collect_match_prefetch_spec);
+	ClassDB::bind_method(D_METHOD("collect_match_prefetch_spec", "full"), &GameWorld::collect_match_prefetch_spec, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("collect_match_texture_prefetch_spec"), &GameWorld::collect_match_texture_prefetch_spec);
 	ClassDB::bind_method(D_METHOD("begin_match_texture_prefetch_scan"), &GameWorld::begin_match_texture_prefetch_scan);
 	ClassDB::bind_method(D_METHOD("step_match_texture_prefetch_scan", "max_ms"), &GameWorld::step_match_texture_prefetch_scan, DEFVAL(25));
@@ -390,6 +390,7 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("net_poll"), &GameWorld::net_poll);
 	ClassDB::bind_method(D_METHOD("net_online", "start_json"), &GameWorld::net_online); // lane ONLINE-2
 	ClassDB::bind_method(D_METHOD("net_profile_digest"), &GameWorld::net_profile_digest);
+	ClassDB::bind_method(D_METHOD("net_loading"), &GameWorld::net_loading);
 	ClassDB::bind_method(D_METHOD("net_begin", "options"), &GameWorld::net_begin, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("lan_strategic_begin", "living_world", "slot_of_player", "options"), &GameWorld::lan_strategic_begin, DEFVAL(Dictionary())); // WOTR2 milestone 8
 	ClassDB::bind_method(D_METHOD("lan_strategic_end"), &GameWorld::lan_strategic_end);
@@ -5220,6 +5221,14 @@ void GameWorld::lan_war_battle_end()
 		m_netStart = m_warStart;
 		m_netStarted = true;
 		m_warBattle = false;
+	}
+}
+
+void GameWorld::net_loading()
+{
+	if (m_netSocket && !m_netSession && !m_netStart.online)
+	{
+		NetGameSession::announceLoading(*m_netSocket, m_netStart);
 	}
 }
 

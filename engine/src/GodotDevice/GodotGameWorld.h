@@ -136,7 +136,7 @@ public:
 	// match's map (terrain tiles + props) and resolved player factions (units/buildings/heroes/models),
 	// plus a time-budgeted staged second pass scanning the prefetched W3D chunks for their exact DDS/TGA
 	// textures & skeletons without blocking the browser main thread.
-	Dictionary collect_match_prefetch_spec();
+	Dictionary collect_match_prefetch_spec(bool full = false);
 	Dictionary collect_match_texture_prefetch_spec();
 	Dictionary begin_match_texture_prefetch_scan();
 	Dictionary step_match_texture_prefetch_scan(int max_ms = 25);
@@ -615,6 +615,7 @@ public:
 	Dictionary online_war_map_begin(); // return from a battle only with a validated, fresh map ticket
 	bool net_is_online() const { return m_netStarted && m_netStart.online; }
 	String net_profile_digest() const;
+	void net_loading(); ///< Platform/Port: NetGameSession::announceLoading
 	Dictionary net_begin(const Dictionary &options);
 	// WOTR2 milestone 8 (step 2b): a LAN War of the Ring (lan_begin's start of a game mode 1): the strategic map's lockstep on the game socket, attached
 	// to `living_world` (a LivingWorldGame whose war started from the START's GameInfo); `slot_of_player`: the war's player i plays from lobby slot
