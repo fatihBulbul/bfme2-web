@@ -165,6 +165,7 @@ void Drawable::addEntry(DrawServices &services, const ThingTemplate::Nugget &nug
 				{
 					e.draw.reset(new W3DScriptedModelDraw(*data, services.drawAssets, services.random, &services.host, o));
 				}
+				m_waitingForAssets = m_waitingForAssets || e.draw->waitingForAssets();
 				e.animated = e.draw->needsAdvance(); // W3DScriptedModelDraw::needsAdvance: a blend runs whatever track 0's mode (S-090)
 				// the draw runtime's errors and stops are collected by DrawableManager (DrawEntry::draw->errors() / stops()), after the script hooks ran
 			}
@@ -241,6 +242,7 @@ void Drawable::setModelConditionFlags(const ModelConditionFlags &flags)
 		{
 			e.draw->setModelConditionFlags(flags);
 			e.animated = e.draw->needsAdvance();
+			m_waitingForAssets = m_waitingForAssets || e.draw->waitingForAssets();
 		}
 	}
 }
@@ -315,6 +317,10 @@ void Drawable::showSubObject(const std::string &name, bool visible, bool permane
 		// a draw module whose state shows no model has no sub object to hide: the same filter as MapObjectRuntime (only modules that show a model take
 		// the request; RW 0x672823 asks every module, a module without a render object does nothing). Lane RENDER-3: a PERMANENT request reaches every
 		// model draw: RW 0x4C3B25 records it by name without looking at the render object, and the next model shows it
+		if (e.draw && !permanent && e.draw->waitingForAssets())
+		{
+			m_waitingSubObjectOps.emplace_back(name, visible); // Platform/Port (Web): the new model would drop the record; said again once it is there
+		}
 		if (!e.draw || (!permanent && e.draw->frame().model == nullptr))
 		{
 			continue;
@@ -385,8 +391,41 @@ void Drawable::flushModelConditions(bool hasWeaponTiming, int weaponTimingFrames
 	setModelConditionFlags(m_flags);
 }
 
+// Platform/Port (Web): the draws whose state waits for a download (W3DScriptedModelDraw::waitingForAssets) ask again.
+void Drawable::retryWaitingDraws(double elapsedMs)
+{
+	bool waiting = false;
+	for (DrawEntry &e : m_entries)
+	{
+		if (!e.draw || !e.draw->waitingForAssets())
+		{
+			continue;
+		}
+		if (e.draw->retryWaitingFlags(elapsedMs))
+		{
+			e.animated = e.draw->needsAdvance();
+			++m_changeCount;
+		}
+		waiting = waiting || e.draw->waitingForAssets();
+	}
+	m_waitingForAssets = waiting;
+	if (!waiting && !m_waitingSubObjectOps.empty())
+	{
+		std::vector<std::pair<std::string, bool>> ops;
+		ops.swap(m_waitingSubObjectOps);
+		for (const auto &op : ops)
+		{
+			showSubObject(op.first, op.second, false);
+		}
+	}
+}
+
 bool Drawable::advanceIsLocal() const
 {
+	if (m_waitingForAssets)
+	{
+		return false;
+	}
 	for (const DrawEntry &e : m_entries)
 	{
 		if (e.draw && e.animated && !e.draw->advanceIsLocal())
@@ -425,6 +464,10 @@ void Drawable::advanceAnimationLocal(double elapsedMs)
 void Drawable::advanceAnimation(double elapsedMs)
 {
 	m_services.host.setChunkName(m_template->getName());
+	if (m_waitingForAssets)
+	{
+		retryWaitingDraws(elapsedMs);
+	}
 	for (DrawEntry &e : m_entries)
 	{
 		if (e.draw && e.animated)

@@ -3,6 +3,7 @@
 #include "GameEngineDevice/Win32Device/Common/ArchiveHandle.h"
 #include "Common/PathIO.h"
 
+#include <atomic>
 #include <filesystem>
 #include <vector>
 
@@ -36,6 +37,9 @@ constexpr bool kCanProtect = true;
 #else
 constexpr bool kCanProtect = false;
 #endif
+
+std::atomic<ArchiveHandle::BeforeRead> g_beforeRead{ nullptr };
+thread_local bool t_callBeforeRead = false;
 
 Registry &registry()
 {
@@ -176,6 +180,11 @@ std::shared_ptr<ArchiveHandle> ArchiveHandle::open(const std::string &path, std:
 	h->m_protected = false; // an in-place overwrite cannot be prevented here (S-012)
 #endif
 	h->m_file = f;
+#ifdef __EMSCRIPTEN__
+	// Browser: a buffered fread also reads the 1 KiB after the bytes asked for. Where those belong to the next
+	// 64 KiB block and that block is not downloaded yet, the game stood still for a request nobody needs.
+	std::setvbuf(f, nullptr, _IONBF, 0);
+#endif
 	reg.handles.push_back(h);
 	return h;
 }
@@ -188,8 +197,23 @@ ArchiveHandle::~ArchiveHandle()
 	}
 }
 
+void ArchiveHandle::setBeforeRead(BeforeRead hook)
+{
+	g_beforeRead.store(hook);
+}
+
+void ArchiveHandle::callBeforeReadOnThisThread(bool enabled)
+{
+	t_callBeforeRead = enabled;
+}
+
 bool ArchiveHandle::readAt(std::uint64_t offset, void *dst, size_t n)
 {
+	const BeforeRead hook = t_callBeforeRead ? g_beforeRead.load(std::memory_order_relaxed) : nullptr;
+	if (hook)
+	{
+		hook(m_path, offset, n);
+	}
 	std::lock_guard<std::mutex> lock(m_mutex);
 	if (seek64(m_file, offset) != 0)
 	{

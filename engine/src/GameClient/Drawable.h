@@ -403,6 +403,9 @@ private:
 	std::uint32_t m_customColors[3] = { 0u, 0u, 0u };
 	std::uint32_t m_customRevision = 0;
 	unsigned m_changeCount = 0;
+	void retryWaitingDraws(double elapsedMs);
+	bool m_waitingForAssets = false; ///< Platform/Port (Web): a draw waits for a download
+	std::vector<std::pair<std::string, bool>> m_waitingSubObjectOps;
 	bool m_drawsInMirror = false;
 	unsigned m_constructionLogicFrame = ~0u; ///< RENDER-2: the logic frame the cached construction percents were refreshed in
 	float m_geometryHeight = -1.0f;          ///< RENDER-2: RW 0xAD1920 of the template's shapes (computed on first use)

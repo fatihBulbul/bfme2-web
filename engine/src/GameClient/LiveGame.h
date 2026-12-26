@@ -277,6 +277,7 @@ public:
 	// lane RENDERWAIT-1: what every accessor of the live logic calls. Inside the render thread's client window (below) it returns at once: the worker holds
 	// between frames for the window. Elsewhere it is waitIdle (a blocking wait, logged by its site).
 	void holdLogic(const char *file = __builtin_FILE(), int line = __builtin_LINE()) const;
+	static bool someoneWaitsForLogic(); ///< a thread is inside waitIdle now (Platform/Port: the logic thread then does not wait for a download)
 	// ---- lane RENDERWAIT-1: the client window ----
 	// The render (main) thread never waits for a logic frame. It reads and commands the live logic only in a client window: from the start of a render frame
 	// (beginClientWindow, before any node's process) to the end of the frame's client work (endClientWindow, before the frame is drawn), and only while the

@@ -1,6 +1,7 @@
 // OpenBFME. GPL-3.0. See W3DDrawServices.h.
 
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DDrawServices.h"
+#include "Common/AsciiString.h"
 
 
 std::vector<std::string> W3DClientRandom::unverified() const
@@ -12,18 +13,47 @@ std::vector<std::string> W3DClientRandom::unverified() const
 		"(S-080), one patch site; a clean 2.01 most likely uses the carry generator (inference)." };
 }
 
+namespace
+{
+// RW 0x4BD4CE: the first "#(MODEL)" is replaced by the ModelAnimationPrefix
+std::string expandName(const std::string &rawName, const W3DAnimationLookup &lookup)
+{
+	const size_t macro = rawName.find("#(MODEL)");
+	return macro == std::string::npos ? rawName : rawName.substr(0, macro) + lookup.modelAnimationPrefix + rawName.substr(macro + 8);
+}
+}
+
+bool WW3DDrawAssets::animationReady(const W3DAnimationLookup &lookup)
+{
+	bool ready = true;
+	for (const std::string &rawName : lookup.names)
+	{
+		// the file a clip is read from is named after the text behind the first '.' of its registry name (WW3DAssetManager::Get_HAnim)
+		std::string stem = AsciiStringUtil::lowered(expandName(rawName, lookup));
+		if (lookup.skeleton.empty())
+		{
+			const size_t dot = stem.find('.');
+			stem = dot == std::string::npos ? stem : stem.substr(dot + 1);
+		}
+		if (stem.empty())
+		{
+			continue;
+		}
+		ready = m_assets.Stem_Ready(stem) && ready;
+		if (lookup.numbered && !lookup.skeleton.empty())
+		{
+			ready = m_assets.Stem_Ready(stem + std::to_string(lookup.number)) && ready;
+		}
+	}
+	return ready;
+}
+
 const HAnimClass *WW3DDrawAssets::animation(const W3DAnimationLookup &lookup, std::string *resolvedName, std::string *error)
 {
 	std::string lastError;
 	for (const std::string &rawName : lookup.names)
 	{
-		// RW 0x4BD4CE: the first "#(MODEL)" is replaced by the ModelAnimationPrefix
-		std::string name = rawName;
-		const size_t macro = name.find("#(MODEL)");
-		if (macro != std::string::npos)
-		{
-			name = name.substr(0, macro) + lookup.modelAnimationPrefix + name.substr(macro + 8);
-		}
+		const std::string name = expandName(rawName, lookup);
 		if (name.empty())
 		{
 			continue;

@@ -271,6 +271,11 @@ void PlacementGhostRenderer::drawIcon(size_t i, PlacementIcons::Icon &icon, Icon
 				view.inst->remove_instance(ev.instance);
 				ev.instance = -1;
 			}
+			if (!model.empty() && view.models.count(model) == 0 && !view.inst->modelReady(*f.modelName))
+			{
+				ev.modelName.clear(); // Platform/Port (Web): still downloaded, asked again next frame
+				continue;
+			}
 			ev.modelName = model;
 			ev.hiddenModel = nullptr;
 			ev.hidden.clear();

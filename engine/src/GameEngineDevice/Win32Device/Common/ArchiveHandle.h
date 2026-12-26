@@ -48,6 +48,11 @@ public:
 	// Atomic positional read of exactly n bytes; false on a short read.
 	bool readAt(std::uint64_t offset, void *dst, size_t n);
 
+	// Platform/Port (Web): called before a read, outside the lock, on the threads that asked for it (the logic thread waits there for a download).
+	using BeforeRead = void (*)(const std::string &path, std::uint64_t offset, size_t n);
+	static void setBeforeRead(BeforeRead hook);
+	static void callBeforeReadOnThisThread(bool enabled);
+
 	// Handles currently alive in this process (tests).
 	static size_t liveHandles();
 

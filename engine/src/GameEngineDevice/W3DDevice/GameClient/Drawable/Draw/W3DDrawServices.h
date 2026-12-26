@@ -13,7 +13,9 @@
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
 
 #include <cstdint>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -84,6 +86,14 @@ public:
 	virtual const RenderObjPrototype *model(const std::string &modelName, std::string *error) = 0;
 	// The first resolvable animation of the lookup; *resolvedName the registry name used. nullptr + *error when none exists.
 	virtual const HAnimClass *animation(const W3DAnimationLookup &lookup, std::string *resolvedName, std::string *error) = 0;
+	// Platform/Port (Web): while defers() a draw asks before it takes a new state and keeps its present look until the state's files are there, instead of
+	// stopping the whole game for their download (W3DScriptedModelDraw::setModelConditionFlags). On the desktop defers() is false and nothing is asked
+	virtual bool defers() const { return false; }
+	virtual bool modelReady(const std::string &modelName) { (void)modelName; return true; }
+	virtual bool textureReady(const std::string &textureName) { (void)textureName; return true; }
+	virtual bool animationReady(const W3DAnimationLookup &lookup) { (void)lookup; return true; } // every clip the lookup may take
+
+	std::set<std::pair<const void *, const void *>> readyStates; ///< (model state, animation state) whose files were found ready once: they are loaded since
 };
 
 class WW3DDrawAssets : public W3DDrawAssets
@@ -92,6 +102,10 @@ public:
 	explicit WW3DDrawAssets(WW3DAssetManager &assets) : m_assets(assets) {}
 	const RenderObjPrototype *model(const std::string &modelName, std::string *error) override { return m_assets.Create_Render_Obj(modelName, error); }
 	const HAnimClass *animation(const W3DAnimationLookup &lookup, std::string *resolvedName, std::string *error) override;
+	bool defers() const override { return W3DGetAssetReadyHooks() != nullptr; }
+	bool modelReady(const std::string &modelName) override { return m_assets.Render_Obj_Ready(modelName); }
+	bool textureReady(const std::string &textureName) override { return m_assets.Texture_Ready(textureName); }
+	bool animationReady(const W3DAnimationLookup &lookup) override;
 
 private:
 	WW3DAssetManager &m_assets;

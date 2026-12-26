@@ -76,6 +76,8 @@ public:
 
 	// Builds the model (meshes, materials, MultiMeshes). Returns the model id, or -1; the report says why either way.
 	int64_t add_model(const String &model_name);
+	// Platform/Port (Web): false while files of a model not built yet are still downloaded (GodotDeferredAssets.h); always true elsewhere
+	bool modelReady(const std::string &name, const std::vector<TextureSwap> &swaps = {}) const;
 	Dictionary get_model_report(int64_t model) const;
 
 	// clip: "HIERARCHY.CLIP" or a clip name of the model's hierarchy; empty = bind pose. Returns the instance id or -1.

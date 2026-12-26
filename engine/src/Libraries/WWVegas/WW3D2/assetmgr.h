@@ -77,7 +77,21 @@ public:
 	// community PR #36: the source's model layout (W3D_Asset_Path): BFME1's flat art\w3d\ or BFME2's two-letter folders. From the source's own
 	// files, never a process flag: the simulation's asset manager (launch bones) reads through it (Sol review r2)
 	virtual bool FlatAssetLayout() const { return false; }
+	// Platform/Port (Web): whether the file / the texture of that name can be read without waiting for a download; asking for one that cannot starts its
+	// download (W3DAssetReadyHooks). Always true on the desktop. Only the client's draw modules ask (W3DDrawAssets::defers), never the simulation
+	virtual bool Ready(const std::string &path) const { (void)path; return true; }
+	virtual bool TextureReady(const std::string &name) const { (void)name; return true; }
 };
+
+// Platform/Port (Web): installed by the device layer while a match's client frame runs (GodotDevice/GodotDeferredAssets); null: everything is ready.
+// Main thread only.
+struct W3DAssetReadyHooks
+{
+	bool (*file)(ArchiveFileSystem &fs, const std::string &path) = nullptr;
+	bool (*texture)(ArchiveFileSystem &fs, const std::string &name) = nullptr;
+};
+void W3DSetAssetReadyHooks(const W3DAssetReadyHooks *hooks); // the caller keeps the object; null removes it
+const W3DAssetReadyHooks *W3DGetAssetReadyHooks();
 
 // The mounted retail archives (or any ArchiveFileSystem).
 class ArchiveW3DFileSource : public W3DFileSource
@@ -87,6 +101,8 @@ public:
 	bool Exists(const std::string &path) const override;
 	bool Read(const std::string &path, std::vector<std::uint8_t> &out, std::string *error) override;
 	bool FlatAssetLayout() const override { return Flat; } // isBfme1Data of the file system (Common/BfmeGame.h)
+	bool Ready(const std::string &path) const override;
+	bool TextureReady(const std::string &name) const override;
 
 private:
 	ArchiveFileSystem &Fs;
@@ -154,6 +170,12 @@ public:
 
 	// ZH Create_Render_Obj. The prototype is owned by the manager; nullptr + *error when the name is not registered.
 	const RenderObjPrototype *Create_Render_Obj(const std::string &name, std::string *error);
+
+	// Platform/Port (Web): whether Create_Render_Obj(name) / the lookup of a clip in the file `stem` would read only what is there already. A file that is
+	// not is asked for (W3DFileSource::Ready), all of them in one call where they are known; the answer turns true some frames later
+	bool Render_Obj_Ready(const std::string &name);
+	bool Stem_Ready(const std::string &stem);
+	bool Texture_Ready(const std::string &name) const { return Source.TextureReady(name); }
 
 	const std::vector<std::string> &Faults() const { return FaultList; } // files that failed to load, once each
 

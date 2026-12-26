@@ -646,6 +646,7 @@ add_library(openbfme SHARED
     src/GodotDevice/GodotPlacementGhost.cpp # BUILD-5
     ${OPENBFME_BLOBSHADOW1_DEVICE_SOURCES} # BLOBSHADOW-1
     src/GodotDevice/GodotPathfindView.cpp
+    src/GodotDevice/GodotDeferredAssets.cpp
     src/GodotDevice/GodotGameWorldPrewarm.cpp # PERF-4: client model prewarm, excluded from the sim audit
     # FX-1: FXLists and particle systems
     src/GodotDevice/GodotFXPlayer.cpp

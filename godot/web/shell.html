@@ -1019,6 +1019,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		window.BFME2SetMatchLoading = function (on) {
 			window.BFME2Shaders.loading(on);
 			window.__bfme2MatchLoading = Boolean(on);
+			if (on) window.BFME2DeferShaders = false; // the loading screen waits for its programs; game.gd allows it once the match is up
 			syncTicker();
 		};
 		window.BFME2SyncKeepAwake = syncTicker;
@@ -1233,6 +1234,10 @@ body.bfme2-in-game #bfme2-room:hover {
 	wrap('getProgramParameter', function (p, pname) {
 		if (p && p.bfme2As) {
 			const v = raw.getProgramParameter.call(this, p.bfme2As, pname);
+			if (pname === LINK_STATUS && v && p.bfme2Shaders) { // no more use for the texts it could have been made of
+				for (const sh of p.bfme2Shaders) delete sh.bfme2Held;
+				p.bfme2Shaders = null;
+			}
 			if (pname !== LINK_STATUS || v) return v;
 			raw.deleteProgram.call(this, p.bfme2As); // it did not link after all: the engine's own way, with its own error
 			p.bfme2As = null;
@@ -2541,6 +2546,7 @@ let lastSparseEndBlk = -1;
 let lastRamFileId = -1;
 let lastRamEndBlk = -1;
 let asyncJobs = 0; // running async downloads (match prefetch, background prefetch, wanted ranges): serveLoop must not block the thread meanwhile
+let wantJobs = 0; // files the running game waits for: the background prefetch leaves them the connection
 let matchJobs = 0; // match prefetches among them: the background prefetch waits for these
 let bgPrefetchGen = 0; // a newer background prefetch replaces the older one
 let sparseWriters = 0; // downloads writing into a sparse archive right now (promotion waits for them)
@@ -3144,7 +3150,7 @@ async function handleBgPrefetch(items, parallel) {
 			for (let w = 0; w < parallel; w++) {
 				workers.push((async () => {
 					while (nextIdx < col.runs.length && gen === bgPrefetchGen) {
-						if (matchJobs > 0) { await new Promise((r) => setTimeout(r, 200)); continue; }
+						if (matchJobs > 0 || wantJobs > 0) { await new Promise((r) => setTimeout(r, matchJobs > 0 ? 200 : 20)); continue; }
 						if (opfsSparseQuotaTight && sparseRamBlocks.size > SPARSE_RAM_MAX_BLOCKS * 0.95) return;
 						const got = await fetchRun(col.runs[nextIdx++]);
 						doneBytes += got;
@@ -3161,7 +3167,7 @@ async function handleBgPrefetch(items, parallel) {
 	}
 }
 
-// A sound or music file the game wants to play as soon as it is here.
+// A file the game wants as soon as it is here: a sound to play, the model or clips of a drawable's next state.
 async function handleWant(fileId, blocks) {
 	const entry = files[fileId];
 	if (!entry || mode !== 'opfs' || !opfsDir || blocks.length === 0) return;
@@ -3170,6 +3176,7 @@ async function handleWant(fileId, blocks) {
 		return;
 	}
 	beginAsyncJob();
+	wantJobs++;
 	try {
 		const rec = await getOpfsRec(fileId);
 		if (!rec) return;
@@ -3178,6 +3185,7 @@ async function handleWant(fileId, blocks) {
 		}
 		await Promise.all(missingRuns(fileId, entry, rec, blocks).map((r) => fetchRun(r)));
 	} finally {
+		wantJobs--;
 		endAsyncJob();
 	}
 }
@@ -3832,19 +3840,24 @@ async function serveLoop() {
 
 	// [[archive, offset, size], ...] and the names of PREFETCH_SETS lists -> the sparse archives' blocks for the I/O worker
 	function prefetchItems(ranges, setNames) {
-		const blkSets = new Map();
-		const add = (fid, first, last) => {
+		const blkSets = new Map(); // tier * 100000 + file -> blocks; ranges come in tier order (a 4th value: what the match needs first), a block counts once
+		const seen = new Set();
+		const add = (fid, first, last, tier = 0) => {
 			if (fid === undefined || !state.sparseIds.has(fid)) return;
-			let set = blkSets.get(fid);
-			if (!set) { set = new Set(); blkSets.set(fid, set); }
-			for (let b = first; b <= last; b++) set.add(b);
+			const key = tier * 100000 + fid;
+			let set = blkSets.get(key);
+			if (!set) { set = new Set(); blkSets.set(key, set); }
+			for (let b = first; b <= last; b++) {
+				const id = fid * 1000000 + b;
+				if (!seen.has(id)) { seen.add(id); set.add(b); }
+			}
 		};
 		for (const r of ranges || []) {
 			if (!Array.isArray(r) || r.length < 3) continue;
 			const off = Number(r[1]);
 			const sz = Number(r[2]);
 			if (!Number.isFinite(off) || !Number.isFinite(sz) || sz <= 0) continue;
-			add(fileIdByPath(r[0]), Math.floor(off / SPARSE_BLOCK_BYTES), Math.floor((off + sz - 1) / SPARSE_BLOCK_BYTES));
+			add(fileIdByPath(r[0]), Math.floor(off / SPARSE_BLOCK_BYTES), Math.floor((off + sz - 1) / SPARSE_BLOCK_BYTES), Number(r[3]) || 0);
 		}
 		for (const name of setNames || []) {
 			for (const [rel, runs] of Object.entries(PREFETCH_SETS.sets[name] || {})) {
@@ -3855,7 +3868,7 @@ async function serveLoop() {
 			}
 		}
 		const items = [];
-		for (const [fid, set] of blkSets.entries()) items.push({ fileId: fid, blocks: Array.from(set).sort((a, b) => a - b) });
+		for (const [key, set] of blkSets.entries()) if (set.size > 0) items.push({ fileId: key % 100000, blocks: Array.from(set).sort((a, b) => a - b) });
 		return items;
 	}
 
@@ -6577,6 +6590,11 @@ const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
 		GODOT_CONFIG.emscriptenPoolSize = 6;
 		GODOT_CONFIG.godotPoolSize = 3;
 		console.log(`BFME2Web: mid-tier thread pool active (cores=${hwCores}, mem=${devMemGB}GB, emscriptenPoolSize=6, godotPoolSize=3)`);
+	} else {
+		// Godot's own pool (4 by default) only culls here, the game has workers of its own: every thread is an instance
+		// of the engine in the browser (some 40 MB) whether it has work or not
+		GODOT_CONFIG.emscriptenPoolSize = 7;
+		GODOT_CONFIG.godotPoolSize = 2;
 	}
 	const rawArgs = params.get('args');
 	if (rawArgs) {

@@ -2502,6 +2502,7 @@ func _begin_game(message: Dictionary) -> void:
 	_enter_game(rep)
 	if OS.has_feature("web"):
 		_web_background_prefetch(_games_started)
+		_web_defer_shaders()
 	if _online_spectate:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--caster-live-check="):
@@ -2714,6 +2715,14 @@ func _web_net_loading() -> void:
 	while _state == State.LOADING:
 		_world.net_loading()
 		await get_tree().create_timer(1.0).timeout
+
+
+## Platform/Port (Web): from the match's fourth picture on, a shader program met for the first time is compiled by the browser while the game goes on
+## (tools/godot-patches/0002: what needs it is drawn a moment later); up to then the loading screen's own wait has it. Off again when a match loads (shell.html)
+func _web_defer_shaders() -> void:
+	for i in 3:
+		await get_tree().process_frame
+	JavaScriptBridge.eval("window.BFME2DeferShaders = true")
 
 
 ## Platform/Port (Web): once the match runs, the rest of what its factions can bring (every condition state, animation and later unit) is downloaded in
@@ -3561,7 +3570,7 @@ func _run_auto() -> void:
 		# lane PERF-1: fast forward (the logic frames due run as fast as the worker allows), then measure the late game at normal speed
 		var w0 := Time.get_ticks_msec()
 		_world.set_time_scale(_warp_scale)
-		while _world.get_frame() < int(_warp * 5.0):
+		while _world.get_presented_frame() < int(_warp * 5.0): # get_frame waits for the logic worker: every frame of the warp then stood still for it
 			await _step(30)
 		_world.set_time_scale(1.0)
 		print("GAME warp: logic frame %d after %.1f s (x%.1f)" % [_world.get_frame(), (Time.get_ticks_msec() - w0) / 1000.0, _warp_scale])
@@ -7412,6 +7421,8 @@ func _show_desync_box(dumps: Array) -> void:
 # lane PERF-1: the main thread's CPU time in ms (Linux: /proc/self/task/<pid>/schedstat, nanoseconds on the CPU; -1 elsewhere): a frame cost that other
 # processes' load does not inflate, readable with any build of the extension
 func _main_thread_cpu_ms() -> float:
+	if OS.has_feature("web"):
+		return -1.0 # no /proc: the failed look-up cost more than what it was to measure
 	var f := FileAccess.open("/proc/self/task/%d/schedstat" % OS.get_process_id(), FileAccess.READ)
 	if f == null:
 		return -1.0

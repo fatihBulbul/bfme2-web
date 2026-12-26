@@ -1,5 +1,5 @@
 // Gercek Windows (Parallels VM) olcumu: paketi yalnizca VM agina sunar, VM'de Edge'i temiz profil + --mute-audio ile acar,
-// sayfa gunlugunu/karelerini/uzun gorevlerini buraya yollar. node tools/webperf/win_vm_run.mjs --name w1 [--secs 60] [--query shaders=0] [--extra ...] [--boot 300] [--out dir] [--shaders 1: program kaynaklarini kaydet, build_shader_set.py icin]
+// sayfa gunlugunu/karelerini/uzun gorevlerini buraya yollar. node tools/webperf/win_vm_run.mjs --name w1 [--secs 60] [--query shaders=0] [--extra ...] [--boot 300] [--window 800,600] [--out dir] [--shaders 1: program kaynaklarini kaydet, build_shader_set.py icin]
 import http from 'http'; import fs from 'fs'; import path from 'path'; import os from 'os'; import { execFileSync, spawn } from 'child_process';
 const A = {}; for (let i = 2; i < process.argv.length; i += 2) A[process.argv[i].slice(2)] = process.argv[i + 1];
 const VM = A.vm || 'Windows 11 (1)', HOST = A.host || '10.211.55.2', name = A.name || 'win', out = A.out || os.tmpdir(), secs = Number(A.secs || 60);
@@ -38,10 +38,16 @@ const args = ['--auto', `--seed=${A.seed || 3826}`, `--opponents=${A.opp || 2}`,
 const url = `${origin}/?data=${encodeURIComponent(data)}${A.query ? '&' + A.query : ''}&args=${encodeURIComponent(args.join(','))}`;
 const prof = `C:\\Users\\Public\\bfme2perf-${name}-${Date.now()}`, edge = A.edge || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const ps = (c) => { try { return execFileSync('prlctl', ['exec', VM, '--current-user', 'powershell', '-NoProfile', '-EncodedCommand', Buffer.from("$ProgressPreference='SilentlyContinue';" + c, 'utf16le').toString('base64')], { encoding: 'utf8', timeout: 60000 }); } catch (e) { return 'HATA ' + e.message.slice(0, 300); } };
-console.log(ps(`Start-Process -FilePath '${edge}' -ArgumentList '--user-data-dir=${prof}','--no-first-run','--no-default-browser-check','--mute-audio','--start-maximized','--disable-features=CalculateNativeWinOcclusion','--unsafely-treat-insecure-origin-as-secure=${origin}','"${url}"'`).trim());
+const busy = ps(`$n=@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*bfme2perf-*' }).Count; "ACIK=$n"`);
+if (!/ACIK=0\b/.test(busy)) { console.log(`HATA: VM'de onceki olcumun tarayicisi acik ya da VM cevap vermiyor: ${busy.trim().slice(0, 200)}`); process.exit(1); }
+console.log(ps(`Start-Process -FilePath '${edge}' -ArgumentList '--user-data-dir=${prof}','--no-first-run','--no-default-browser-check','--mute-audio',${A.window ? `'--window-size=${A.window}'` : "'--start-maximized'"},'--disable-features=CalculateNativeWinOcclusion','--unsafely-treat-insecure-origin-as-secure=${origin}','"${url}"'`).trim());
 const t = Date.now(); while (!fatal && Date.now() - t < (inGame ? 1e9 : Number(A.boot || 300) * 1000) && !(inGame && rows.at(-1)[1] > inGame + secs)) { await new Promise((r) => setTimeout(r, 500)); if (inGame && Date.now() - last > 60000) { console.log('sayfa sustu'); break; } }
 try { execFileSync('prlctl', ['capture', VM, '--file', path.join(out, name + '.png')]); } catch {}
-ps(`Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${path.win32.basename(prof)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2; Remove-Item -Recurse -Force '${prof}'`);
+// Kapandigi dogrulanir: acik kalan bir test sekmesi (~1 GB) sonraki olcumu bozar.
+const base = path.win32.basename(prof), left = `@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${base}*' })`;
+let closed = false;
+for (let i = 0; i < 4 && !closed; i++) closed = /KALAN=0\b/.test(ps(`${left} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '${prof}'; "KALAN=$(${left}.Count)"`));
+if (!closed) { console.log(`HATA: ${base} tarayicisi kapanmadi; sonraki olcum gecersiz olur`); process.exitCode = 1; }
 fs.writeFileSync(path.join(out, name + '.json'), JSON.stringify({ name, inGame, fatal, rows, sh }));
 const L = rows.filter((r) => r[0] === 'T'), F = rows.filter((r) => r[0] === 'F' && inGame && r[1] > inGame);
 console.log(`== ${name}: oyunda ${inGame}s ${fatal || ''}\nyukleme bloklari (sn, ms): ${JSON.stringify(L.filter((r) => r[1] < (inGame || 1e9)).sort((a, b) => b[2] - a[2]).slice(0, 7).map((r) => r.slice(1)))}`);

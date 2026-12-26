@@ -22,6 +22,11 @@ PROFILES = ["high", "balanced", "fast"]
 FACTIONS = ["Men", "Elves", "Dwarves", "Isengard", "Mordor", "Wild", ""]  # oyunun Side adlari; sonuncu: irk belli degil
 START_MS = 5000  # macin ilk karesinden sonra bu ana kadar derlenenler "baslangic" sayilir
 
+# Motor (tools/godot-patches/0002) malzemelerin varsayilan uyarlamasini artik cizilmedikce derlemez; eski kayitlardan atilir
+DEFAULT = ["#define DISABLE_REFLECTION_PROBE", "#define USE_RADIANCE_MAP", "#define BASE_PASS", "#define APPLY_TONEMAPPING"]
+def is_default(src):
+    return [l for l in src.split("\n")[:80] if l.startswith("#define ")][:4] == DEFAULT
+
 files = [a for a in sys.argv[1:] if not a.startswith("--")]
 seen, start, copies, first = collections.Counter(), collections.Counter(), collections.Counter(), {}
 for f in files:
@@ -29,11 +34,14 @@ for f in files:
     bit = 1 << (PROFILES.index(m[1]) * len(FACTIONS) + FACTIONS.index(m[2] or ""))
     d = json.load(open(f))
     n = new = 0
+    before = sum(bool(src) and any(map(is_default, filter(None, src))) for _, _, src, _ in d["sh"]) > 10
     here = collections.Counter()  # motor ayni kaynaktan birden cok program kurabilir (ayni cikan iki malzeme)
     for i, (t, _, src, bound) in enumerate(d["sh"]):
         if src and len(src) == 2 and all(src) and not bound:
             v, fr = sorted(src, key=lambda t: "gl_Position" not in t)  # kayit baglama sirasindadir (motor: once fragment)
             assert "gl_Position" in v and "gl_Position" not in fr
+            if before and is_default(v):
+                continue
             # makineye bagli tek satir (rasterizer_canvas_gles3.cpp:2777): sayfa kendi degerini koyar
             k = tuple(re.sub(r"^#define MAX_LIGHTS 256$", "#define MAX_LIGHTS 64", x, flags=re.M) for x in (v, fr))
             n += 1

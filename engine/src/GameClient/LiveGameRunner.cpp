@@ -8,15 +8,19 @@
 
 #include "Common/NumericState.h"
 #include "GameClient/EndGame.h"
+#include "GameEngineDevice/Win32Device/Common/ArchiveHandle.h"
 #include "GameLogic/EconomySettings.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
 
 namespace
 {
+std::atomic<int> g_logicWaiters{ 0 };
+
 double secondsSince(const std::chrono::steady_clock::time_point &t0)
 {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -317,6 +321,11 @@ bool LiveGame::logicIdle() const
 	return m_work.empty() && !m_running;
 }
 
+bool LiveGame::someoneWaitsForLogic()
+{
+	return g_logicWaiters.load() > 0;
+}
+
 void LiveGame::waitIdle(const char *file, int line) const
 {
 	if (!m_threaded || std::this_thread::get_id() == m_workerId.load())
@@ -349,7 +358,9 @@ void LiveGame::waitIdle(const char *file, int line) const
 			}
 		}
 		const auto t0 = std::chrono::steady_clock::now();
+		g_logicWaiters.fetch_add(1);
 		m_pubCv.wait(lock, [this] { return (m_work.empty() && !m_running) || m_workerError; });
+		g_logicWaiters.fetch_sub(1);
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 		++m_blockingWaits;
 		m_blockingWaitMs += ms;
@@ -594,6 +605,7 @@ void LiveGame::stopWorker()
 void LiveGame::workerLoop()
 {
 	m_workerId.store(std::this_thread::get_id());
+	ArchiveHandle::callBeforeReadOnThisThread(true); // Platform/Port (Web): GodotDeferredAssets.cpp waitForDownload
 	for (;;)
 	{
 		WorkItem item;

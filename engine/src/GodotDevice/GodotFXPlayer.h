@@ -127,6 +127,7 @@ public:
 	// lane WEATHER-1 (C++ only): a particle texture through this player's cache (the snow manager's TextureAsset::Get is the particle texture loader,
 	// BFME2 0x00132D89); a name that does not resolve is the 1x1 white and is reported in get_stats().missing_textures
 	Ref<Texture2D> particleTexture(const std::string &name) { return loadTexture(name); }
+	std::vector<std::string> templateTextures() const; ///< every ParticleName of the particle system templates, in definition order, once
 
 protected:
 	static void _bind_methods();
@@ -158,6 +159,9 @@ private:
 		AABB lastAabb;
 	};
 	Ref<Texture2D> loadTexture(const std::string &name);
+	// Platform/Port (Web): true while the texture's file is still downloaded (GodotDeferredAssets.h): what shows it is left out until then, instead of
+	// the whole game waiting for it. Always false elsewhere.
+	bool textureWaits(const std::string &name) const;
 	// lane PERF-1 r2: a particle texture read and decoded (the 1x1 white for a name that does not resolve, `missing` = the report line), not cached
 	Ref<Texture2D> decodeTexture(const std::string &name, std::string &missing);
 	struct Preloaded

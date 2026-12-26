@@ -1,0 +1,439 @@
+diff --git a/drivers/gles3/rasterizer_scene_gles3.cpp b/drivers/gles3/rasterizer_scene_gles3.cpp
+index bf41012..c74f4a4 100644
+--- a/drivers/gles3/rasterizer_scene_gles3.cpp
++++ b/drivers/gles3/rasterizer_scene_gles3.cpp
+@@ -3681,6 +3681,26 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
+ 			}
+ 
+ 			if (prev_shader != shader || prev_variant != instance_variant || spec_constants != prev_spec_constants) {
++#ifdef WEB_ENABLED
++				{
++					// The lights that reach an instance come and go: without their programs it is drawn as before for the moment
++					constexpr uint64_t optional = SceneShaderGLES3::DISABLE_LIGHT_OMNI | SceneShaderGLES3::DISABLE_LIGHT_SPOT | SceneShaderGLES3::DISABLE_LIGHT_AREA | SceneShaderGLES3::DISABLE_REFLECTION_PROBE | SceneShaderGLES3::SECOND_REFLECTION_PROBE;
++					const bool instancing = instance_variant == SceneShaderGLES3::MODE_COLOR_INSTANCING || instance_variant == SceneShaderGLES3::MODE_DEPTH_INSTANCING;
++					int partner = -1;
++					RID partner_version;
++					if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_SHADOW) {
++						partner = instancing ? SceneShaderGLES3::MODE_COLOR_INSTANCING : SceneShaderGLES3::MODE_COLOR;
++						partner_version = surf->shader->version;
++					} else if constexpr (p_pass_mode == PASS_MODE_COLOR) {
++						partner = instancing ? SceneShaderGLES3::MODE_DEPTH_INSTANCING : SceneShaderGLES3::MODE_DEPTH;
++						partner_version = surf->shader_shadow->version;
++					}
++					constexpr uint64_t partner_mask = p_pass_mode == PASS_MODE_COLOR ? uint64_t(SceneShaderGLES3::RENDER_SHADOWS | SceneShaderGLES3::RENDER_SHADOWS_LINEAR) : uint64_t(SceneShaderGLES3::USE_ADDITIVE_LIGHTING);
++					if (!material_storage->shaders.scene_shader.version_ready(shader->version, instance_variant, spec_constants, optional, partner_version, partner, partner_mask, p_pass_mode == PASS_MODE_DEPTH)) {
++						break;
++					}
++				}
++#endif
+ 				bool success = material_storage->shaders.scene_shader.version_bind_shader(shader->version, instance_variant, spec_constants);
+ 				if (!success) {
+ 					break;
+@@ -3952,7 +3972,11 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
+ 				bool uses_format_2d = inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH_FORMAT_2D;
+ 				bool has_color_or_custom_data = (inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH_HAS_COLOR) || (inst->flags_cache & INSTANCE_DATA_FLAG_MULTIMESH_HAS_CUSTOM_DATA);
+ 				// Current data multimesh vertex attrib data begins at index 12.
++#ifdef WEB_ENABLED
++				mesh_storage->multimesh_vertex_attrib_setup_cached(vertex_array_gl, instance_buffer, stride, uses_format_2d, has_color_or_custom_data);
++#else
+ 				mesh_storage->multimesh_vertex_attrib_setup(instance_buffer, stride, uses_format_2d, has_color_or_custom_data, 12);
++#endif
+ 
+ 				if (p_pass_mode == PASS_MODE_MOTION_VECTORS) {
+ 					GLuint prev_instance_buffer = 0;
+@@ -4007,12 +4031,14 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
+ 				}
+ 			}
+ 
++#ifndef WEB_ENABLED // BFME2-WEB: stays set in the VAO, see multimesh_vertex_attrib_setup_cached().
+ 			if (inst->instance_count > 0) {
+ 				glDisableVertexAttribArray(12);
+ 				glDisableVertexAttribArray(13);
+ 				glDisableVertexAttribArray(14);
+ 				glDisableVertexAttribArray(15);
+ 			}
++#endif
+ 		}
+ 		if constexpr (p_pass_mode == PASS_MODE_COLOR) {
+ 			if (uses_additive_lighting && !p_render_data->transparent_bg) {
+diff --git a/drivers/gles3/shader_gles3.cpp b/drivers/gles3/shader_gles3.cpp
+index 4fe333e..09de446 100644
+--- a/drivers/gles3/shader_gles3.cpp
++++ b/drivers/gles3/shader_gles3.cpp
+@@ -39,6 +39,11 @@
+ 
+ #ifndef WEB_ENABLED
+ #include "core/io/file_access.h"
++#else
++#include "core/config/engine.h"
++
++#include <emscripten/em_asm.h>
++#include <emscripten/html5_webgl.h>
+ #endif
+ 
+ static String _mkid(const String &p_id) {
+@@ -466,6 +471,9 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
+ 
+ 	_get_uniform_locations(spec, p_version);
+ 
++#ifdef WEB_ENABLED
++	_drop_shaders(spec);
++#endif
+ 	spec.ok = true;
+ }
+ 
+@@ -698,10 +706,157 @@ void ShaderGLES3::_clear_version(Version *p_version) {
+ 	}
+ 
+ 	p_version->variants.clear();
++#ifdef WEB_ENABLED
++	p_version->pending = 0;
++#endif
+ }
+ 
++#ifdef WEB_ENABLED
++#ifndef GL_COMPLETION_STATUS_KHR
++#define GL_COMPLETION_STATUS_KHR 0x91B1
++#endif
++
++bool ShaderGLES3::_may_defer() {
++	static const bool parallel = emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "KHR_parallel_shader_compile");
++	return parallel && EM_ASM_INT({ return typeof window !== 'undefined' && window.BFME2DeferShaders ? 1 : 0; });
++}
++
++void ShaderGLES3::_start_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization) {
++	spec.id = glCreateProgram();
++	spec.ok = false;
++	GLuint shaders[STAGE_TYPE_MAX];
++	for (int stage = 0; stage < STAGE_TYPE_MAX; stage++) {
++		StringBuilder builder;
++		_build_variant_code(builder, p_variant, p_version, StageType(stage), p_specialization);
++		CharString cs = builder.as_string().utf8();
++		const char *cstr = cs.ptr();
++		GLint cstr_len = cs.length();
++		shaders[stage] = glCreateShader(stage == STAGE_TYPE_VERTEX ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER);
++		glShaderSource(shaders[stage], 1, &cstr, &cstr_len);
++		glCompileShader(shaders[stage]);
++	}
++	spec.vert_id = shaders[STAGE_TYPE_VERTEX];
++	spec.frag_id = shaders[STAGE_TYPE_FRAGMENT];
++	glAttachShader(spec.id, spec.frag_id);
++	glAttachShader(spec.id, spec.vert_id);
++	glLinkProgram(spec.id);
++	spec.pending = true;
++	p_version->pending++;
++}
++
++void ShaderGLES3::_finish_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization) {
++	spec.pending = false;
++	p_version->pending--;
++	GLint status = GL_FALSE;
++	glGetProgramiv(spec.id, GL_LINK_STATUS, &status);
++	if (status == GL_FALSE) { // once more the usual way, which reports what is wrong with it
++		glDeleteShader(spec.vert_id);
++		glDeleteShader(spec.frag_id);
++		glDeleteProgram(spec.id);
++		_compile_specialization(spec, p_variant, p_version, p_specialization);
++		return;
++	}
++	_get_uniform_locations(spec, p_version);
++	_drop_shaders(spec);
++	spec.ok = true;
++}
++
++void ShaderGLES3::_drop_shaders(Version::Specialization &spec) { // a linked program needs them no more; the browser and its GPU process keep their texts (some 0.15 MB each time) while they live
++	for (GLuint *id : { &spec.vert_id, &spec.frag_id }) {
++		glDetachShader(spec.id, *id);
++		glDeleteShader(*id);
++		*id = 0;
++	}
++}
++
++void ShaderGLES3::_poll_version(Version *p_version, bool p_wait) {
++	const uint64_t frame = Engine::get_singleton()->get_frames_drawn();
++	if (p_version->pending == 0 || (p_version->polled_frame == frame && !p_wait)) {
++		return; // one answer per frame: its depth prepass and its colour pass must agree
++	}
++	p_version->polled_frame = frame;
++	for (uint32_t i = 0; i < p_version->variants.size(); i++) {
++		for (KeyValue<uint64_t, Version::Specialization> &kv : p_version->variants[i]) {
++			if (!kv.value.pending) {
++				continue;
++			}
++			GLint done = GL_TRUE;
++			if (!p_wait) {
++				glGetProgramiv(kv.value.id, GL_COMPLETION_STATUS_KHR, &done);
++			}
++			if (done) {
++				_finish_specialization(kv.value, i, p_version, kv.key);
++			}
++		}
++	}
++}
++
++bool ShaderGLES3::version_ready(RID p_version, int p_variant, uint64_t &r_specialization, uint64_t p_optional, RID p_partner_version, int p_partner, uint64_t p_partner_mask, bool p_partner_required) {
++	ERR_FAIL_INDEX_V(p_variant, variant_count, false);
++	Version *version = version_owner.get_or_null(p_version);
++	ERR_FAIL_NULL_V(version, false);
++	if (version->variants.is_empty()) {
++		_initialize_version(version);
++	}
++	Version *partner = p_partner >= 0 ? version_owner.get_or_null(p_partner_version) : nullptr;
++	if (partner && partner->variants.is_empty()) {
++		_initialize_version(partner);
++	}
++	Version::Specialization *spec = version->variants[p_variant].getptr(r_specialization);
++	if (spec && version->pending == 0 && (!partner || (partner->pending == 0 && (!p_partner_required || !partner->variants[p_partner].is_empty())))) {
++		return true; // as nearly always
++	}
++	const bool defer = _may_defer();
++	_poll_version(version, !defer);
++	if (partner) {
++		_poll_version(partner, !defer);
++	}
++	if (!defer) {
++		return true; // binding compiles what is missing on the spot
++	}
++	if (!spec) {
++		Version::Specialization s;
++		_start_specialization(s, p_variant, version, r_specialization);
++		version->variants[p_variant].insert(r_specialization, s);
++		version->polled_frame = Engine::get_singleton()->get_frames_drawn();
++	}
++
++	if (partner) {
++		bool any = false, asked = false;
++		for (const KeyValue<uint64_t, Version::Specialization> &kv : partner->variants[p_partner]) {
++			if ((kv.key & p_partner_mask) == 0) {
++				asked = true;
++				any = any || !kv.value.pending;
++			}
++		}
++		if (!any && (asked || p_partner_required)) {
++			return false;
++		}
++	}
++	spec = version->variants[p_variant].getptr(r_specialization);
++	if (!spec->pending) {
++		return true;
++	}
++	for (const KeyValue<uint64_t, Version::Specialization> &kv : version->variants[p_variant]) {
++		if (kv.value.ok && ((kv.key ^ r_specialization) & ~p_optional) == 0) {
++			r_specialization = kv.key;
++			return true;
++		}
++	}
++	return false;
++}
++#endif // WEB_ENABLED
++
+ void ShaderGLES3::_initialize_version(Version *p_version) {
+ 	ERR_FAIL_COND(p_version->variants.size() > 0);
++#ifdef WEB_ENABLED
++	if (name == "SceneShaderGLES3") {
++		// The default specialization of every variant is hardly ever what a material is drawn with (it asks for a
++		// radiance map): compiled when something is, like all the others.
++		p_version->variants.resize(variant_count);
++		return;
++	}
++#endif
+ 	bool use_cache = shader_cache_dir_valid && !(feedback_count > 0 && GLES3::Config::get_singleton()->disable_transform_feedback_shader_cache);
+ 	if (use_cache && _load_from_cache(p_version)) {
+ 		return;
+diff --git a/drivers/gles3/shader_gles3.h b/drivers/gles3/shader_gles3.h
+index 4ff35c1..5e0bfe5 100644
+--- a/drivers/gles3/shader_gles3.h
++++ b/drivers/gles3/shader_gles3.h
+@@ -95,6 +95,9 @@ private:
+ 			LocalVector<GLint> texture_uniform_locations;
+ 			bool build_queued = false;
+ 			bool ok = false;
++#ifdef WEB_ENABLED
++			bool pending = false; // handed to the browser's compiler, not asked about yet
++#endif
+ 			Specialization() {
+ 				id = 0;
+ 				vert_id = 0;
+@@ -103,8 +106,20 @@ private:
+ 		};
+ 
+ 		LocalVector<AHashMap<uint64_t, Specialization>> variants;
++#ifdef WEB_ENABLED
++		uint32_t pending = 0;
++		uint64_t polled_frame = UINT64_MAX;
++#endif
+ 	};
+ 
++#ifdef WEB_ENABLED
++	void _start_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
++	void _finish_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
++	void _poll_version(Version *p_version, bool p_wait);
++	static bool _may_defer();
++	static void _drop_shaders(Version::Specialization &spec);
++#endif
++
+ 	void _get_uniform_locations(Version::Specialization &spec, Version *p_version);
+ 	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+ 
+@@ -191,6 +206,11 @@ protected:
+ 		}
+ 
+ 		Version::Specialization *spec = version->variants[p_variant].getptr(p_specialization);
++#ifdef WEB_ENABLED
++		if (spec && spec->pending) {
++			_finish_specialization(*spec, p_variant, version, p_specialization); // whoever binds without asking first waits
++		}
++#endif
+ 		if (!spec) {
+ 			if (false) {
+ 				// Queue load this specialization and use defaults in the meantime (TODO)
+@@ -241,6 +261,16 @@ public:
+ 
+ 	bool version_is_valid(RID p_version);
+ 
++#ifdef WEB_ENABLED
++	// WebGL compiles on the browser's own threads but blocks whoever asks for the result. While the page allows it
++	// (window.BFME2DeferShaders), a program met for the first time is only started, and the caller draws with
++	// another specialization of the same variant that differs in p_optional bits alone, or not at all, until it is
++	// done. Returns whether to draw; r_specialization is then what to bind.
++	// p_partner*: the version (the shadow surface of a material is often the default one's) and variant that must be drawable
++	// as well (depth prepass <-> colour), looked at without the specializations that have a p_partner_mask bit.
++	bool version_ready(RID p_version, int p_variant, uint64_t &r_specialization, uint64_t p_optional, RID p_partner_version = RID(), int p_partner = -1, uint64_t p_partner_mask = 0, bool p_partner_required = false);
++#endif
++
+ 	bool version_free(RID p_version);
+ 
+ 	static void set_shader_cache_dir(const String &p_dir);
+diff --git a/drivers/gles3/storage/mesh_storage.cpp b/drivers/gles3/storage/mesh_storage.cpp
+index 420702a..b83e9b8 100644
+--- a/drivers/gles3/storage/mesh_storage.cpp
++++ b/drivers/gles3/storage/mesh_storage.cpp
+@@ -2345,6 +2345,40 @@ void GLES3::MeshStorage::multimesh_vertex_attrib_setup(GLuint p_instance_buffer,
+ 	}
+ }
+ 
++#ifdef WEB_ENABLED
++// BFME2-WEB: the instance attributes (12-15) are part of the vertex array, so once they point
++// at the right buffer they can stay. Emscripten never reuses object names, so a deleted buffer
++// or vertex array cannot be mistaken for a new one. Non-instanced shaders do not read 12-15.
++void GLES3::MeshStorage::multimesh_vertex_attrib_setup_cached(GLuint p_vertex_array, GLuint p_instance_buffer, uint32_t p_stride, bool p_uses_format_2d, bool p_has_color_or_custom_data) {
++	const uint32_t layout = (p_stride << 2) | (p_uses_format_2d ? 2 : 0) | (p_has_color_or_custom_data ? 1 : 0);
++	if (p_vertex_array != 0) {
++		const InstanceAttribState *state = instance_attrib_states.getptr(p_vertex_array);
++		if (state && state->buffer == p_instance_buffer && state->layout == layout) {
++			if (!p_has_color_or_custom_data) {
++				// The constant attribute value is context state, not vertex array state.
++				const uint32_t one = Math::make_half_float(1.0f);
++				glVertexAttribI4ui(15, (one << 16) | one, (one << 16) | one, 0, 0);
++			}
++			return;
++		}
++		if (instance_attrib_states.size() >= 8192) {
++			instance_attrib_states.clear(); // Bounds the entries of freed vertex arrays.
++		}
++		InstanceAttribState new_state;
++		new_state.buffer = p_instance_buffer;
++		new_state.layout = layout;
++		instance_attrib_states[p_vertex_array] = new_state;
++	}
++	multimesh_vertex_attrib_setup(p_instance_buffer, p_stride, p_uses_format_2d, p_has_color_or_custom_data, 12);
++	if (p_uses_format_2d) {
++		glDisableVertexAttribArray(14);
++	}
++	if (!p_has_color_or_custom_data) {
++		glDisableVertexAttribArray(15);
++	}
++}
++#endif
++
+ /* SKELETON API */
+ 
+ RID MeshStorage::skeleton_allocate() {
+diff --git a/drivers/gles3/storage/mesh_storage.h b/drivers/gles3/storage/mesh_storage.h
+index d9ab1b7..cf23579 100644
+--- a/drivers/gles3/storage/mesh_storage.h
++++ b/drivers/gles3/storage/mesh_storage.h
+@@ -560,6 +560,16 @@ public:
+ 
+ 	void multimesh_vertex_attrib_setup(GLuint p_instance_buffer, uint32_t p_stride, bool p_uses_format_2d, bool p_has_color_or_custom_data, int p_attrib_base_index);
+ 
++#ifdef WEB_ENABLED
++	// BFME2-WEB: remembers which instance buffer each vertex array already points at.
++	struct InstanceAttribState {
++		GLuint buffer = 0;
++		uint32_t layout = 0;
++	};
++	HashMap<GLuint, InstanceAttribState> instance_attrib_states;
++	void multimesh_vertex_attrib_setup_cached(GLuint p_vertex_array, GLuint p_instance_buffer, uint32_t p_stride, bool p_uses_format_2d, bool p_has_color_or_custom_data);
++#endif
++
+ 	_FORCE_INLINE_ RSE::MultimeshTransformFormat multimesh_get_transform_format(RID p_multimesh) const {
+ 		MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
+ 		ERR_FAIL_NULL_V(multimesh, RSE::MULTIMESH_TRANSFORM_3D);
+diff --git a/drivers/gles3/storage/render_scene_buffers_gles3.cpp b/drivers/gles3/storage/render_scene_buffers_gles3.cpp
+index 296206a..2ee2fce 100644
+--- a/drivers/gles3/storage/render_scene_buffers_gles3.cpp
++++ b/drivers/gles3/storage/render_scene_buffers_gles3.cpp
+@@ -463,6 +463,14 @@ void RenderSceneBuffersGLES3::_clear_intermediate_buffers() {
+ void RenderSceneBuffersGLES3::check_backbuffer(bool p_need_color, bool p_need_depth) {
+ 	GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
+ 
++	// BFME2-WEB: called every frame. Once everything needed exists there is nothing to
++	// set up or validate; glCheckFramebufferStatus is a synchronous round trip to the
++	// browser's GPU process (~2 ms per frame).
++	if (backbuffer3d.fbo != 0 && (!p_need_color || backbuffer3d.color != 0) && (!p_need_depth || backbuffer3d.depth != 0)) {
++		glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
++		return;
++	}
++
+ 	// Setup our back buffer
+ 
+ 	if (backbuffer3d.fbo == 0) {
+diff --git a/drivers/gles3/storage/texture_storage.cpp b/drivers/gles3/storage/texture_storage.cpp
+index 83f8e89..cec10a4 100644
+--- a/drivers/gles3/storage/texture_storage.cpp
++++ b/drivers/gles3/storage/texture_storage.cpp
+@@ -180,6 +180,13 @@ TextureStorage::TextureStorage() {
+ 			texture_2d_initialize(default_gl_textures[DEFAULT_GL_TEXTURE_ANISO], image);
+ 		}
+ 
++		// BFME2-WEB: these stand in for unset material textures and are shared by canvas and
++		// scene materials with different sampler hints; without this they are re-parameterised
++		// on nearly every draw call.
++		for (DefaultGLTexture uniform_texture : { DEFAULT_GL_TEXTURE_WHITE, DEFAULT_GL_TEXTURE_BLACK, DEFAULT_GL_TEXTURE_TRANSPARENT, DEFAULT_GL_TEXTURE_NORMAL, DEFAULT_GL_TEXTURE_ANISO }) {
++			get_texture(default_gl_textures[uniform_texture])->is_uniform_color = true;
++		}
++
+ 		{
+ 			default_gl_textures[DEFAULT_GL_TEXTURE_EXT] = texture_allocate();
+ 			texture_external_initialize(default_gl_textures[DEFAULT_GL_TEXTURE_EXT], 1, 1, 0);
+diff --git a/drivers/gles3/storage/texture_storage.h b/drivers/gles3/storage/texture_storage.h
+index 2f98843..b9373c1 100644
+--- a/drivers/gles3/storage/texture_storage.h
++++ b/drivers/gles3/storage/texture_storage.h
+@@ -159,6 +159,7 @@ struct Texture {
+ 	bool is_proxy = false;
+ 	bool is_from_native_handle = false;
+ 	bool is_render_target = false;
++	bool is_uniform_color = false; // BFME2-WEB: every texel is identical, filter/repeat have no effect.
+ 
+ 	RID proxy_to;
+ 	LocalVector<RID> proxies;
+@@ -250,7 +251,7 @@ struct Texture {
+ 
+ 	// texture state
+ 	void gl_set_filter(RSE::CanvasItemTextureFilter p_filter) {
+-		if (p_filter == state_filter) {
++		if (p_filter == state_filter || is_uniform_color) {
+ 			return;
+ 		}
+ 		Config *config = Config::get_singleton();
+@@ -317,7 +318,7 @@ struct Texture {
+ 		}
+ 	}
+ 	void gl_set_repeat(RSE::CanvasItemTextureRepeat p_repeat) {
+-		if (p_repeat == state_repeat) {
++		if (p_repeat == state_repeat || is_uniform_color) {
+ 			return;
+ 		}
+ 		state_repeat = p_repeat;

@@ -100,6 +100,35 @@ const AptImageMapEntry *Apt::importedImage(const AptFile &importer, std::uint32_
 	return nullptr;
 }
 
+void Apt::noteDrawnList(const AptRenderList &list)
+{
+	m_drawnListReads = 4;
+	m_drawnRadar.reset();
+	for (const AptRenderCommand &c : list.commands)
+	{
+		if (c.kind == AptRenderCommand::Kind::Placeholder && c.nativeTag && c.symbolName == "AptPalantir::RenderRadar")
+		{
+			m_drawnRadar = std::make_shared<AptRenderCommand>(c);
+			return;
+		}
+	}
+}
+
+bool Apt::drawnRadarClip(AptRenderCommand &clip, bool &found)
+{
+	if (m_drawnListReads <= 0)
+	{
+		return false;
+	}
+	--m_drawnListReads;
+	found = m_drawnRadar != nullptr;
+	if (found)
+	{
+		clip = *m_drawnRadar;
+	}
+	return true;
+}
+
 void Apt::buildRenderList(AptRenderList &out)
 {
 	out.commands.clear();

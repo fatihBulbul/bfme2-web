@@ -1338,8 +1338,17 @@ bool InGameHud::radarSquare(float out[4])
 		return false;
 	}
 	AptRenderList list;
-	m_wm->apt().buildRenderList(list);
+	AptRenderCommand drawn;
+	bool found = false;
 	const AptRenderCommand *clip = nullptr;
+	if (m_wm->apt().drawnRadarClip(drawn, found))
+	{
+		clip = found ? &drawn : nullptr; // the list drawn last frame has it already
+	}
+	else
+	{
+		m_wm->apt().buildRenderList(list);
+	}
 	for (const AptRenderCommand &c : list.commands)
 	{
 		if (c.kind == AptRenderCommand::Kind::Placeholder && c.nativeTag && c.symbolName == "AptPalantir::RenderRadar")

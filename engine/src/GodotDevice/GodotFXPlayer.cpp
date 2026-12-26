@@ -8,6 +8,7 @@
 #include "GodotDevice/GodotW3DMaterial.h"
 #include "GameClient/FXLightCull.h"
 #include "GameClient/ParticleTexture.h"
+#include "Libraries/WWVegas/WW3D2/assetmgr.h"
 #include "Libraries/WWVegas/WW3D2/fxshadergen.h"
 
 #include <godot_cpp/classes/camera3d.hpp>
@@ -527,6 +528,10 @@ void FXPlayer::updateClientEffects()
 		{
 			node = it->second;
 		}
+		else if (textureWaits(kv.first.name))
+		{
+			continue; // Platform/Port (Web): drawn when its texture is here
+		}
 		else
 		{
 			node = memnew(MeshInstance3D);
@@ -851,6 +856,39 @@ Ref<Texture2D> FXPlayer::loadTexture(const std::string &name)
 	return out;
 }
 
+bool FXPlayer::textureWaits(const std::string &name) const
+{
+	const W3DAssetReadyHooks *hooks = W3DGetAssetReadyHooks();
+	if (!hooks || m_textures.count(name) || m_preloaded.count(name) || m_fs.is_null() || !m_fs->archive())
+	{
+		return false;
+	}
+	ArchiveFileSystem &fs = *m_fs->archive();
+	const ParticleTextureResolution res = ResolveParticleTexture(name, [&](const std::string &p) { return fs.doesFileExist(p); });
+	return res.Found && !hooks->file(fs, res.Path);
+}
+
+std::vector<std::string> FXPlayer::templateTextures() const
+{
+	std::vector<std::string> out;
+	if (!m_playback)
+	{
+		return out;
+	}
+	const FXParticleSystemTemplateStore &store = m_playback->particles().templates();
+	std::set<std::string> seen;
+	for (const std::string &n : store.templateNames())
+	{
+		const ParticleSystemTemplate *t = store.findTemplate(n);
+		const std::string tex = t ? t->info().m_particleTypeName : std::string();
+		if (!tex.empty() && seen.insert(tex).second)
+		{
+			out.push_back(tex);
+		}
+	}
+	return out;
+}
+
 int64_t FXPlayer::preload_textures(double budget_ms)
 {
 	if (!m_playback || m_fs.is_null() || !m_fs->archive())
@@ -859,19 +897,8 @@ int64_t FXPlayer::preload_textures(double budget_ms)
 	}
 	if (!m_preloadQueued)
 	{
-		// every ParticleName of the particle system templates, in definition order, once
 		m_preloadQueued = true;
-		const FXParticleSystemTemplateStore &store = m_playback->particles().templates();
-		std::set<std::string> seen;
-		for (const std::string &n : store.templateNames())
-		{
-			const ParticleSystemTemplate *t = store.findTemplate(n);
-			const std::string &tex = t ? t->info().m_particleTypeName : std::string();
-			if (!tex.empty() && seen.insert(tex).second)
-			{
-				m_preloadQueue.push_back(tex);
-			}
-		}
+		m_preloadQueue = templateTextures();
 	}
 	const auto t0 = std::chrono::steady_clock::now();
 	while (m_preloadNext < m_preloadQueue.size() && (budget_ms <= 0.0 || usSince(t0) < budget_ms * 1000.0))
@@ -1194,7 +1221,7 @@ void FXPlayer::upload(const std::vector<DrawBatch> &batches)
 	m_culledBatches = 0;
 	for (const DrawBatch &b : batches)
 	{
-		if (b.culled)
+		if (b.culled || textureWaits(b.texture))
 		{
 			separated = true;
 			++m_culledBatches;

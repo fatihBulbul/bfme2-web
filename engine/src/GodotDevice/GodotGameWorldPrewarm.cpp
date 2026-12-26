@@ -8,6 +8,7 @@
 // timing for load reports and wave pacing, which is presentation-only.
 
 #include "GodotDevice/GodotGameWorld.h"
+#include "GodotDevice/GodotFXPlayer.h"
 #include "GodotDevice/WebFileBridge.h"
 #include "GodotDevice/GodotPrewarmPolicy.h"
 #include "GodotDevice/GodotRetailFileSystem.h"
@@ -24,6 +25,7 @@
 #include "GameClient/CameraSettings.h"
 #include "GameClient/ControlBarCommands.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/ParticleTexture.h"
 #include "GameClient/TerrainRoads.h"
 #include "GameClient/TerrainTypes.h"
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.h"
@@ -49,7 +51,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <variant>
@@ -108,6 +112,33 @@ W3DInstancer *instancerOf(uint64_t id)
 		return nullptr;
 	}
 	return Object::cast_to<W3DInstancer>(UtilityFunctions::instance_from_id(id));
+}
+
+// The mapped images' texture files by lower-cased image name (Data\INI\MappedImages), read by the two lines that matter; the HUD's own collection is
+// not there yet when the first match is prepared.
+std::map<std::string, std::string> mappedImageTextures(ArchiveFileSystem &fs)
+{
+	std::map<std::string, std::string> out;
+	FilenameList files;
+	fs.getFileListInDirectory("", "data\\ini\\mappedimages\\", "*.ini", files, true);
+	for (const std::string &file : files)
+	{
+		std::vector<std::uint8_t> bytes;
+		if (!fs.readFile(file, bytes, nullptr)) continue;
+		std::istringstream text(std::string(bytes.begin(), bytes.end()));
+		std::string line, name;
+		while (std::getline(text, line))
+		{
+			std::istringstream words(line);
+			std::string key, value;
+			words >> key >> value;
+			if (value == "=") words >> value;
+			key = AsciiStringUtil::lowered(key);
+			if (key == "mappedimage") name = AsciiStringUtil::lowered(value);
+			else if (key == "texture" && !name.empty() && !value.empty()) out[name] = value;
+		}
+	}
+	return out;
 }
 
 std::string relativeWebArchivePath(const std::string &archivePath)
@@ -216,23 +247,33 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 	const auto worldContext = m_world->enterContext();
 	const bool flatLayout = isBfme1Data(*fs);
 
-	std::set<std::string> seenVirtualPaths;
+	std::map<std::string, int> seenVirtualPaths; // path -> its place in `located`, -1 when it is in no archive
 	struct LocatedRange
 	{
 		std::string archive;
 		uint32_t offset;
 		uint32_t size;
+		int tier;
 	};
 	std::vector<LocatedRange> located;
+	// how soon the match needs a file (the background download's order): the depth of its template below the starting base; damage states and
+	// weather variants come after all of those
+	int tier = 0;
 	auto addVirtualFile = [&](const std::string &vpath, bool isW3d) {
 		if (vpath.empty()) return;
 		const std::string low = AsciiStringUtil::lowered(vpath);
-		if (!seenVirtualPaths.insert(low).second) return;
+		const auto seen = seenVirtualPaths.emplace(low, -1);
+		if (!seen.second)
+		{
+			if (seen.first->second >= 0) located[(size_t)seen.first->second].tier = std::min(located[(size_t)seen.first->second].tier, tier);
+			return;
+		}
 		ArchivedFileInfo info;
 		if (!fs->locateFile(vpath, info) || info.m_size == 0) return;
 		const std::string rel = relativeWebArchivePath(info.m_archiveFilename);
 		if (rel.empty()) return;
-		located.push_back({ rel, info.m_offset, info.m_size });
+		seen.first->second = (int)located.size();
+		located.push_back({ rel, info.m_offset, info.m_size, tier });
 		if (isW3d)
 		{
 			m_matchPrefetchW3ds.push_back(vpath);
@@ -411,6 +452,30 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 		}
 	}
 
+	// The pictures of the buttons a template's command set shows, and (in the background) every particle texture: small files, first in line
+	if (m_webImageTextures.empty())
+	{
+		m_webImageTextures = mappedImageTextures(*fs);
+	}
+	auto addButtonImages = [&](const CommandButton &button) {
+		const int keep = tier;
+		tier = 0;
+		for (const std::string &image : button.m_buttonImageName)
+		{
+			const auto it = m_webImageTextures.find(AsciiStringUtil::lowered(image));
+			if (it != m_webImageTextures.end()) addTextureName(it->second);
+		}
+		tier = keep;
+	};
+	if (full && m_fxPlayer)
+	{
+		for (const std::string &name : m_fxPlayer->templateTextures())
+		{
+			const ParticleTextureResolution res = ResolveParticleTexture(name, [&](const std::string &p) { return fs->doesFileExist(p); });
+			if (res.Found) addVirtualFile(res.Path, false);
+		}
+	}
+
 	// Common match indicators (move hint / rally / build plot markers)
 	for (const char *commonName : { "SCMoveHint", "MPBeacon", "RallyPointMarker" })
 	{
@@ -451,6 +516,7 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 		}
 		for (const ThingTemplate::Nugget &n : tt->getFinalOverride()->drawModules().nuggets())
 		{
+			tier = full ? cur.depth + 1 : 0;
 			if (const W3DModelDrawModuleData *draw = dynamic_cast<const W3DModelDrawModuleData *>(n.data.get()))
 			{
 				// Many buildings (every fortress) have a DefaultModelConditionState with the model None and name their real model in a later state,
@@ -458,10 +524,12 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 				bool haveModel = false;
 				for (const ModelConditionInfo &state : draw->m_conditionStates)
 				{
-					if (!full && (haveModel || state.conditions.anyIntersectionWith(lateConditions)))
+					const bool late = state.conditions.anyIntersectionWith(lateConditions);
+					if (!full && (haveModel || late))
 					{
 						continue;
 					}
+					tier = full ? cur.depth + 1 + (late ? maxDepth + 1 : 0) : 0;
 					for (const std::string &mn : state.modelNames)
 					{
 						addW3dName(mn);
@@ -483,7 +551,11 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 				}
 				if (full)
 				{
-					for (const AnimationStateInfo &as : draw->m_animationStates) addAnimations(as);
+					for (const AnimationStateInfo &as : draw->m_animationStates)
+					{
+						tier = cur.depth + (as.conditions.anyIntersectionWith(lateConditions) ? maxDepth + 1 : 0);
+						addAnimations(as);
+					}
 				}
 				else if (cur.depth == 0)
 				{
@@ -562,7 +634,7 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 				}
 			}
 		}
-		if (cur.depth < maxDepth)
+		if (cur.depth <= maxDepth)
 		{
 			if (const FieldValue *v = tt->findField("CommandSet"))
 			{
@@ -574,7 +646,9 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 						{
 							if (const CommandButton *button = set->getCommandButton(i))
 							{
-								if (const ThingTemplate *built = button->getThingTemplate())
+								if (full || cur.depth == 0) addButtonImages(*button);
+								const ThingTemplate *built = cur.depth < maxDepth ? button->getThingTemplate() : nullptr;
+								if (built)
 								{
 									pending.push_back({ built, cur.depth + 1, false });
 								}
@@ -587,6 +661,7 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 	}
 
 	std::sort(located.begin(), located.end(), [](const LocatedRange &a, const LocatedRange &b) {
+		if (a.tier != b.tier) return a.tier < b.tier;
 		if (a.archive != b.archive) return a.archive < b.archive;
 		return a.offset < b.offset;
 	});
@@ -596,6 +671,7 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 		item.push_back(toGodot(lr.archive));
 		item.push_back((int64_t)lr.offset);
 		item.push_back((int64_t)lr.size);
+		item.push_back((int64_t)lr.tier);
 		ranges.push_back(item);
 	}
 	std::string label;

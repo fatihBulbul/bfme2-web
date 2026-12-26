@@ -136,6 +136,8 @@ public:
 		return Base->Read(path, out, error);
 	}
 	bool FlatAssetLayout() const override { return Base->FlatAssetLayout(); }
+	bool Ready(const std::string &path) const override { return Packs.model(path) != nullptr || Base->Ready(path); } // a pack's files are on the disk
+	bool TextureReady(const std::string &name) const override { return Packs.texture(name) != nullptr || Base->TextureReady(name); }
 
 private:
 	std::unique_ptr<W3DFileSource> Base;

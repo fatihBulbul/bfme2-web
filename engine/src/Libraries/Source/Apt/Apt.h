@@ -33,6 +33,7 @@
 
 class AptInput;
 class AptRenderList;
+struct AptRenderCommand;
 
 // One action pool entry (EA 0x18-byte records, AptAnimation.cpp).
 struct AptAction
@@ -192,8 +193,16 @@ public:
 
 	// Rendering (AptRenderList.h)
 	void buildRenderList(AptRenderList &out);
+	// The player that draws the movie hands over the list it built for this frame, so a question about one engine clip (the radar's place, asked every
+	// frame for the pointer) does not build the list again. False: no list of the last frames, or it was asked too often: build one. `found` false:
+	// the list has no such clip.
+	void noteDrawnList(const AptRenderList &list);
+	bool drawnRadarClip(AptRenderCommand &clip, bool &found);
 
 private:
+	std::shared_ptr<AptRenderCommand> m_drawnRadar; ///< noteDrawnList
+	int m_drawnListReads = 0;
+
 	friend class AptPlayerHost;
 	friend class AptCharacterInst;
 	friend class AptSpriteInst;

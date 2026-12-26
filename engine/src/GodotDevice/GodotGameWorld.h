@@ -1128,6 +1128,7 @@ private:
 	W3DStreakDiagnostics m_streakDiag;         ///< texture failures (skipped materials + messages), reset together per scene
 	void reset_streaks();                      ///< drops trails, materials, errors and the texture factory (it references m_fs)
 	// lane FX-2
+	std::map<std::string, std::string> m_webImageTextures; ///< Platform/Port (Web): GodotGameWorldPrewarm.cpp
 	FXPlayer *m_fxPlayer = nullptr;            ///< child node, kept by clear_scene
 	ObjectID m_glowHost;                       ///< lane GLOW-1: the loaded game's glow pass host (a child, freed by clear_scene)
 	int64_t m_effectsLod = 4;                  ///< lane GLOW-1: GameLODManager::kDetectedLevel until the options say otherwise

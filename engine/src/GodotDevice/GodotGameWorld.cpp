@@ -10,6 +10,7 @@
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include "GodotDevice/GodotGameWorld.h"
 #include "GodotDevice/WebFileBridge.h"
+#include "GodotDevice/GodotDeferredAssets.h"
 #include "GodotDevice/GodotW3DModelBuilder.h"
 #include <godot_cpp/classes/decal.hpp>
 #include "GodotDevice/GodotShaderBudget.h"
@@ -689,6 +690,7 @@ Dictionary GameWorld::get_client_window_stats() const
 
 void GameWorld::_process(double delta)
 {
+	DeferredAssetsScope::mainFrameTick();
 	if (m_autoAdvance && (!m_game || m_game->logicFailure().empty())) // lane WORKERFAIL-1: a stopped logic is not driven (game.gd ends the game)
 	{
 		advance(delta);
@@ -977,6 +979,7 @@ Dictionary GameWorld::setup(const Ref<RetailFileSystem> &fs)
 
 void GameWorld::clear_scene()
 {
+	DeferredAssetsScope::reset();
 	m_endGame.reset(); // lane END-1: the end sequence of the game that goes
 	m_endGameRequests.clear();
 	m_endGameFrame = 0;
@@ -2176,6 +2179,7 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 	v.fogHidden = fogHidden;
 	v.fogLook = fogLook; // lane BLOBSHADOW-1
 	const bool flagsChanged = d->getChangeCount() != v.seenChange || fogChanged;
+	bool waitingForModel = false;
 	std::vector<DrawEntry> &entries = d->entries();
 	for (size_t k = 0; k < entries.size() && k < v.entries.size(); ++k)
 	{
@@ -2497,6 +2501,11 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 			const std::vector<TextureSwap> &swaps = ev.staticKeySwaps;
 			const std::string &model = ev.staticKey;
 			if(ev.model!=model && ev.instance>=0) {dyn->remove_instance(ev.instance);ev.instance=-1;ev.posed=false;}
+			if (!ev.posed && m_dynamicModels.count(model) == 0 && !dyn->modelReady(e.staticModel, swaps))
+			{
+				waitingForModel = true; // Platform/Port (Web): asked again next frame
+				continue;
+			}
 			if (!ev.posed)
 			{
 				ev.posed = true;
@@ -2555,7 +2564,7 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 	}
 	v.lastXf = xf;
 	v.haveXf = true;
-	v.seenChange = d->getChangeCount();
+	v.seenChange = waitingForModel ? ~d->getChangeCount() : d->getChangeCount();
 }
 
 void GameWorld::refresh_views(double deltaMs)
@@ -2750,6 +2759,7 @@ void GameWorld::advance(double delta)
 	{
 		return;
 	}
+	const DeferredAssetsScope deferredAssets; // Platform/Port (Web): this frame's drawables wait for downloads instead of blocking on them
 	prewarm_wave_tick(); // lane PERF-4: one spare-time model per wave; while paused it has no game frame to disturb
 	if (m_paused)
 	{
@@ -2968,6 +2978,10 @@ void GameWorld::syncBuffs(double dt)
 			int64_t mid = it == m_dynamicModels.end() ? -1 : it->second;
 			if (it == m_dynamicModels.end())
 			{
+				if (!dyn->modelReady(b.model))
+				{
+					continue; // Platform/Port (Web): still downloaded, asked again next frame
+				}
 				mid = dyn->add_model(toGodot(b.model)); // a model that does not build is in the instancer's report
 				m_dynamicModels[b.model] = mid;
 			}

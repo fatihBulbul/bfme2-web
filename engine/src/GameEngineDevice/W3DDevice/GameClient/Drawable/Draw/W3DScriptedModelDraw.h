@@ -168,6 +168,10 @@ public:
 	// Drawable::setModelConditionState: the object's current model condition flags (RW 0x4BF2D8). Both lists are re-matched; see the
 	// header comment for the pending state rule.
 	void setModelConditionFlags(const ModelConditionFlags &flags);
+	// Platform/Port (Web): the last flags wait for their model or clips to be downloaded; retryWaitingFlags asks again (Drawable::advanceAnimation, about every
+	// 40 ms) and returns true when they were applied
+	bool waitingForAssets() const { return m_waitingForAssets; }
+	bool retryWaitingFlags(double elapsedMs);
 	void upgradeTexture(const TextureSwap &swap, bool enabled);
 	// lane COMBAT-4: the module data's DependencySharedModelFlags (+ 0xBC, RW table row 0xBE1420): the flags the module's dependents share (RW 0x4BF2D8)
 	const ModelConditionFlags &dependencySharedModelFlags() const { return m_data.m_dependencySharedModelFlags; }
@@ -332,6 +336,8 @@ private:
 		bool allowContinue = false;
 	};
 
+	bool assetsReady(const ModelConditionFlags &flags) const;
+	bool clipsReady(const AnimationStateInfo &state, const ModelConditionInfo &binding) const;
 	void applyModelState(const ModelConditionInfo *state);
 	bool select(const AnimationStateInfo *state, bool force);
 	void apply(const AnimationStateInfo *prevState, float fraction, bool restart);
@@ -386,6 +392,12 @@ private:
 	const HAnimClass *m_movementRepairAnimation = nullptr; // Pair Distance with this cycle's duration when visible or incoming.
 	float m_queuedMovementRepairSpeedFactor = 1.0f;
 	bool m_movementRepairQueued = false; // S-5920: a waiting repair must not retime the visible blend.
+
+	bool m_waitingForAssets = false; // Platform/Port (Web), see waitingForAssets
+	double m_waitedMs = 0.0;
+	double m_nextRetryMs = 0.0;
+	double m_clipWaitMs = 0.0;
+	ModelConditionFlags m_waitingFlags;
 
 	const RenderObjPrototype *m_model = nullptr;
 	std::string m_modelName; // lower case, the render object identity

@@ -4376,6 +4376,7 @@ void AptMenuPlayer::render(bool force)
 	std::uint64_t t0 = time->get_ticks_usec();
 	AptRenderList rl;
 	m->A()->buildRenderList(rl);
+	m->A()->noteDrawnList(rl);
 	std::uint64_t t1 = time->get_ticks_usec();
 	// lane CAMP-2: each level's visible commands (a shape, text or native component whose cumulative alpha is not zero)
 	m->levelCommands.clear();

@@ -8,6 +8,8 @@
 ## run per second (5 = the logic kept its clock), the living troops at the start and the end of the window, the profile and the renderer; the
 ## owner's bar is 144 fps with the 1% low at 144 or more (the line says met / missed: a measurement, not a failure). "UBER1 RESULT: <n> ok, <m>
 ## failed" ends the run (a failure is a battle that could not be made or measured).
+## --uber1-rows=N keeps N hordes in a column, around the middle of the map the camera looks at; without it the columns run the whole height of the map and
+## a small battle is fought out of the view.
 extends "res://scripts/scenario_player.gd"
 
 var game: Node
@@ -61,6 +63,11 @@ func _battle(troops: int, seconds: float) -> String:
 	var cx: float = float(census.extent_x) * 0.5
 	var cy: float = float(census.extent_y) * 0.5
 	var rows := int((float(census.extent_y) - 2.0 * MARGIN) / SPACING)
+	var south := MARGIN
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--uber1-rows="): # so many hordes in a column, around the middle of the map: in the camera's view
+			rows = clampi(a.substr(13).to_int(), 1, rows)
+			south = cy - 0.5 * SPACING * rows
 	var base_troops: int = int(census.troops)
 	var west: Array = []
 	var east: Array = []
@@ -72,7 +79,7 @@ func _battle(troops: int, seconds: float) -> String:
 		if cx - dx < MARGIN:
 			return "%d troops do not fit the map (%d made)" % [troops, made]
 		for r in range(rows):
-			var y := MARGIN + SPACING * r + float(column % 2) * SPACING * 0.5
+			var y := south + SPACING * r + float(column % 2) * SPACING * 0.5
 			var a: int = world.create_object(HORDES[(r + column) % 4], me, cx - dx, y, 0.0)
 			var b: int = world.create_object(FOES[(r + column) % 4], foe, cx + dx, y, PI)
 			if a <= 0 or b <= 0:
@@ -95,6 +102,8 @@ func _battle(troops: int, seconds: float) -> String:
 	var settle := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - settle < 3000:
 		await game.get_tree().process_frame
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("web") and OS.get_environment("UBER1_SHOT") != "":
+		game.get_viewport().get_texture().get_image().save_png(OS.get_environment("UBER1_SHOT"))
 	# the window
 	var start_census: Dictionary = world.get_census()
 	var f0: int = world.get_presented_frame()

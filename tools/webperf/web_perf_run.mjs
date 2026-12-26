@@ -63,6 +63,7 @@ const srv = http.createServer((q, r) => {
 				w('getProgramParameter', (a, d) => { if (a[1] === 0x8B82) { T.push([Math.round(performance.now()), +(cur + d).toFixed(1), at.get(a[0]), bi.get(a[0]) || '']); cur = 0; } });
 			}).toString() + ')()</script>');
 		}
+		if (A.inject) s = s.replace('<head>', () => '<head><script>' + fs.readFileSync(A.inject, 'utf8') + '</script>'); // olcum icin sayfaya eklenen betik; window.__inj ciktiya yazilir
 		if (A.record) {
 			// tam erisim kaydi: baslangicta seyrek olan arsivlerden yapilan her okuma + on-indirme kalemleri
 			s = s.replace('function readBytesSync(fileId, fileSize, position, outView) {', `function readBytesSync(fileId, fileSize, position, outView) {
@@ -94,6 +95,7 @@ let id = 0; const pend = new Map(); const log = []; const profChunks = [];
 const send = (method, params = {}, sessionId) => new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej, method }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
 const net = { offline: false, latency: rtt, downloadThroughput: mbps * 125000, uploadThroughput: 10 * 125000 };
 let inGameAt = 0, fatal = '';
+const sessions = [], NETBUF = { maxTotalBufferSize: 1, maxResourceBufferSize: 1 }; // DevTools indirilenleri tutup bellek olcumunu bozmasin
 ws.on('message', (m) => {
 	const d = JSON.parse(m);
 	if (d.id) { const p = pend.get(d.id); pend.delete(d.id); if (d.error) p.rej(new Error(p.method + ': ' + d.error.message)); else p.res(d.result); return; }
@@ -101,7 +103,7 @@ ws.on('message', (m) => {
 		const s = d.params.sessionId;
 		(async () => {
 			try {
-				await send('Network.enable', {}, s);
+				sessions.push([s, d.params.targetInfo.title || d.params.targetInfo.url.slice(-40)]); await send('Network.enable', NETBUF, s);
 				if (mbps > 0) await send('Network.emulateNetworkConditions', net, s);
 				await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s).catch(() => {});
 			} catch (e) { log.push('[harness] ' + e.message); }
@@ -118,7 +120,7 @@ const t00 = Date.now();
 const ctx = incognito ? (await send('Target.createBrowserContext')).browserContextId : undefined;
 const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId: ctx });
 const { sessionId: S } = await send('Target.attachToTarget', { targetId, flatten: true });
-await send('Runtime.enable', {}, S); await send('Page.enable', {}, S); await send('Network.enable', {}, S);
+await send('Runtime.enable', {}, S); await send('Page.enable', {}, S); await send('Network.enable', NETBUF, S);
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false }, S);
 if (cpu > 1) await send('Emulation.setCPUThrottlingRate', { rate: cpu }, S);
 await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, S);
@@ -171,7 +173,12 @@ await shot('');
 result.frames = await ev('window.__frames'); result.reads = await ev('window.__reads'); result.long = await ev('window.__long');
 result.files = JSON.parse(await ev('JSON.stringify(window.__bfs ? window.__bfs.entries.map((e) => e.path) : [])') || '[]');
 if (A.record) { result.map = A.map || 'maps/map mp evendim/map mp evendim.map'; result.acc = await ev('window.__acc || []'); result.pf = await ev('window.__pf || []'); result.slots = log.filter((l) => l.includes('GAME   slot')); }
+if (A.inject) result.inj = await ev('window.__inj');
 if (A.shaders) result.sh = await ev('window.__sh');
+result.heapMiB = await ev('Math.round(((window.__bfme2Emscripten && window.__bfme2Emscripten.Module.HEAP8 || {}).length || 0) / 1048576)');
+// iş parçacığı başına JS yığını ve tamponlar (MiB): [ad, JS, tampon]
+result.heaps = [];
+for (const [s, n] of [[S, 'sayfa'], ...sessions]) try { const h = await Promise.race([send('Runtime.getHeapUsage', {}, s), new Promise((_, j) => setTimeout(() => j(1), 1500))]); result.heaps.push([n, Math.round(h.usedSize / 1048576), Math.round((h.backingStorageSize || 0) / 1048576)]); } catch { result.heaps.push([n, -1, -1]); }
 result.webfs = await ev('window.BFME2WebFS ? window.BFME2WebFS.getState() : ""');
 fs.writeFileSync(path.join(out, name + '.json'), JSON.stringify(result)); fs.writeFileSync(path.join(out, name + '.log'), log.join('\n'));
 const q = (a, p) => (a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0);

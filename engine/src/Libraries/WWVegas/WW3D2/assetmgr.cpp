@@ -249,6 +249,31 @@ bool ArchiveW3DFileSource::Read(const std::string &path, std::vector<std::uint8_
 
 namespace
 {
+const W3DAssetReadyHooks *g_assetReadyHooks = nullptr;
+}
+
+void W3DSetAssetReadyHooks(const W3DAssetReadyHooks *hooks)
+{
+	g_assetReadyHooks = hooks;
+}
+
+const W3DAssetReadyHooks *W3DGetAssetReadyHooks()
+{
+	return g_assetReadyHooks;
+}
+
+bool ArchiveW3DFileSource::Ready(const std::string &path) const
+{
+	return !g_assetReadyHooks || !g_assetReadyHooks->file || g_assetReadyHooks->file(Fs, path);
+}
+
+bool ArchiveW3DFileSource::TextureReady(const std::string &name) const
+{
+	return !g_assetReadyHooks || !g_assetReadyHooks->texture || g_assetReadyHooks->texture(Fs, name);
+}
+
+namespace
+{
 std::atomic<W3DPrototypeEvictFn> g_evictObserver{ nullptr };
 }
 
@@ -323,6 +348,82 @@ const W3DFileContents *WW3DAssetManager::Try_Stem_File(const std::string &stem)
 	}
 	std::string error;
 	return Load_File(path, &error);
+}
+
+bool WW3DAssetManager::Stem_Ready(const std::string &stem)
+{
+	if (stem.empty())
+	{
+		return true;
+	}
+	const std::string path = W3D_Asset_Path(stem, Source.FlatAssetLayout());
+	return Files.count(AsciiStringUtil::lowered(path)) != 0 || !Source.Exists(path) || Source.Ready(path);
+}
+
+// Follows Create_Render_Obj's own order: the model's file, then (once it is there) its hierarchy, its sub objects' files and their textures.
+bool WW3DAssetManager::Render_Obj_Ready(const std::string &name)
+{
+	const std::string key = AsciiStringUtil::lowered(name);
+	if (key.empty() || Prototypes.count(key) != 0)
+	{
+		return true;
+	}
+	const size_t dot = key.find('.');
+	bool ready = Stem_Ready(key);
+	if (dot != std::string::npos)
+	{
+		ready = Stem_Ready(key.substr(0, dot)) && ready;
+	}
+	if (!ready)
+	{
+		return false;
+	}
+	const W3DFileContents *file = Try_Stem_File(key);
+	const HLodDefClass *hlod = file ? file->Find_HLod(name) : nullptr;
+	std::vector<std::string> meshes;
+	if (hlod)
+	{
+		ready = Stem_Ready(AsciiStringUtil::lowered(hlod->HierarchyName));
+		if (!hlod->Lod.empty())
+		{
+			meshes = hlod->Lod.back().ModelName;
+		}
+		meshes.insert(meshes.end(), hlod->Aggregates.ModelName.begin(), hlod->Aggregates.ModelName.end());
+	}
+	else
+	{
+		meshes.push_back(name);
+	}
+	for (const std::string &sub : meshes)
+	{
+		const std::string lower = AsciiStringUtil::lowered(sub);
+		const size_t subDot = lower.find('.');
+		const std::string container = lower.substr(0, subDot);
+		if (!Stem_Ready(container))
+		{
+			ready = false;
+			continue;
+		}
+		const W3DFileContents *contents = Try_Stem_File(container);
+		const MeshModelClass *mesh = contents ? contents->Find_Mesh(sub) : nullptr;
+		if (!mesh)
+		{
+			ready = (subDot == std::string::npos || Stem_Ready(lower)) && ready;
+			continue;
+		}
+		for (const MeshTextureDef &t : mesh->Textures)
+		{
+			ready = Source.TextureReady(t.Name) && ready;
+		}
+		for (const MeshShaderMaterialDef &m : mesh->ShaderMaterials)
+		{
+			for (const MeshShaderMaterialProperty &p : m.Properties)
+			{
+				ready = (p.StringValue.empty() || Source.TextureReady(p.StringValue)) && ready;
+			}
+		}
+	}
+	return ready;
 }
 
 const HTreeClass *WW3DAssetManager::Get_HTree(const std::string &name, std::string *error)

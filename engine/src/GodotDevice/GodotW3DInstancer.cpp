@@ -1003,6 +1003,20 @@ std::string W3DInstancer::Texture_Swap_Suffix(const std::vector<TextureSwap> &sw
 	return suffix;
 }
 
+bool W3DInstancer::modelReady(const std::string &name, const std::vector<TextureSwap> &swaps) const
+{
+	if (!Assets || !W3DGetAssetReadyHooks())
+	{
+		return true;
+	}
+	bool ready = Assets->Render_Obj_Ready(name);
+	for (const TextureSwap &swap : swaps)
+	{
+		ready = Assets->Texture_Ready(swap.second) && ready;
+	}
+	return ready;
+}
+
 int64_t W3DInstancer::add_model(const String &model_name)
 {
 	if (PendingSelectionDecals)

@@ -146,6 +146,16 @@ int W3DScriptedModelDraw::randomStartFrame(int frames)
 // ---------------------------------------------------------------------------------------------------------------------
 void W3DScriptedModelDraw::setModelConditionFlags(const ModelConditionFlags &flags)
 {
+	// Platform/Port (Web): a state whose files are still in the network is taken when they have arrived. A download that never ends falls back to the
+	// blocking read, which reports its error
+	if (m_assets.defers() && m_waitedMs < 20000.0 && !assetsReady(flags))
+	{
+		m_waitingForAssets = true;
+		m_waitingFlags = flags;
+		return;
+	}
+	m_waitingForAssets = false;
+	m_waitedMs = m_nextRetryMs = 0.0;
 	m_pendingFlags = flags; // RW 0x4BF420: rep movsd 0x13 into +0x17C, every time
 	const ModelConditionInfo *modelInfo = m_data.findBestInfo(flags);
 	const AnimationStateInfo *next = m_data.findBestAnimationState(flags);
@@ -177,6 +187,77 @@ void W3DScriptedModelDraw::setModelConditionFlags(const ModelConditionFlags &fla
 	{
 		select(next, bindingChanged);
 	}
+}
+
+bool W3DScriptedModelDraw::retryWaitingFlags(double elapsedMs)
+{
+	m_waitedMs += elapsedMs;
+	if (!m_waitingForAssets || m_waitedMs < m_nextRetryMs)
+	{
+		return false;
+	}
+	m_nextRetryMs = m_waitedMs + 40.0;
+	const ModelConditionFlags flags = m_waitingFlags;
+	setModelConditionFlags(flags);
+	return !m_waitingForAssets;
+}
+
+// Asks for everything the flags' states may read in one go: the model with its parts and textures, every clip of the animation state (which one plays is
+// drawn later) and those of the transitions its script names.
+bool W3DScriptedModelDraw::assetsReady(const ModelConditionFlags &flags) const
+{
+	const ModelConditionInfo *info = m_data.findBestInfo(flags);
+	const AnimationStateInfo *state = m_data.findBestAnimationState(flags);
+	const std::pair<const void *, const void *> key(info, state);
+	if (m_assets.readyStates.count(key) != 0)
+	{
+		return true;
+	}
+	bool ready = true;
+	if (info)
+	{
+		ready = m_assets.modelReady(info->modelName());
+		for (const TextureSwap &swap : info->textures)
+		{
+			ready = m_assets.textureReady(swap.second) && ready;
+		}
+	}
+	const ModelConditionInfo *binding = info ? info : m_curModelInfo;
+	if (state && binding)
+	{
+		ready = clipsReady(*state, *binding) && ready;
+		if (!state->beginScript.empty())
+		{
+			for (const AnimationStateInfo &s : m_data.m_animationStates)
+			{
+				if (&s != state && !s.stateName.empty() && state->beginScript.find(s.stateName) != std::string::npos)
+				{
+					ready = clipsReady(s, *binding) && ready;
+				}
+			}
+		}
+	}
+	if (ready)
+	{
+		m_assets.readyStates.insert(key);
+	}
+	return ready;
+}
+
+bool W3DScriptedModelDraw::clipsReady(const AnimationStateInfo &state, const ModelConditionInfo &binding) const
+{
+	bool ready = true;
+	for (const W3DAnimationInfo &a : state.animations)
+	{
+		W3DAnimationLookup lookup;
+		lookup.skeleton = binding.skeleton;
+		lookup.modelAnimationPrefix = binding.modelAnimationPrefix;
+		lookup.names = a.animationNames;
+		lookup.numbered = m_data.m_staticModelLODMode || m_data.m_switchModelLODMode;
+		lookup.number = m_options.animationLodNumber;
+		ready = m_assets.animationReady(lookup) && ready;
+	}
+	return ready;
 }
 
 // ZH W3DModelDraw::setModelState (W3DModelDraw.cpp:2911-3181), the render object part (the RotWK virtual is RW 0x4C451D, not
@@ -1167,7 +1248,16 @@ void W3DScriptedModelDraw::advance(double elapsedMsD)
 			// RW 0x4BFA77-0x4BFABC: a state without conditions starts again; so does one with RESTART_ANIM_WHEN_COMPLETE (bit 5)
 			if (!state->conditions.any() || state->testFlag(W3D_ACF_RESTART_ANIM_WHEN_COMPLETE))
 			{
-				apply(state, -1.0f, false);
+				// Platform/Port (Web): the state may draw another of its clips now (an idle fidget): the present one holds its last frame until that is here
+				if (m_assets.defers() && m_clipWaitMs < 20000.0 && m_curModelInfo && !clipsReady(*state, *m_curModelInfo))
+				{
+					m_clipWaitMs += elapsedMsD;
+				}
+				else
+				{
+					m_clipWaitMs = 0.0;
+					apply(state, -1.0f, false);
+				}
 			}
 		}
 	}
