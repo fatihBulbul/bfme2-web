@@ -1,0 +1,99 @@
+diff --git a/platform/web/web_main.cpp b/platform/web/web_main.cpp
+index 6b57b07..3c5678f 100644
+--- a/platform/web/web_main.cpp
++++ b/platform/web/web_main.cpp
+@@ -129,6 +129,49 @@ void print_web_header() {
+ 	print_line(vformat("Build configuration: %s.", String(", ").join(build_configuration)));
+ }
+ 
++// BFME2 web port: the start of the engine is split over animation frames (setup, setup2, start, first iteration), so that the browser's
++// main thread answers between them instead of being held for the whole start. The order of the calls is the original one.
++static int start_stage = 0;
++
++static void start_failed() {
++	// Will only exit after sync.
++	emscripten_set_main_loop(exit_callback, -1, false);
++	godot_js_os_finish_async(cleanup_after_sync);
++}
++
++static void start_loop_callback() {
++	switch (start_stage++) {
++		case 0: {
++			if (Main::setup2() != OK) {
++				emscripten_cancel_main_loop();
++				start_failed();
++				return;
++			}
++			print_web_header();
++			main_started = true;
++			// Ease up compatibility.
++			ResourceLoader::set_abort_on_missing_resources(false);
++		} break;
++		case 1: {
++			int ret = Main::start();
++			os->set_exit_code(ret);
++			os->get_main_loop()->initialize();
++#ifdef TOOLS_ENABLED
++			if (Engine::get_singleton()->is_project_manager_hint() && FileAccess::exists("/tmp/preload.zip")) {
++				PackedStringArray ps;
++				ps.push_back("/tmp/preload.zip");
++				SceneTree::get_singleton()->get_root()->emit_signal(SNAME("files_dropped"), ps);
++			}
++#endif
++		} break;
++		default: {
++			emscripten_cancel_main_loop();
++			emscripten_set_main_loop(main_loop_callback, -1, false);
++			main_loop_callback();
++		} break;
++	}
++}
++
+ /// When calling main, it is assumed FS is setup and synced.
+ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
+ 	godot_init_profiler();
+@@ -142,40 +185,18 @@ extern EMSCRIPTEN_KEEPALIVE int godot_web_main(int argc, char *argv[]) {
+ 	// We must override main when testing is enabled
+ 	TEST_MAIN_OVERRIDE
+ 
+-	Error err = Main::setup(argv[0], argc - 1, &argv[1]);
++	Error err = Main::setup(argv[0], argc - 1, &argv[1], false);
+ 
+ 	// Proper shutdown in case of setup failure.
+ 	if (err != OK) {
+-		// Will only exit after sync.
+-		emscripten_set_main_loop(exit_callback, -1, false);
+-		godot_js_os_finish_async(cleanup_after_sync);
++		start_failed();
+ 		if (err == ERR_HELP) { // Returned by --help and --version, so success.
+ 			return EXIT_SUCCESS;
+ 		}
+ 		return EXIT_FAILURE;
+ 	}
+ 
+-	print_web_header();
+-
+-	main_started = true;
+-
+-	// Ease up compatibility.
+-	ResourceLoader::set_abort_on_missing_resources(false);
+-
+-	int ret = Main::start();
+-	os->set_exit_code(ret);
+-	os->get_main_loop()->initialize();
+-#ifdef TOOLS_ENABLED
+-	if (Engine::get_singleton()->is_project_manager_hint() && FileAccess::exists("/tmp/preload.zip")) {
+-		PackedStringArray ps;
+-		ps.push_back("/tmp/preload.zip");
+-		SceneTree::get_singleton()->get_root()->emit_signal(SNAME("files_dropped"), ps);
+-	}
+-#endif
+-	emscripten_set_main_loop(main_loop_callback, -1, false);
+-	// Immediately run the first iteration.
+-	// We are inside an animation frame, we want to immediately draw on the newly setup canvas.
+-	main_loop_callback();
++	emscripten_set_main_loop(start_loop_callback, -1, false);
+ 
+-	return os->get_exit_code();
++	return EXIT_SUCCESS;
+ }

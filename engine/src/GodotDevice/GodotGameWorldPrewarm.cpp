@@ -30,6 +30,8 @@
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DTreeDraw.h"
 #include "GameEngineDevice/W3DDevice/GameClient/HouseColor.h"
 #include "GameLogic/Combat/CombatNames.h"
+#include "GameLogic/Map/CastleTemplates.h"
+#include "GameLogic/Module/CastleModules.h"
 #include "GameLogic/Module/HordeContain.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/TransportContain.h"
@@ -311,6 +313,25 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 						pending.push_back({ tt, 0, false });
 					}
 				}
+				// the water, the rivers, the waves and the terrain's overlay textures (GodotMapTerrain reads them while the match loads)
+				for (const StandingWaterArea &a : map.chunks.standingWaterAreas)
+				{
+					std::string stem = a.fxShader;
+					if (stem.size() > 4 && AsciiStringUtil::compareNoCase(stem.substr(stem.size() - 4), ".w3d") == 0) stem.resize(stem.size() - 4);
+					addW3dName(stem); // its material's textures come with the texture scan
+					addTextureName(a.bumpMapTexture);
+					addTextureName(a.skyTexture);
+				}
+				for (const StandingWaveArea &a : map.chunks.standingWaveAreas) addTextureName(a.texture);
+				for (const RiverArea &r : map.chunks.riverAreas)
+				{
+					for (const std::string *t : { &r.riverTexture, &r.sparkleTexture, &r.noiseTexture, &r.alphaEdgeTexture }) addTextureName(*t);
+				}
+				if (map.chunks.hasEnvironmentData)
+				{
+					addTextureName(map.chunks.environment.cloudTexture);
+					addTextureName(map.chunks.environment.macroTexture);
+				}
 				for (const SidesInfo &side : map.sides.sides)
 				{
 					for (const BuildListInfo &entry : side.buildList)
@@ -416,6 +437,8 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 			if (dot != std::string::npos) addW3dName(clip.substr(0, dot));
 		}
 	};
+	CastleTemplateStore castleLayouts;
+	castleLayouts.setLoader(CastleTemplateStore::fileSystemLoader(*fs));
 	std::set<std::string> seenTemplates;
 	// breadth first: a template is expanded at the smallest depth it is reached with
 	for (size_t next = 0; next < pending.size(); ++next)
@@ -502,6 +525,28 @@ Dictionary GameWorld::collect_match_prefetch_spec(bool full)
 					if (const ThingTemplate *member = m_world->things().findTemplate(entry.name))
 					{
 						pending.push_back({ member, cur.depth, cur.includeIdleAnim });
+					}
+				}
+			}
+			else if (const CastleBehaviorModuleData *castle = cur.depth == 0 ? dynamic_cast<const CastleBehaviorModuleData *>(n.data.get()) : nullptr)
+			{
+				// a starting castle unpacks its faction's base layout (foundations, pads, banners) while the match loads
+				for (const std::string &side : seenSides)
+				{
+					const CastleFactionEntry *entry = castle->entryFor(side);
+					if (!entry || entry->base.empty()) continue;
+					const std::string base = AsciiStringUtil::lowered(entry->base);
+					const std::string bse = "Bases\\" + base + "\\" + base + ".bse";
+					addVirtualFile(bse, false);
+					ArchivedFileInfo info;
+					// read here only when it is local: the game must not wait for a download now
+					if (!fs->locateFile(bse, info) || !WebFileBridge::rangeReady(info.m_archiveFilename, info.m_offset, info.m_size, false)) continue;
+					if (const CastleTemplate *layout = castleLayouts.find(entry->base, nullptr))
+					{
+						for (const CastleTemplateEntry &e : layout->entries)
+						{
+							if (const ThingTemplate *piece = m_world->things().findTemplate(e.templateName)) pending.push_back({ piece, 1, false });
+						}
 					}
 				}
 			}
@@ -685,6 +730,7 @@ Dictionary GameWorld::step_match_texture_prefetch_scan(int max_ms)
 				break;
 			}
 		}
+		if (tn.size() > 4) addVirtualFile("art\\textures\\" + tn.substr(0, tn.size() - 3) + "basis"); // a PCA water texture's basis (GodotMapTerrain)
 	}
 	std::sort(located.begin(), located.end(), [](const LocatedRange &a, const LocatedRange &b) {
 		if (a.archive != b.archive) return a.archive < b.archive;

@@ -1501,7 +1501,11 @@ func _boot() -> void:
 	_world = ClassDB.instantiate("GameWorld")
 	_world.name = "GameWorld"
 	add_child(_world)
+	if OS.has_feature("web") and _world.begin_setup(_fs): # Platform/Port: the data load runs beside the browser's main thread
+		while _world.is_loading_data():
+			await get_tree().process_frame
 	var setup: Dictionary = _world.setup(_fs)
+	await _web_breathe()
 	print("GAME object world: ok=%s, %d templates, %d playable factions, %.1f s" % [setup.ok, setup.get("templates", 0), setup.get("factions", 0), setup.get("seconds", 0.0)])
 	if not setup.ok:
 		_fail("object world: " + "\n".join(setup.errors))
@@ -4612,7 +4616,12 @@ func _restart_game() -> void:
 		return
 	_close_quit_menu()
 	_restart_stack = _start_stack
-	_tear_down_game("restart")
+	var web := OS.has_feature("web")
+	_tear_down_game("restart", true, web)
+	if web: # Platform/Port: the game data is loaded again beside the browser's main thread
+		_state = State.LOADING # no game to step or to click in meanwhile
+		while _world.is_loading_data():
+			await get_tree().process_frame
 	_begin_game(_last_new_game)
 
 
@@ -4693,7 +4702,7 @@ func _online_relay_tick(st: Dictionary) -> void:
 
 
 ## the running game cleared without the score screen (Restart, lane SAVE-2: a save loaded over a game): the HUD and the game's nodes go, the shell is emptied
-func _tear_down_game(why: String, clear_world: bool = true) -> void:
+func _tear_down_game(why: String, clear_world: bool = true, background_reload: bool = false) -> void:
 	if is_instance_valid(_caster) and _caster.overlays != null:
 		_caster.overlays.set_clean(false)
 	_world.set_auto_advance(false)
@@ -4716,7 +4725,7 @@ func _tear_down_game(why: String, clear_world: bool = true) -> void:
 		_shell.shell_pop()
 		_shell.tick(0.033)
 	if clear_world:
-		var r: Dictionary = _world.clear_game_data(false)
+		var r: Dictionary = _world.clear_game_data(false, background_reload) # true: the caller waits for !is_loading_data()
 		print("GAME QUIT %s clear_game_data: %s" % [why, JSON.stringify(r)])
 	_camera.current = false
 	_restore_sound_volumes()
@@ -4782,7 +4791,9 @@ func _exit_to_score_screen() -> void:
 	while _shell.shell_stack().size() > 0:
 		_shell.shell_pop()
 		_shell.tick(0.033)
-	var r: Dictionary = _world.clear_game_data(true)
+	var r: Dictionary = _world.clear_game_data(true, OS.has_feature("web"))
+	while _world.is_loading_data(): # Platform/Port (web): the game data of the next game is loaded again beside the browser's main thread
+		await get_tree().process_frame
 	_score_report = r
 	print("GAME END clear_game_data: ", JSON.stringify(r))
 	_record_finished_game(r) # lane ONLINEHUB-1

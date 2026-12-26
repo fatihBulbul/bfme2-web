@@ -7383,14 +7383,20 @@ const engine = new Engine(GODOT_CONFIG);
 					error: swWarn,
 				});
 			}
+			// The engine starts over several frames (web_main.cpp) and the game reads its data beside the page: startGame()'s promise resolves long
+			// before there is anything to see, so the card stays up until the main menu (or the folder screen, release.gd) is there
+			window.BFME2BootDone = () => {
+				if (!window.__bfme2Booting) return;
+				window.__bfme2Booting = false;
+				if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
+				if (window.BFME2Progress) window.BFME2Progress.hide();
+				if (window.BFME2Net) window.BFME2Net.setChipVisible(true);
+			};
 			window.BFME2Shaders.start();
 			engine.startGame({
 				'onPrint': function (text) {
 					console.log(text);
-					if (typeof text === 'string' && text.includes('GAME screen: MainMenu.apt')) {
-						window.__bfme2Booting = false;
-						if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
-					}
+					if (typeof text === 'string' && text.includes('GAME screen: MainMenu.apt')) window.BFME2BootDone();
 					if (window.__bfme2Booting && window.BFME2Progress && typeof text === 'string') {
 						if (text.includes('Godot Engine')) {
 							window.BFME2Progress.show({ sub: L('Oyun motoru hazır, WebGL2 başlatılıyor...', 'Engine ready, initializing WebGL2...'), file: text.slice(0, 80) });
@@ -7426,15 +7432,7 @@ const engine = new Engine(GODOT_CONFIG);
 				},
 			}).then(() => {
 				setStatusMode('hidden');
-				if (window.BFME2Progress) window.BFME2Progress.hide();
-				if (window.BFME2Net) window.BFME2Net.setChipVisible(true);
-				// Keep background-tab rAF ticker alive until MainMenu.apt actually prints (90s max safety fallback)
-				setTimeout(() => {
-					if (window.__bfme2Booting) {
-						window.__bfme2Booting = false;
-						if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
-					}
-				}, 90000);
+				setTimeout(window.BFME2BootDone, 90000); // safety: a boot that never prints its menu
 			}, (err) => {
 				window.__bfme2Booting = false;
 				if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();

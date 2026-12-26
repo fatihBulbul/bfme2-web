@@ -143,9 +143,9 @@ const bootTimer = setInterval(async () => {
 	const t = await ev("(document.body.innerText.match(/[\\d.]+ \\/ [\\d.]+ MiB[^\\n]*\\n?[^\\n]*/) || [''])[0] + (window.__netStats ? ' [' + window.__netStats() + ']' : '')").catch(() => '');
 	if (t && t !== lastBoot) { lastBoot = t; log.push(((Date.now() - t00) / 1000).toFixed(1) + ' [indirme] ' + t.replace(/\n/g, ' | ')); }
 }, 3000);
-// --profload 1: on-indirme bitince -> oyunun ilk karesinden 2 sn sonrasina kadar islemci profili (yukleme bloklari)
+// --profload 1: mac kurulurken -> oyunun ilk karesinden 2 sn sonrasina kadar islemci profili (yukleme bloklari)
 if (A.profload) (async () => {
-	while (!log.some((l) => l.includes('match prefetch pass 2')) && Date.now() - t00 < bootLimit) await new Promise((r) => setTimeout(r, 100));
+	while (!log.some((l) => l.includes('GAME new game')) && Date.now() - t00 < bootLimit) await new Promise((r) => setTimeout(r, 100));
 	await send('Profiler.enable', {}, S); await send('Profiler.setSamplingInterval', { interval: 1000 }, S); await send('Profiler.start', {}, S);
 	while (!inGameAt && Date.now() - t00 < bootLimit) await new Promise((r) => setTimeout(r, 100));
 	await new Promise((r) => setTimeout(r, 2000));

@@ -580,6 +580,8 @@ func _mount_retail_folders(fs: RefCounted) -> Dictionary:
 	if _headless() and test_pick.is_empty():
 		var why := problem if not problem.is_empty() else "no game folders chosen yet"
 		return {"ok": false, "errors": [why + " (start OpenBFME with a window once to choose them, or set ROTWK_INSTALL and BFME2_INSTALL)"]}
+	if OS.has_feature("web"): # Platform/Port: the page's boot card covers the canvas until something is there to use
+		JavaScriptBridge.eval("window.BFME2BootDone && window.BFME2BootDone()")
 	var screen: CanvasLayer = preload("res://scripts/release/first_run.gd").new()
 	add_child(screen)
 	var result: Dictionary = await screen.run(fs, setup, problem, test_pick)

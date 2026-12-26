@@ -50,6 +50,11 @@
 #include "GodotDevice/GodotPostEffects.h"
 #include "Common/Audio/AudioRequests.h"
 #include "Common/JobSystem.h"
+#include "GameClient/FXPlayback.h"
+#include <atomic>
+#include <exception>
+#include <system_error>
+#include <thread>
 #include "Common/WindowsCrashDump.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Combat/CombatState.h"
@@ -265,6 +270,8 @@ void GameWorld::_bind_methods()
 	bindCampaignMethods(); // lane CAMP-1 (GodotGameWorldCampaign.cpp)
 	bindSaveMethods();     // lane SAVE-2 (GodotGameWorldSave.cpp)
 	bindGarrisonMethods(); // lane GARRISON-1 (GodotGameWorldGarrison.cpp)
+	ClassDB::bind_method(D_METHOD("begin_setup", "fs"), &GameWorld::begin_setup);
+	ClassDB::bind_method(D_METHOD("is_loading_data"), &GameWorld::is_loading_data);
 	ClassDB::bind_method(D_METHOD("setup", "fs"), &GameWorld::setup);
 	ClassDB::bind_method(D_METHOD("load_map", "map_name", "options"), &GameWorld::load_map, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("prepare_new_game", "message"), &GameWorld::prepare_new_game);
@@ -311,7 +318,7 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_end_game_state"), &GameWorld::get_end_game_state); // lane END-1
 	ClassDB::bind_method(D_METHOD("take_end_game_requests"), &GameWorld::take_end_game_requests);
 	ClassDB::bind_method(D_METHOD("set_asset_packs_used", "used"), &GameWorld::set_asset_packs_used); // lane SDK-1b
-	ClassDB::bind_method(D_METHOD("clear_game_data", "show_score_screen"), &GameWorld::clear_game_data);
+	ClassDB::bind_method(D_METHOD("clear_game_data", "show_score_screen", "background_reload"), &GameWorld::clear_game_data, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_quit_menu_context"), &GameWorld::get_quit_menu_context); // lane END-2
 	ClassDB::bind_method(D_METHOD("get_player_status_state"), &GameWorld::get_player_status_state); // lane HUD-5
 	ClassDB::bind_method(D_METHOD("self_destruct", "transfer"), &GameWorld::self_destruct);
@@ -581,6 +588,7 @@ GameWorld::GameWorld()
 
 GameWorld::~GameWorld()
 {
+	m_worldLoad.reset(); // joins its thread
 	m_stagedLoad.reset();
 	// the game before the world and the assets it points into
 	m_netSession.reset(); // MP-1: the session points at the game
@@ -687,6 +695,147 @@ void GameWorld::_process(double delta)
 	}
 }
 
+// Everything setup() reads and parses from the mounted files; no Godot object, so it runs on any thread. A reload needs the world only.
+struct GameWorld::WorldLoad
+{
+	Ref<RetailFileSystem> fs;
+	ArchiveFileSystem *files = nullptr; ///< fs's, taken on the main thread
+	bool worldOnly = false;
+	std::unique_ptr<RetailObjectWorld> world; ///< loaded, its context registered on no thread; null: failed (error)
+	std::unique_ptr<MapObjectOptions> options;
+	std::unique_ptr<GameLogicSettings> settings;
+	std::vector<MapCacheEntry> mapCache;
+	std::unique_ptr<FXPlayback> fx;
+	std::vector<std::string> fxErrors;
+	std::string error, mapCacheError, settingsError;
+	double seconds = 0.0;
+	std::exception_ptr thrown;
+	std::atomic<bool> done{ false };
+	std::thread thread;
+	~WorldLoad() { join(); }
+	void join()
+	{
+		if (thread.joinable())
+		{
+			thread.join();
+		}
+	}
+};
+
+void GameWorld::runWorldLoad(WorldLoad &load)
+{
+	try
+	{
+		const double t0 = nowMs();
+		load.world.reset(new RetailObjectWorld(*load.files));
+		load.options.reset(new MapObjectOptions());
+		if (!load.world->load(&load.error))
+		{
+			load.world.reset();
+		}
+		else if (!load.worldOnly)
+		{
+			if (!MapObjectGameData::load(*load.files, *load.options, &load.error) || !MapObjectGameData::loadPlayerTemplates(*load.files, *load.options, &load.error) ||
+				!MapCreationHooks::load(*load.files, load.options->creationScripts, &load.error))
+			{
+				load.world.reset();
+			}
+			else
+			{
+				std::string error;
+				if (!IniSkirmishSetupSource::loadMapCache(*load.files, load.mapCache, &error))
+				{
+					load.mapCacheError = "map cache: " + error;
+				}
+				load.settings.reset(new GameLogicSettings());
+				if (!GameLogicSettingsLoader::load(*load.files, *load.settings, &error))
+				{
+					load.settingsError = "settings: " + error;
+				}
+				if (load.mapCacheError.empty() && load.settingsError.empty() && load.world->report().macrosBeforeFXTaken)
+				{
+					// the effect files, with the #define table retail's FX load sees and the world's TheAudio / TheEva tables (FXPlayer::setupFrom)
+					load.fx = std::make_unique<FXPlayback>(*load.files, RandomAlgorithm::RotWK_GameDat_LCG);
+					load.fx->setParseServices(load.world->fxListParseServices());
+					load.fxErrors = load.fx->loadRetailData(load.world->report().macrosBeforeFX);
+				}
+			}
+		}
+		if (load.world)
+		{
+			load.world->detachContext();
+		}
+		load.seconds = timing::elapsedSeconds(t0);
+	}
+	catch (...)
+	{
+		load.world.reset();
+		load.thrown = std::current_exception();
+	}
+	load.done.store(true, std::memory_order_release);
+}
+
+bool GameWorld::startWorldLoad(const Ref<RetailFileSystem> &fs, bool worldOnly)
+{
+	m_worldLoad.reset();
+	JobSystem::client(); // the pool the parse uses is made on the main thread (its size comes from the page)
+	auto load = std::make_unique<WorldLoad>();
+	load->fs = fs;
+	load->files = fs->archive_fs();
+	load->worldOnly = worldOnly;
+	WorldLoad *const l = load.get();
+	try
+	{
+		load->thread = std::thread([l] { runWorldLoad(*l); });
+	}
+	catch (const std::system_error &)
+	{
+		return false; // no thread to be had: the caller loads on its own thread
+	}
+	m_worldLoad = std::move(load);
+	return true;
+}
+
+bool GameWorld::begin_setup(const Ref<RetailFileSystem> &fs)
+{
+	if (m_world || fs.is_null() || !fs->is_mounted() || fs->archive_fs() == nullptr)
+	{
+		return false;
+	}
+	return startWorldLoad(fs, false);
+}
+
+bool GameWorld::is_loading_data()
+{
+	if (!m_worldLoad)
+	{
+		return false;
+	}
+	if (!m_worldLoad->done.load(std::memory_order_acquire))
+	{
+		return true;
+	}
+	if (!m_worldLoad->worldOnly)
+	{
+		return false; // setup() takes it
+	}
+	const std::unique_ptr<WorldLoad> load = std::move(m_worldLoad);
+	load->join();
+	if (!m_world || m_fs != load->fs || m_world->gameLive() || !m_world->changedSinceLoad())
+	{
+		return false; // reloaded by a game's load meanwhile
+	}
+	if (load->world)
+	{
+		m_world->adoptReloaded(*load->world);
+	}
+	else
+	{
+		m_world->reload(); // reports what failed, as the reload at the end of a game does
+	}
+	return false;
+}
+
 Dictionary GameWorld::setup(const Ref<RetailFileSystem> &fs)
 {
 	Dictionary result;
@@ -715,23 +864,32 @@ Dictionary GameWorld::setup(const Ref<RetailFileSystem> &fs)
 			// the player and its playback must not keep the pointer when this setup fails before the FX block hands them the new world's
 			m_fxPlayer->setParseServices(nullptr);
 		}
-		m_world.reset(new RetailObjectWorld(*fs->archive_fs()));
-		m_options.reset(new MapObjectOptions());
-		std::string error;
-		const double t0 = nowMs();
-		if (!m_world->load(&error))
+		m_world.reset();
+		std::unique_ptr<WorldLoad> load = std::move(m_worldLoad); // begin_setup's, when it ran for these files
+		if (load && !load->worldOnly && load->fs == fs)
 		{
-			errors.push_back(toGodot(error));
-			m_world.reset();
-		}
-		else if (!MapObjectGameData::load(*fs->archive_fs(), *m_options, &error) || !MapObjectGameData::loadPlayerTemplates(*fs->archive_fs(), *m_options, &error) ||
-			!MapCreationHooks::load(*fs->archive_fs(), m_options->creationScripts, &error))
-		{
-			errors.push_back(toGodot(error));
-			m_world.reset();
+			load->join();
 		}
 		else
 		{
+			load = std::make_unique<WorldLoad>();
+			load->fs = fs;
+			load->files = fs->archive_fs();
+			runWorldLoad(*load);
+		}
+		if (load->thrown)
+		{
+			std::rethrow_exception(load->thrown);
+		}
+		m_world = std::move(load->world);
+		m_options = std::move(load->options);
+		if (!m_world)
+		{
+			errors.push_back(toGodot(load->error));
+		}
+		else
+		{
+			m_world->attachContext(); // as load() leaves it
 			// lane MODS-3 (S-5306): with a mod mounted, a file the mod's data cannot parse is what retail meets too: the rest of that file is skipped
 			// (INI::loadSubsystemFiles) and the game goes on. The errors are reported (mod_data_errors, printed), the game starts. Retail data has none, so
 			// without a mod every error stays fatal (a port bug)
@@ -751,19 +909,18 @@ Dictionary GameWorld::setup(const Ref<RetailFileSystem> &fs)
 				}
 			}
 			result["mod_data_errors"] = modDataErrors;
-			result["seconds"] = timing::elapsedSeconds(t0);
+			result["seconds"] = load->seconds;
 			result["templates"] = (int64_t)m_world->things().templateCount();
 			result["factions"] = (int64_t)m_world->setupPlayerTemplates().playableSideIndices().size();
-			if (!IniSkirmishSetupSource::loadMapCache(*fs->archive_fs(), m_mapCache, &error))
+			m_mapCache = std::move(load->mapCache);
+			m_settings = std::move(load->settings);
+			for (const std::string &e : { load->mapCacheError, load->settingsError })
 			{
-				errors.push_back(toGodot("map cache: " + error));
-				m_world.reset();
-			}
-			m_settings.reset(new GameLogicSettings());
-			if (!GameLogicSettingsLoader::load(*fs->archive_fs(), *m_settings, &error))
-			{
-				errors.push_back(toGodot("settings: " + error));
-				m_world.reset();
+				if (!e.empty())
+				{
+					errors.push_back(toGodot(e));
+					m_world.reset();
+				}
 			}
 			m_source = fs->renderW3DSource(); // lane SDK-0: the drawables' (render) assets, asset packs in front; LiveGame's launch bones read m_fs
 			m_assets.reset(new WW3DAssetManager(*m_source));
@@ -782,9 +939,9 @@ Dictionary GameWorld::setup(const Ref<RetailFileSystem> &fs)
 			// the FX files are read with the #define table retail's FX load sees (macros a mod defines in an earlier file, e.g. Water.ini #include);
 			// a world whose load never reached the FX subsystems is an error, never the GameData macros alone
 			Dictionary fx;
-			if (m_world && m_world->report().macrosBeforeFXTaken)
+			if (m_world && load->fx)
 			{
-				fx = m_fxPlayer->setupWithMacros(fs, m_world->report().macrosBeforeFX);
+				fx = m_fxPlayer->setupLoaded(fs, std::move(load->fx), load->fxErrors);
 			}
 			else if (m_world)
 			{
@@ -7586,7 +7743,7 @@ Dictionary GameWorld::gameRecordBase(GameLogic &logic, const std::vector<int> &s
 	return r;
 }
 
-Dictionary GameWorld::clear_game_data(bool show_score_screen)
+Dictionary GameWorld::clear_game_data(bool show_score_screen, bool background_reload)
 {
 	const auto worldContext = m_world ? m_world->enterContext() : nullptr;
 	Dictionary out;
@@ -7679,7 +7836,20 @@ Dictionary GameWorld::clear_game_data(bool show_score_screen)
 	// the teardown: the network session (the local player leaves first), the audio side, the effects, the HUD's game objects and the live game (its worker
 	// joined in ~LiveGame)
 	net_finish();
+	if (m_world)
+	{
+		m_world->deferReload(background_reload);
+	}
 	clear_scene();
+	if (m_world && background_reload)
+	{
+		// the world the game changed is loaded again beside the running frames; the caller waits for it (is_loading_data) before anything reads it
+		m_world->deferReload(false);
+		if (m_world->changedSinceLoad() && !startWorldLoad(m_fs, true))
+		{
+			m_world->reload();
+		}
+	}
 	m_start.reset();
 	if (m_warBattle)
 	{

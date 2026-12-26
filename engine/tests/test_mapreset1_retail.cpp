@@ -52,6 +52,7 @@
 #include "GameNetwork/LockstepDriver.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
 
+#include <thread>
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -578,6 +579,77 @@ TEST_CASE("mapreset1 retail: after every retail map's map.ini, a test map.ini of
 		const std::string difference = firstDifferentLine(fingerprint(w), fresh);
 		CHECK_MESSAGE(difference.empty(), difference);
 	}
+}
+
+TEST_CASE("mapreset1 bfme2: a world loaded on another thread, attached or adopted by a changed world, is the fresh load (the web port's background load)")
+{
+	retailtest::Mount *mount = retailtest::bfme2Mount(); // BFME2 1.06 alone: the web port's data
+	if (!mount)
+	{
+		retailtest::printSkip("the background load of a world");
+		return;
+	}
+	REQUIRE_MESSAGE(mount->fs != nullptr, mount->error);
+	const char *const kMapA = "maps\\map wor isengard", *const kMapB = "maps\\map wor dol guldur";
+	std::vector<std::string> fresh, freshA, freshB;
+	{
+		std::string error;
+		RetailObjectWorld w(*mount->fs);
+		REQUIRE_MESSAGE(w.load(&error), error);
+		fresh = fingerprint(w);
+		w.applyMapIni(kMapA);
+		freshA = fingerprint(w);
+	}
+	{
+		std::string error;
+		RetailObjectWorld w(*mount->fs);
+		REQUIRE_MESSAGE(w.load(&error), error);
+		w.applyMapIni(kMapB);
+		freshB = fingerprint(w);
+	}
+	REQUIRE(firstDifferentLine(fresh, freshA) != "");
+	REQUIRE(firstDifferentLine(fresh, freshB) != "");
+
+	auto loadOnThread = [&](std::unique_ptr<RetailObjectWorld> &world) {
+		std::string error;
+		bool ok = false;
+		std::thread thread([&] {
+			world = std::make_unique<RetailObjectWorld>(*mount->fs);
+			ok = world->load(&error);
+			world->detachContext();
+		});
+		thread.join();
+		REQUIRE_MESSAGE(ok, error);
+	};
+	std::unique_ptr<RetailObjectWorld> loaded;
+	loadOnThread(loaded);
+	CHECK_FALSE(loaded->isCurrentContext());
+	loaded->attachContext();
+	CHECK(loaded->isCurrentContext());
+	CHECK(firstDifferentLine(fingerprint(*loaded), fresh) == "");
+
+	RetailObjectWorld &w = *loaded;
+	w.applyMapIni(kMapA);
+	CHECK(w.changedSinceLoad());
+	CHECK(firstDifferentLine(fingerprint(w), freshA) == "");
+	std::unique_ptr<RetailObjectWorld> second;
+	loadOnThread(second);
+	CHECK(firstDifferentLine(fingerprint(w), freshA) == ""); // the changed world stands until it adopts
+	w.adoptReloaded(*second);
+	second.reset();
+	CHECK_FALSE(w.changedSinceLoad());
+	CHECK(w.isCurrentContext());
+	CHECK(firstDifferentLine(fingerprint(w), fresh) == "");
+	CHECK_THROWS_AS(w.adoptReloaded(w), std::logic_error);
+
+	// a deferred reload that nobody adopted: the next map.ini applies to a fresh load all the same
+	REQUIRE(w.beginGame(nullptr));
+	w.applyMapIni(kMapA);
+	w.deferReload(true);
+	w.endGame();
+	CHECK(w.changedSinceLoad());
+	w.applyMapIni(kMapB);
+	CHECK(firstDifferentLine(fingerprint(w), freshB) == "");
 }
 
 TEST_CASE("mapreset1 retail: while a game of a world is live, a second game (any map), another map.ini and a reload are refused by name")

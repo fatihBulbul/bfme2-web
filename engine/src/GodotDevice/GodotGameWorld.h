@@ -95,6 +95,11 @@ public:
 	// Loads the retail object world (the subsystem INI load with the real parsers, PlayerTemplates and the typed runtime modules: a few
 	// seconds), the GameData / AIData settings and the asset manager. Once per mounted file system. { ok, errors, seconds, templates, factions }
 	Dictionary setup(const Ref<RetailFileSystem> &fs);
+	// Platform/Port (Web): begin_setup reads and parses what setup() needs on a worker thread, so that the browser's main thread is not held; once
+	// is_loading_data() is false, setup() with the same files takes the result. False: no thread, setup() loads by itself as on other platforms.
+	bool begin_setup(const Ref<RetailFileSystem> &fs);
+	// whether a data load runs in the background; the call that finds a changed world's reload finished puts it in place (clear_game_data)
+	bool is_loading_data();
 
 	// C++ access for the other device classes (the shell's lobby lists the logic's PlayerTemplate store and colour list): null / empty until setup() succeeded
 	RetailObjectWorld *object_world() const { return m_world.get(); }
@@ -193,7 +198,8 @@ public:
 	Dictionary set_asset_packs_used(bool used);
 	// GameLogic::clearGameData (RW 0x7792BC): keeps the score screen's data (when `show_score_screen`) and tears the game down (the worker stopped, the
 	// network session, audio, effects and objects released); a new game may start afterwards. { ok, score_screen: { type, frames, entries: [...] } }
-	Dictionary clear_game_data(bool show_score_screen);
+	// background_reload (Web): the world the game changed is loaded again on a worker thread; the caller waits for !is_loading_data() before it goes on
+	Dictionary clear_game_data(bool show_score_screen, bool background_reload = false);
 	// lane END-2, the quit menu: what QuitMenu.apt asks of the game ({in_game, mode, kind, replay, local_defeated, allied_victory}), and the surrender /
 	// exit message (MSG_SELF_DESTRUCT with `transfer`, the local player's, on the lockstep command path)
 	Dictionary get_quit_menu_context();
@@ -783,6 +789,10 @@ private:
 	void finalize_new_game_report(Dictionary &report, const Dictionary &options);
 	Dictionary campaignHudStart() const; ///< lane BFME2CAMP1: the HUD's start of a campaign mission or tutorial (the local player, the first camera)
 	std::unique_ptr<NewGameStart> m_start;           ///< the prepared new game (LiveGame::Options::start points into it)
+	struct WorldLoad;                                ///< the mounted data's load (setup, a changed world's reload), on a worker thread or here
+	static void runWorldLoad(WorldLoad &load);
+	bool startWorldLoad(const Ref<RetailFileSystem> &fs, bool worldOnly);
+	std::unique_ptr<WorldLoad> m_worldLoad;
 	std::vector<MapCacheEntry> m_mapCache;           ///< maps\\mapcache.ini, read by setup()
 	struct EntryView
 	{

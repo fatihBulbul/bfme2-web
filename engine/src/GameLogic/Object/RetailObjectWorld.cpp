@@ -353,7 +353,10 @@ void RetailObjectWorld::refreshSetup()
 
 RetailObjectWorld::~RetailObjectWorld()
 {
-	unregisterContext();
+	if (m_s) // moved out by another world's adoptReloaded (never registered on this thread)
+	{
+		unregisterContext();
+	}
 }
 
 namespace
@@ -398,6 +401,34 @@ void RetailObjectWorld::reloadState()
 	m_dirty = false;
 }
 
+void RetailObjectWorld::adoptReloaded(RetailObjectWorld &fresh)
+{
+	if (&fresh == this || !m_loaded || !fresh.m_loaded || fresh.m_dirty || &fresh.m_fs != &m_fs)
+	{
+		throw std::logic_error("RetailObjectWorld::adoptReloaded: not a freshly loaded world of the same files");
+	}
+	if (m_gameLive || fresh.m_gameLive)
+	{
+		throw std::logic_error(kGameLive);
+	}
+	const void *previous = audioChain().current();
+	const bool registered = audioChain().contains(this);
+	unregisterContext();
+	m_s = std::move(fresh.m_s);
+	installFxParseServices();
+	registerContext();
+	refreshSetup();
+	if (!registered)
+	{
+		unregisterContext();
+	}
+	else if (previous && previous != this && audioChain().contains(previous))
+	{
+		const_cast<RetailObjectWorld *>(static_cast<const RetailObjectWorld *>(previous))->registerContext(); // the order of the chains as before
+	}
+	m_dirty = false;
+}
+
 bool RetailObjectWorld::beginGame(std::string *error)
 {
 	if (m_gameLive)
@@ -421,7 +452,7 @@ void RetailObjectWorld::endGame()
 	}
 	m_gameLive = false;
 	m_gameMapApplied = false;
-	if (m_dirty)
+	if (m_dirty && !m_deferReload)
 	{
 		reloadState(); // the next game, and its setup, start from a freshly loaded world
 	}

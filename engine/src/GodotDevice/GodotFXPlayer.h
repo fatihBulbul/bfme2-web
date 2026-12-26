@@ -52,6 +52,8 @@ public:
 	Dictionary setup(const Ref<RetailFileSystem> &fs);
 	// C++ only: loads the retail FX INI data with the #define macro table captured before TheFXParticleSystemManager (SubsystemLoadReport::macrosBeforeFX).
 	Dictionary setupWithMacros(const Ref<RetailFileSystem> &fs, const INIMacroTable &macrosBeforeFX);
+	// the same with a playback whose retail data is already loaded (GameWorld's data load) and that load's errors
+	Dictionary setupLoaded(const Ref<RetailFileSystem> &fs, std::unique_ptr<FXPlayback> loaded, const std::vector<std::string> &loadErrors);
 	PackedStringArray list_particle_systems() const;
 	PackedStringArray list_fx_lists() const;
 
@@ -131,7 +133,7 @@ protected:
 	void _notification(int what);
 
 private:
-	Dictionary setupFrom(const Ref<RetailFileSystem> &fs, const INIMacroTable *macrosBeforeFX); // null: FXPlayback's own GameData macros
+	Dictionary setupFrom(const Ref<RetailFileSystem> &fs, const INIMacroTable *macrosBeforeFX, std::unique_ptr<FXPlayback> loaded = nullptr, const std::vector<std::string> *loadErrors = nullptr); // null: FXPlayback's own GameData macros
 	struct Batch
 	{
 		MeshInstance3D *meshNode = nullptr;

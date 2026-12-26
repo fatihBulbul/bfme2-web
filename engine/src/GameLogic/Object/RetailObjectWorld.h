@@ -146,6 +146,15 @@ public:
 	// world an earlier map or game changed, and the end of a game reloads its world (endGame), so the next game and its setup see a fresh load.
 	// Throws std::logic_error before load() and while a game of this world is live.
 	void reload();
+	// Platform/Port (Web): load() on another thread, so that the browser's main thread is not held for it. The loading thread ends with
+	// detachContext() (its chains are thread-local and go with it); attachContext() then selects the world's context on the thread that owns the
+	// world, as load() leaves it.
+	void detachContext() { unregisterContext(); }
+	void attachContext() { registerContext(); }
+	// With the reload deferred, endGame() leaves a changed world as it is; the owner loads a second world on another thread and adopts its state
+	// (adoptReloaded): what reload() does, with the same result. A world nobody refreshed is still reloaded by the next applyMapIni().
+	void deferReload(bool defer) { m_deferReload = defer; }
+	void adoptReloaded(RetailObjectWorld &fresh);
 	// whether a map or a game changed this world since its last (re)load
 	bool changedSinceLoad() const { return m_dirty; }
 	// One live game per world (LiveGame::load / ~LiveGame): beginGame fails with *error ("a game of this world is still live") while one is;
@@ -258,6 +267,7 @@ private:
 	std::unique_ptr<CreateAHeroSystem> m_setupCreateAHero;
 	bool m_loaded = false;
 	bool m_dirty = false;          ///< lane MAPRESET-1: a map or a game changed the state since its (re)load
+	bool m_deferReload = false;    ///< Platform/Port (Web): deferReload
 	bool m_gameLive = false;       ///< lane MAPRESET-1: beginGame .. endGame
 	bool m_gameMapApplied = false; ///< the live game's map.ini is applied
 	// PORT-330 (S-190): the FXList block's parse-time name checks. RW resolves them through two GLOBAL tables whose subsystem inits (TheAudio
