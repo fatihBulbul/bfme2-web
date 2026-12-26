@@ -225,8 +225,19 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		}
 	};
 
-	// 1. Collect all templates from the map (terrain tiles + map objects + build lists)
-	std::vector<const ThingTemplate *> pending;
+	// 1. Collect templates with depth:
+	//   depth 0 = map objects + starting fortress/units/markers (needed at frame 1)
+	//   depth 1 = tier-1 buildables from starting fortress/builders (opening build order)
+	// Endgame heroes, deep upgrades, and damaged/rubble/snow condition variants stream silently
+	// in the background OPFS preloader while the match runs, keeping LoadScreen prefetch fast
+	// even on slow 10-20 Mbps connections (well below the 60s multiplayer startup silence window).
+	struct PendingTemplate
+	{
+		const ThingTemplate *tt;
+		int depth;
+		bool includeIdleAnim;
+	};
+	std::vector<PendingTemplate> pending;
 	{
 		const std::string mapKey = "maps\\" + m_start->mapName + "\\" + m_start->mapName + ".map";
 		std::vector<uint8_t> mapBytes;
@@ -260,7 +271,7 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 				{
 					if (const ThingTemplate *tt = m_world->things().findTemplate(obj.m_objectName))
 					{
-						pending.push_back(tt);
+						pending.push_back({ tt, 0, false });
 					}
 				}
 				for (const SidesInfo &side : map.sides.sides)
@@ -269,7 +280,7 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 					{
 						if (const ThingTemplate *tt = m_world->things().findTemplate(entry.templateName))
 						{
-							pending.push_back(tt);
+							pending.push_back({ tt, 0, false });
 						}
 					}
 				}
@@ -279,7 +290,7 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 					{
 						if (const ThingTemplate *tt = m_world->things().findTemplate(entry.templateName))
 						{
-							pending.push_back(tt);
+							pending.push_back({ tt, 0, false });
 						}
 					}
 				}
@@ -287,7 +298,7 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		}
 	}
 
-	// 2. Collect every resolved player faction's starting fortress/units, heroes, and buildable CommandSet graph
+	// 2. Collect every resolved player faction's starting fortress/units (+ depth-1 buildables)
 	std::vector<std::string> factionLabels;
 	std::set<std::string> seenSides;
 	for (const SkirmishGameSlot &slot : m_start->message.game.slots)
@@ -306,7 +317,7 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		{
 			if (const ThingTemplate *tt = m_world->things().findTemplate(pt->m_startingBuilding))
 			{
-				pending.push_back(tt);
+				pending.push_back({ tt, 0, true });
 			}
 		}
 		for (const std::string &u : pt->m_startingUnit)
@@ -315,29 +326,15 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 			{
 				if (const ThingTemplate *tt = m_world->things().findTemplate(u))
 				{
-					pending.push_back(tt);
+					pending.push_back({ tt, 0, true });
 				}
-			}
-		}
-		for (const std::string &h : pt->m_buildableHeroesMP)
-		{
-			if (const ThingTemplate *tt = m_world->things().findTemplate(h))
-			{
-				pending.push_back(tt);
-			}
-		}
-		for (const std::string &h : pt->m_buildableRingHeroesMP)
-		{
-			if (const ThingTemplate *tt = m_world->things().findTemplate(h))
-			{
-				pending.push_back(tt);
 			}
 		}
 		if (!pt->m_beaconName.empty())
 		{
 			if (const ThingTemplate *tt = m_world->things().findTemplate(pt->m_beaconName))
 			{
-				pending.push_back(tt);
+				pending.push_back({ tt, 0, false });
 			}
 		}
 	}
@@ -347,15 +344,16 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 	{
 		if (const ThingTemplate *tt = m_world->things().findTemplate(commonName))
 		{
-			pending.push_back(tt);
+			pending.push_back({ tt, 0, false });
 		}
 	}
 
 	std::set<std::string> seenTemplates;
 	while (!pending.empty())
 	{
-		const ThingTemplate *tt = pending.back();
+		const PendingTemplate cur = pending.back();
 		pending.pop_back();
+		const ThingTemplate *tt = cur.tt;
 		if (!tt || !seenTemplates.insert(tt->getName()).second)
 		{
 			continue;
@@ -364,23 +362,41 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 		{
 			if (const W3DModelDrawModuleData *draw = dynamic_cast<const W3DModelDrawModuleData *>(n.data.get()))
 			{
+				// Prefetch only the default/first condition state (skip DAMAGED/REALLYDAMAGED/RUBBLE/SNOW/UPGRADE variants)
+				bool addedDefaultState = false;
 				for (const ModelConditionInfo &state : draw->m_conditionStates)
 				{
+					const bool isDef = !state.conditions.any();
+					if (!isDef && addedDefaultState)
+					{
+						continue;
+					}
 					for (const std::string &mn : state.modelNames)
 					{
 						addW3dName(mn);
+					}
+					if (!state.skeleton.empty() && AsciiStringUtil::compareNoCase(state.skeleton, "None") != 0)
+					{
+						addVirtualFile(W3D_Asset_Path(state.skeleton, flatLayout), false);
 					}
 					for (const TextureSwap &ts : state.textures)
 					{
 						addTextureName(ts.first);
 						addTextureName(ts.second);
 					}
-				}
-				for (const AnimationStateInfo &as : draw->m_animationStates)
-				{
-					for (const W3DAnimationInfo &ai : as.animations)
+					addedDefaultState = true;
+					if (isDef)
 					{
-						addW3dName(ai.clipName());
+						break;
+					}
+				}
+				// For starting fortresses & builders only, prefetch the first default/idle clip so frame 1 is instant
+				if (cur.includeIdleAnim && !draw->m_animationStates.empty())
+				{
+					const AnimationStateInfo &as = draw->m_animationStates.front();
+					if (!as.animations.empty())
+					{
+						addVirtualFile(W3D_Asset_Path(as.animations.front().clipName(), flatLayout), false);
 					}
 				}
 			}
@@ -393,31 +409,27 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 				{
 					if (const ThingTemplate *member = m_world->things().findTemplate(entry.name))
 					{
-						pending.push_back(member);
-					}
-				}
-				for (const std::string &bannerName : horde->m_bannerCarriersAllowed)
-				{
-					if (const ThingTemplate *banner = m_world->things().findTemplate(bannerName))
-					{
-						pending.push_back(banner);
+						pending.push_back({ member, cur.depth, cur.includeIdleAnim });
 					}
 				}
 			}
 		}
-		if (const FieldValue *v = tt->findField("CommandSet"))
+		if (cur.depth < 1)
 		{
-			if (const std::string *csName = std::get_if<std::string>(v))
+			if (const FieldValue *v = tt->findField("CommandSet"))
 			{
-				if (const CommandSet *set = m_world->commands().findCommandSet(*csName))
+				if (const std::string *csName = std::get_if<std::string>(v))
 				{
-					for (int i = 0; i < CommandSet::slotCapacity(); ++i)
+					if (const CommandSet *set = m_world->commands().findCommandSet(*csName))
 					{
-						if (const CommandButton *button = set->getCommandButton(i))
+						for (int i = 0; i < CommandSet::slotCapacity(); ++i)
 						{
-							if (const ThingTemplate *built = button->getThingTemplate())
+							if (const CommandButton *button = set->getCommandButton(i))
 							{
-								pending.push_back(built);
+								if (const ThingTemplate *built = button->getThingTemplate())
+								{
+									pending.push_back({ built, cur.depth + 1, false });
+								}
 							}
 						}
 					}
@@ -450,11 +462,12 @@ Dictionary GameWorld::collect_match_prefetch_spec()
 	return out;
 }
 
-Dictionary GameWorld::collect_match_texture_prefetch_spec()
+Dictionary GameWorld::begin_match_texture_prefetch_scan()
 {
 	Dictionary out;
-	Array ranges;
-	out["ranges"] = ranges;
+	out["pending"] = false;
+	out["ranges"] = Array();
+	m_matchTexScan.reset();
 	if (!WebFileBridge::isRemoteStreaming() || m_fs.is_null() || m_matchPrefetchW3ds.empty())
 	{
 		m_matchPrefetchW3ds.clear();
@@ -466,20 +479,57 @@ Dictionary GameWorld::collect_match_texture_prefetch_spec()
 		m_matchPrefetchW3ds.clear();
 		return out;
 	}
-	const bool flatLayout = isBfme1Data(*fs);
-	std::set<std::string> texNames;
-	std::set<std::string> hierarchies;
-	std::vector<uint8_t> buf;
-	std::string err;
-	for (const std::string &w3dPath : m_matchPrefetchW3ds)
+	auto scan = std::make_unique<MatchTextureScan>();
+	scan->w3dPaths = std::move(m_matchPrefetchW3ds);
+	m_matchPrefetchW3ds.clear();
+	scan->flatLayout = isBfme1Data(*fs);
+	m_matchTexScan = std::move(scan);
+	out["pending"] = true;
+	out["total"] = (int64_t)m_matchTexScan->w3dPaths.size();
+	return out;
+}
+
+Dictionary GameWorld::step_match_texture_prefetch_scan(int max_ms)
+{
+	Dictionary out;
+	Array ranges;
+	out["ranges"] = ranges;
+	out["pending"] = false;
+	if (!m_matchTexScan || m_fs.is_null())
 	{
-		buf.clear();
-		if (fs->readFile(w3dPath, buf, &err) && !buf.empty())
+		m_matchTexScan.reset();
+		return out;
+	}
+	ArchiveFileSystem *fs = m_fs->archive_fs();
+	if (!fs)
+	{
+		m_matchTexScan.reset();
+		return out;
+	}
+	MatchTextureScan &scan = *m_matchTexScan;
+	const double budgetMs = max_ms > 0 ? (double)max_ms : 25.0;
+	const double t0 = nowMs();
+	std::string err;
+	while (scan.nextIdx < scan.w3dPaths.size())
+	{
+		scan.buf.clear();
+		if (fs->readFile(scan.w3dPaths[scan.nextIdx], scan.buf, &err) && !scan.buf.empty())
 		{
-			scanW3dChunksForAssets(buf.data(), buf.size(), texNames, hierarchies);
+			scanW3dChunksForAssets(scan.buf.data(), scan.buf.size(), scan.texNames, scan.hierarchies);
+		}
+		++scan.nextIdx;
+		if ((nowMs() - t0) >= budgetMs)
+		{
+			break;
 		}
 	}
-	m_matchPrefetchW3ds.clear();
+	if (scan.nextIdx < scan.w3dPaths.size())
+	{
+		out["pending"] = true;
+		out["done"] = (int64_t)scan.nextIdx;
+		out["total"] = (int64_t)scan.w3dPaths.size();
+		return out;
+	}
 
 	std::set<std::string> seenVirtualPaths;
 	struct LocatedRange
@@ -499,16 +549,16 @@ Dictionary GameWorld::collect_match_texture_prefetch_spec()
 		if (rel.empty()) return;
 		located.push_back({ rel, info.m_offset, info.m_size });
 	};
-	for (const std::string &h : hierarchies)
+	for (const std::string &h : scan.hierarchies)
 	{
 		if (!h.empty() && AsciiStringUtil::compareNoCase(h, "None") != 0)
 		{
-			addVirtualFile(W3D_Asset_Path(h, flatLayout));
+			addVirtualFile(W3D_Asset_Path(h, scan.flatLayout));
 		}
 	}
-	for (const std::string &tn : texNames)
+	for (const std::string &tn : scan.texNames)
 	{
-		const TextureResolution res = Resolve_Packed_W3D_Texture(tn, [&](const std::string &p) { return fs->doesFileExist(p); }, flatLayout);
+		const TextureResolution res = Resolve_Packed_W3D_Texture(tn, [&](const std::string &p) { return fs->doesFileExist(p); }, scan.flatLayout);
 		for (const std::string &p : res.Tried)
 		{
 			if (fs->doesFileExist(p))
@@ -531,8 +581,20 @@ Dictionary GameWorld::collect_match_texture_prefetch_spec()
 		ranges.push_back(item);
 	}
 	out["ranges"] = ranges;
-	out["texture_count"] = (int64_t)texNames.size();
+	out["texture_count"] = (int64_t)scan.texNames.size();
+	out["pending"] = false;
+	m_matchTexScan.reset();
 	return out;
+}
+
+Dictionary GameWorld::collect_match_texture_prefetch_spec()
+{
+	Dictionary st = begin_match_texture_prefetch_scan();
+	while (st.get("pending", false))
+	{
+		st = step_match_texture_prefetch_scan(100000);
+	}
+	return st;
 }
 
 // S-029 (1): no pivot-fade dither for the first two seconds of a game (the black dither pixels are conspicuous on snowy maps).

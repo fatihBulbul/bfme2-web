@@ -2656,15 +2656,21 @@ func _web_prefetch_match_assets() -> void:
 	if started1:
 		while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
 			await get_tree().process_frame
-	if _world.has_method("collect_match_texture_prefetch_spec"):
-		var spec2: Dictionary = _world.collect_match_texture_prefetch_spec()
-		var ranges2: Array = spec2.get("ranges", [])
-		if not ranges2.is_empty():
-			var payload2: String = JSON.stringify({"label": label, "pass": 2, "ranges": ranges2})
-			var started2 = JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.startMatchPrefetch(" + JSON.stringify(payload2) + ") : false")
-			if started2:
-				while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
-					await get_tree().process_frame
+	var spec2: Dictionary = {}
+	if _world.has_method("begin_match_texture_prefetch_scan"):
+		spec2 = _world.begin_match_texture_prefetch_scan()
+		while spec2.get("pending", false):
+			await get_tree().process_frame
+			spec2 = _world.step_match_texture_prefetch_scan(25)
+	elif _world.has_method("collect_match_texture_prefetch_spec"):
+		spec2 = _world.collect_match_texture_prefetch_spec()
+	var ranges2: Array = spec2.get("ranges", [])
+	if not ranges2.is_empty():
+		var payload2: String = JSON.stringify({"label": label, "pass": 2, "ranges": ranges2})
+		var started2 = JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.startMatchPrefetch(" + JSON.stringify(payload2) + ") : false")
+		if started2:
+			while str(JavaScriptBridge.eval("window.BFME2WebFS ? window.BFME2WebFS.getMatchPrefetchState() : 'done'")) == "running":
+				await get_tree().process_frame
 	JavaScriptBridge.eval("if (window.BFME2WebFS && window.BFME2WebFS.hideMatchPrefetchBar) window.BFME2WebFS.hideMatchPrefetchBar();")
 
 

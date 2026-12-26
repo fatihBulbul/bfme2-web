@@ -134,9 +134,12 @@ public:
 	Dictionary step_staged_new_game();
 	// Platform/Port (Web): collects exact (archive, offset, size) byte ranges needed for the prepared
 	// match's map (terrain tiles + props) and resolved player factions (units/buildings/heroes/models),
-	// plus a second pass scanning the prefetched W3D chunks for their exact DDS/TGA textures & skeletons.
+	// plus a time-budgeted staged second pass scanning the prefetched W3D chunks for their exact DDS/TGA
+	// textures & skeletons without blocking the browser main thread.
 	Dictionary collect_match_prefetch_spec();
 	Dictionary collect_match_texture_prefetch_spec();
+	Dictionary begin_match_texture_prefetch_scan();
+	Dictionary step_match_texture_prefetch_scan(int max_ms = 25);
 
 	// Feeds `delta` seconds of wall time: runs the logic frames that are due, steps the animations, refreshes the poses (and creates or removes
 	// instances for objects that appeared or died). Does nothing while paused.
@@ -763,7 +766,17 @@ private:
 	Dictionary load_internal(const LiveGame::Options &lo, const String &map_name, const Dictionary &options, const Callable &progress, bool withTerrain);
 	struct StagedLoad;
 	std::unique_ptr<StagedLoad> m_stagedLoad;
-	std::vector<std::string> m_matchPrefetchW3ds; ///< Pass 1 W3D virtual paths scanned by Pass 2 texture prefetch
+	std::vector<std::string> m_matchPrefetchW3ds; ///< Pass 1 W3D model virtual paths scanned by Pass 2 texture prefetch
+	struct MatchTextureScan
+	{
+		std::vector<std::string> w3dPaths;
+		size_t nextIdx = 0;
+		bool flatLayout = false;
+		std::set<std::string> texNames;
+		std::set<std::string> hierarchies;
+		std::vector<uint8_t> buf;
+	};
+	std::unique_ptr<MatchTextureScan> m_matchTexScan;
 	Dictionary load_internal_begin(const LiveGame::Options &lo, const String &map_name, const Dictionary &options, const Callable &progress, bool withTerrain, bool finalizeNewGame);
 	Dictionary load_internal_step();
 	void finalize_new_game_report(Dictionary &report, const Dictionary &options);

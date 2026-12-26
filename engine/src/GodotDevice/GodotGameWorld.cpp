@@ -273,6 +273,8 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("step_staged_new_game"), &GameWorld::step_staged_new_game);
 	ClassDB::bind_method(D_METHOD("collect_match_prefetch_spec"), &GameWorld::collect_match_prefetch_spec);
 	ClassDB::bind_method(D_METHOD("collect_match_texture_prefetch_spec"), &GameWorld::collect_match_texture_prefetch_spec);
+	ClassDB::bind_method(D_METHOD("begin_match_texture_prefetch_scan"), &GameWorld::begin_match_texture_prefetch_scan);
+	ClassDB::bind_method(D_METHOD("step_match_texture_prefetch_scan", "max_ms"), &GameWorld::step_match_texture_prefetch_scan, DEFVAL(25));
 	ClassDB::bind_method(D_METHOD("advance", "delta"), &GameWorld::advance);
 	ClassDB::bind_method(D_METHOD("set_auto_advance", "enabled"), &GameWorld::set_auto_advance);
 	ClassDB::bind_method(D_METHOD("get_auto_advance"), &GameWorld::get_auto_advance);

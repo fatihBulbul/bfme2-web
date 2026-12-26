@@ -1374,11 +1374,11 @@ body.bfme2-in-game #bfme2-room:hover {
 	const SAB_DATA_BYTES = 8 * 1024 * 1024; // 8 MiB transfer window
 	const SEQ_CACHE_BYTES = 2 * 1024 * 1024; // 2 MiB sequential read-ahead (avoids multi-GB over-reads across 109 .big archives)
 	const LRU_BLOCK_BYTES = 64 * 1024; // 64 KiB random-access cache block
+	// Only cap RAM LRU on actual mobile/tablet or <=4 GB RAM devices — 4-core Windows desktops with 8+ GB RAM need the full desktop cache!
 	const IS_MOBILE_MEM_BUDGET = /iPad|iPhone|iPod|Android|CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent || '')
 		|| (/Macintosh/i.test(navigator.userAgent || '') && Number(navigator.maxTouchPoints || 0) > 1)
-		|| Number(navigator.hardwareConcurrency || 4) <= 4
-		|| Number(navigator.deviceMemory || 8) <= 4;
-	const LRU_MAX_BLOCKS = IS_MOBILE_MEM_BUDGET ? 512 : 1536; // 32 MiB on iPadOS/mobile/<=4-CPU PCs, 96 MiB on 6+ core desktops
+		|| (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4);
+	const LRU_MAX_BLOCKS = IS_MOBILE_MEM_BUDGET ? 512 : 1536; // 32 MiB on mobile/<=4GB RAM, 96 MiB on desktops
 	const REMOTE_WHOLE_FILE_MAX = 60 * 1024 * 1024;
 	const OPFS_DIR_NAME = 'bfme2-106-cache-v1';
 	const SPARSE_BLOCK_BYTES = 64 * 1024; // 64 KiB persistent OPFS sparse block (4x less over-fetch on cold random .w3d/.dds reads)
@@ -2038,14 +2038,16 @@ let opfsDir = null;
 let opfsMemCache = new Map(); // fileId -> Uint8Array (WebKit preloaded small <=256 KiB OPFS files)
 let opfsSyncMap = new Map(); // fileId -> FileSystemSyncAccessHandle (WebKit pre-opened sync handles; 0 main-thread IPC!)
 let opfsFileCache = new Map(); // fileId -> { file, ah: null, bmah: null, bmap: null } (Chromium lock-free full OPFS File handles)
-let opfsHandles = new Map(); // fileId -> { ah, bmah, bmap } (sparse sync access handles only, max 16 open)
-const MAX_OPEN_OPFS = 16;
+let opfsHandles = new Map(); // fileId -> { ah, bmah, bmap } (sparse sync access handles only, max 32 open)
+let opfsOpening = new Map(); // fileId -> Promise<rec> (deduplicates concurrent async opens between serveLoop and handleMatchPrefetch)
+const MAX_OPEN_OPFS = 32;
 let opfsSparseQuotaTight = false;
 let lastSparseFileId = -1;
 let lastSparseEndBlk = -1;
 let lastRamFileId = -1;
 let lastRamEndBlk = -1;
 let pendingPrefetchItems = null;
+let prefetchActive = false;
 const SPARSE_RAM_MAX_BLOCKS = ${IS_MOBILE_MEM_BUDGET ? 768 : 3072}; // 48 MiB mobile / 192 MiB desktop (64 KiB blocks) in-worker LRU so a full 2-faction Incognito match fits in RAM!
 let sparseRamBlocks = new Map(); // "fileId:blkIdx" -> Uint8Array(<=64KiB)
 
@@ -2156,55 +2158,76 @@ function closeAllOpfs() {
 async function getOpfsRec(fileId) {
 	const entry = files[fileId];
 	if (!entry.sparse) {
-		let frec = opfsFileCache.get(fileId);
-		if (frec) return frec;
-		const fh = await opfsDir.getFileHandle(entry.opfsName, { create: false });
-		// Prefer direct SyncAccessHandle (native OS ReadFile/pread, zero Chromium Mojo Blob IPC)
-		// for up to 64 hot files on Windows/macOS/Linux; if another tab holds an exclusive lock
-		// (NoModificationAllowedError), seamlessly fall back to shared lock-free File + FileReaderSync.
-		if (opfsSyncMap.size < 64 && typeof fh.createSyncAccessHandle === 'function') {
-			try {
-				const ah = await fh.createSyncAccessHandle();
-				opfsSyncMap.set(fileId, ah);
-				return { file: null, ah, bmah: null, bmap: null };
-			} catch (_) {}
+		const cached = opfsFileCache.get(fileId);
+		if (cached) return cached;
+	} else {
+		const cached = opfsHandles.get(fileId);
+		if (cached) {
+			opfsHandles.delete(fileId);
+			opfsHandles.set(fileId, cached);
+			return cached;
 		}
-		const file = await fh.getFile();
-		frec = { file, ah: null, bmah: null, bmap: null };
-		opfsFileCache.set(fileId, frec);
-		return frec;
 	}
-	let rec = opfsHandles.get(fileId);
-	if (rec) {
-		opfsHandles.delete(fileId);
+	const inflight = opfsOpening.get(fileId);
+	if (inflight) return inflight;
+	const p = (async () => {
+		if (!entry.sparse) {
+			let frec = opfsFileCache.get(fileId);
+			if (frec) return frec;
+			const fh = await opfsDir.getFileHandle(entry.opfsName, { create: false });
+			// Prefer direct SyncAccessHandle (native OS ReadFile/pread, zero Chromium Mojo Blob IPC)
+			// for up to 64 hot files on Windows/macOS/Linux; if another tab holds an exclusive lock
+			// (NoModificationAllowedError), seamlessly fall back to shared lock-free File + FileReaderSync.
+			if (opfsSyncMap.size < 64 && typeof fh.createSyncAccessHandle === 'function') {
+				try {
+					const ah = await fh.createSyncAccessHandle();
+					opfsSyncMap.set(fileId, ah);
+					return { file: null, ah, bmah: null, bmap: null };
+				} catch (_) {}
+			}
+			const file = await fh.getFile();
+			frec = { file, ah: null, bmah: null, bmap: null };
+			opfsFileCache.set(fileId, frec);
+			return frec;
+		}
+		let rec = opfsHandles.get(fileId);
+		if (rec) {
+			opfsHandles.delete(fileId);
+			opfsHandles.set(fileId, rec);
+			return rec;
+		}
+		if (opfsHandles.size >= MAX_OPEN_OPFS) {
+			const oldestId = opfsHandles.keys().next().value;
+			const old = opfsHandles.get(oldestId);
+			opfsHandles.delete(oldestId);
+			try { if (old.ah) old.ah.close(); } catch (_) {}
+			try { if (old.bmah) old.bmah.close(); } catch (_) {}
+		}
+		const fh = await opfsDir.getFileHandle(entry.opfsName, { create: true });
+		const ah = await fh.createSyncAccessHandle();
+		let bmah = null;
+		let bmap = null;
+		const numBlocks = Math.ceil(entry.size / SPARSE_BLK);
+		// Avoid pre-truncating sparse files to full size on open (Windows NTFS zero-fills full size).
+		const bfh = await opfsDir.getFileHandle(entry.opfsName + '.__bmap', { create: true });
+		bmah = await bfh.createSyncAccessHandle();
+		bmap = new Uint8Array(numBlocks);
+		if (bmah.getSize() === numBlocks) {
+			bmah.read(bmap, { at: 0 });
+		} else {
+			bmah.truncate(numBlocks);
+			bmah.write(bmap, { at: 0 });
+		}
+		rec = { file: null, ah, bmah, bmap };
 		opfsHandles.set(fileId, rec);
 		return rec;
+	})();
+	opfsOpening.set(fileId, p);
+	try {
+		return await p;
+	} finally {
+		opfsOpening.delete(fileId);
 	}
-	if (opfsHandles.size >= MAX_OPEN_OPFS) {
-		const oldestId = opfsHandles.keys().next().value;
-		const old = opfsHandles.get(oldestId);
-		opfsHandles.delete(oldestId);
-		try { if (old.ah) old.ah.close(); } catch (_) {}
-		try { if (old.bmah) old.bmah.close(); } catch (_) {}
-	}
-	const fh = await opfsDir.getFileHandle(entry.opfsName, { create: true });
-	const ah = await fh.createSyncAccessHandle();
-	let bmah = null;
-	let bmap = null;
-	const numBlocks = Math.ceil(entry.size / SPARSE_BLK);
-	// Avoid pre-truncating sparse files to full size on open (Windows NTFS zero-fills full size).
-	const bfh = await opfsDir.getFileHandle(entry.opfsName + '.__bmap', { create: true });
-	bmah = await bfh.createSyncAccessHandle();
-	bmap = new Uint8Array(numBlocks);
-	if (bmah.getSize() === numBlocks) {
-		bmah.read(bmap, { at: 0 });
-	} else {
-		bmah.truncate(numBlocks);
-		bmah.write(bmap, { at: 0 });
-	}
-	rec = { file: null, ah, bmah, bmap };
-	opfsHandles.set(fileId, rec);
-	return rec;
 }
 
 function fetchSliceSync(entry, rStart, rLen) {
@@ -2260,6 +2283,7 @@ self.onmessage = async function (ev) {
 	const msg = ev.data;
 	if (msg && msg.type === 'prefetch-match') {
 		pendingPrefetchItems = msg.items || [];
+		launchMatchPrefetchIfPending();
 		return;
 	}
 	if (msg.type === 'init') {
@@ -2450,7 +2474,10 @@ async function handleMatchPrefetch(items) {
 				const rEnd = Math.min(entry.size, (runEnd + 1) * SPARSE_BLK);
 				const rLen = rEnd - rStart;
 				if (rLen > 0) {
-					runs.push({ fileId: it.fileId, entry, rec, runStart, runEnd, rStart, rLen });
+					if (opfsSparseQuotaTight && (totalBytes + rLen) > Math.floor(SPARSE_RAM_MAX_BLOCKS * 0.85) * SPARSE_BLK) {
+						break;
+					}
+					runs.push({ fileId: it.fileId, entry, runStart, runEnd, rStart, rLen });
 					totalBytes += rLen;
 				}
 				j = endJ + 1;
@@ -2485,10 +2512,19 @@ async function handleMatchPrefetch(items) {
 				while (nextIdx < runs.length) {
 					const idx = nextIdx++;
 					const run = runs[idx];
+					if (!run.entry.sparse) continue; // Already promoted to native full OPFS by background worker
 					Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
 					const sl = await fetchSliceAsync(run.entry, run.rStart, run.rLen);
 					if (!sl || sl.byteLength === 0) continue;
-					if (run.rec.noDiskCache || opfsSparseQuotaTight) {
+					if (!run.entry.sparse) {
+						doneBytes += sl.byteLength;
+						emit(false);
+						continue;
+					}
+					let rec = null;
+					try { rec = await getOpfsRec(run.fileId); } catch (_) { continue; }
+					if (!rec || !rec.bmap) continue;
+					if (rec.noDiskCache || opfsSparseQuotaTight) {
 						for (let k = run.runStart; k <= run.runEnd; k++) {
 							const rel = (k - run.runStart) * SPARSE_BLK;
 							if (rel >= sl.byteLength) break;
@@ -2496,15 +2532,15 @@ async function handleMatchPrefetch(items) {
 						}
 					} else {
 						try {
-							run.rec.ah.write(sl, { at: run.rStart });
-							for (let k = run.runStart; k <= run.runEnd; k++) run.rec.bmap[k] = 1;
-							run.rec.bmah.write(run.rec.bmap.subarray(run.runStart, run.runEnd + 1), { at: run.runStart });
+							rec.ah.write(sl, { at: run.rStart });
+							for (let k = run.runStart; k <= run.runEnd; k++) rec.bmap[k] = 1;
+							rec.bmah.write(rec.bmap.subarray(run.runStart, run.runEnd + 1), { at: run.runStart });
 						} catch (_) {
 							if (!opfsSparseQuotaTight) {
 								opfsSparseQuotaTight = true;
 								try { self.postMessage({ type: 'quota-tight' }); } catch (_) {}
 							}
-							run.rec.noDiskCache = true;
+							rec.noDiskCache = true;
 							for (let k = run.runStart; k <= run.runEnd; k++) {
 								const rel = (k - run.runStart) * SPARSE_BLK;
 								if (rel >= sl.byteLength) break;
@@ -2526,48 +2562,64 @@ async function handleMatchPrefetch(items) {
 			elapsedMs: Math.round(performance.now() - t0),
 		});
 	} finally {
+		prefetchActive = false;
 		Atomics.store(ctrl, 11, Math.floor(Date.now() / 100) & 0x7fffffff);
 		Atomics.sub(ctrl, 6, 1);
 		Atomics.store(ctrl, 12, 0);
 	}
 }
 
+function launchMatchPrefetchIfPending() {
+	if (prefetchActive || pendingPrefetchItems === null) return false;
+	const items = pendingPrefetchItems;
+	pendingPrefetchItems = null;
+	prefetchActive = true;
+	// Run concurrently WITHOUT blocking serveLoop() so any foreground workerReadSync from
+	// Godot/audio/APT during LoadScreen is answered in <4ms (prevents Page Unresponsive!).
+	handleMatchPrefetch(items).catch(() => {});
+	return true;
+}
+
+async function waitCtrlAsyncOrShort() {
+	if (typeof Atomics.waitAsync === 'function') {
+		const res = Atomics.waitAsync(ctrl, 0, 0, 25);
+		if (res && res.async) {
+			await res.value;
+		}
+		return;
+	}
+	await new Promise((r) => setTimeout(r, 4));
+}
+
 async function serveLoop() {
 	while (true) {
-		if (Atomics.load(ctrl, 8) >= 0 && Atomics.load(ctrl, 0) === 0) {
+		if (Atomics.load(ctrl, 8) >= 0 && Atomics.load(ctrl, 0) === 0 && !prefetchActive) {
 			await handleBgPromote();
 		}
-		if (Atomics.load(ctrl, 12) === 1 && Atomics.load(ctrl, 0) === 0) {
+		if (!prefetchActive && (pendingPrefetchItems !== null || Atomics.load(ctrl, 12) === 1) && Atomics.load(ctrl, 0) === 0) {
 			// Yield one macrotask so self.onmessage delivers the prefetch-match payload
 			await new Promise((r) => setTimeout(r, 0));
-			if (pendingPrefetchItems !== null) {
-				const items = pendingPrefetchItems;
-				pendingPrefetchItems = null;
-				await handleMatchPrefetch(items);
-			} else {
-				Atomics.store(ctrl, 12, 0);
-			}
-			continue;
+			launchMatchPrefetchIfPending();
+			if (prefetchActive) continue;
 		}
-		Atomics.wait(ctrl, 0, 0, 100);
+		if (prefetchActive) {
+			// Never call blocking Atomics.wait while async fetch() prefetch workers are active!
+			await waitCtrlAsyncOrShort();
+		} else {
+			Atomics.wait(ctrl, 0, 0, 100);
+		}
 		const st = Atomics.load(ctrl, 0);
 		if (st === 4) {
 			closeAllOpfs();
 			return;
 		}
 		if (st === 0) {
-			if (Atomics.load(ctrl, 8) >= 0) {
+			if (Atomics.load(ctrl, 8) >= 0 && !prefetchActive) {
 				await handleBgPromote();
 			}
-			if (Atomics.load(ctrl, 12) === 1) {
+			if (!prefetchActive && (pendingPrefetchItems !== null || Atomics.load(ctrl, 12) === 1)) {
 				await new Promise((r) => setTimeout(r, 0));
-				if (pendingPrefetchItems !== null) {
-					const items = pendingPrefetchItems;
-					pendingPrefetchItems = null;
-					await handleMatchPrefetch(items);
-				} else {
-					Atomics.store(ctrl, 12, 0);
-				}
+				launchMatchPrefetchIfPending();
 			}
 			continue;
 		}
@@ -4354,6 +4406,7 @@ async function serveLoop() {
 				};
 				state.worker.postMessage({ type: 'prefetch-match', items });
 				Atomics.store(state.ctrl, 12, 1);
+				Atomics.notify(state.ctrl, 0);
 				return true;
 			} catch (err) {
 				console.warn('BFME2WebFS startMatchPrefetch error:', err);
