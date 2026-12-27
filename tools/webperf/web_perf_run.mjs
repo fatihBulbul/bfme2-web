@@ -29,6 +29,7 @@ if (!data) throw new Error('--data ya da BFME2_DATA_URL: oyun verisinin adresi')
 fs.mkdirSync(out, { recursive: true });
 
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+let pages = 0;
 const srv = http.createServer((q, r) => {
 	const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
 	const f = path.join(dir, p === '/' ? 'index.html' : p);
@@ -74,9 +75,11 @@ s = s.replace(/postToWorker\(\{ type: '(prefetch-match|prefetch-bg)',/g, (m) => 
 		body = Buffer.from(s);
 	}
 	h['Content-Type'] = MIME[path.extname(f)] || 'application/octet-stream';
-	r.writeHead(200, h); r.end(body);
+	// --page2 ms: yenilenen sayfa gec gelsin (yavas hat); eski sayfa o sirada calismaya devam eder
+	const late = f.endsWith('index.html') && pages++ > 0 ? Number(A.page2 || 0) : 0;
+	setTimeout(() => { r.writeHead(200, h); r.end(body); }, late);
 });
-await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+await new Promise((r) => srv.listen(Number(A.port || 0), '127.0.0.1', r));
 const port = srv.address().port;
 
 const profile = A.profile || fs.mkdtempSync(path.join(os.tmpdir(), 'bfme2-perf-'));

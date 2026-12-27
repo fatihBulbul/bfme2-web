@@ -1661,7 +1661,7 @@ func _boot() -> void:
 	elif not _replay_file.is_empty() or not _load_file.is_empty():
 		_open_recording()
 	elif OS.has_feature("web") and not _auto and _lan_mode.is_empty():
-		call_deferred("_web_mp_check_boot_resume")
+		call_deferred("_web_recover_boot")
 
 
 func _set_recording_args(args: PackedStringArray) -> String:
@@ -1707,6 +1707,8 @@ func _process(delta: float) -> void:
 		if on != _objectives_tutorial_input:
 			_objectives_tutorial_input = on
 			_shell.set_objectives_tutorial_input(on == 1)
+	if OS.has_feature("web") and _frames % 15 == 0:
+		_web_recover_tick()
 	if OS.has_feature("web") and _frames % 15 == 0 and _display != null:
 		var gfx_dirty = JavaScriptBridge.eval("window.BFME2Gfx && window.BFME2Gfx.takeDirty ? window.BFME2Gfx.takeDirty() : 0", true)
 		if int(gfx_dirty) != 0:
@@ -7720,6 +7722,47 @@ func _web_mp_rejoin_tick(st: Dictionary) -> void:
 					rec["last_frame"] = cur_frame
 			for pnum in done_peers:
 				_web_mp_serving_peers.erase(pnum)
+
+
+## the browser took the WebGL context away (shell.html BFME2Recover): the page is about to reload. A single player game is saved first, with the save
+## game's own path (save_flow.gd _save), beside the Save folder's files so that it is never listed; a multiplayer game rejoins from its journal
+func _web_recover_tick() -> void:
+	if int(JavaScriptBridge.eval("window.BFME2Recover ? window.BFME2Recover.pending() : 0", true)) == 0:
+		return
+	var path := ""
+	var bytes := 0
+	var single: bool = _state == State.PLAYING and _web_mp_game_id.is_empty() and _net_state.is_empty() and not _replay_active \
+		and (_wotr == null or not (_wotr.is_active() or _wotr.in_battle()))
+	if single:
+		var dir := ProjectSettings.globalize_path("user://recovery")
+		DirAccess.make_dir_recursive_absolute(dir)
+		path = dir.path_join("context-lost.obfmesave")
+		var campaign: bool = _campaign_flow != null and _campaign_flow.active
+		var saved: Dictionary = _world.save_game(path, {"description": "context-lost", "kind": 1 if campaign else 2})
+		print("GAME RECOVER saved: ok=%s frame %s hash %s, %s bytes %s" % [str(saved.get("ok", false)), str(saved.get("frame", "")), str(saved.get("hash", "")),
+			str(saved.get("bytes", "")), str(saved.get("error", ""))])
+		if saved.get("ok", false):
+			bytes = FileAccess.get_file_as_bytes(path).size()
+			JavaScriptBridge.force_fs_sync()
+		else:
+			path = ""
+	else:
+		print("GAME RECOVER nothing to save (state %d, multiplayer %s)" % [_state, str(not _web_mp_game_id.is_empty())])
+	JavaScriptBridge.eval("window.BFME2Recover.answer(%s, %d)" % [JSON.stringify(path), bytes], true)
+
+
+## the page came back after a lost context: the saved single player game, else a multiplayer game to rejoin
+func _web_recover_boot() -> void:
+	var raw = _web_mp_js_eval("window.BFME2Recover ? window.BFME2Recover.takeSave() : ''")
+	var path := str(raw) if typeof(raw) == TYPE_STRING else ""
+	if path.is_empty() or not FileAccess.file_exists(path) or _state != State.MENU:
+		_web_mp_check_boot_resume()
+		return
+	_web_mp_js_eval("window.BFME2BootDone && window.BFME2BootDone()") # no main menu this time: the game's own load screen is next
+	var error: String = await _save_flow.load_save(path)
+	_web_mp_js_eval("window.BFME2Recover.loaded()")
+	print("GAME RECOVER loaded: %s" % (JSON.stringify(_save_flow.last_load) if error.is_empty() else "FAILED " + error))
+	DirAccess.remove_absolute(path)
 
 
 func _web_mp_check_boot_resume() -> void:

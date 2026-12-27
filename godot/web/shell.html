@@ -1044,6 +1044,109 @@ body.bfme2-in-game #bfme2-room:hover {
 		</script>
 
 		<script>
+// BFME2Recover (Platform/Port layer): the browser can take the graphics context away at any moment (its GPU process
+// crashed or ran out of memory, the driver was reset); nothing on the page can be drawn after that. The engine's own
+// answer is an alert box and a white page, and a single player game is gone with it. The game itself still runs, so it
+// is asked to save (game.gd _web_recover_tick, the engine's own save game), the page reloads and the save is loaded; a
+// multiplayer game comes back through the rejoin that a page refresh uses.
+(function () {
+	const KEY = 'bfme2_recover_v1';
+	const MAX_AGE_MS = 15 * 60 * 1000;
+	const AGAIN_MS = 10 * 60 * 1000;
+	const L = (tr, en) => (window.BFME2OverlayLang === 'tr' ? tr : en);
+	const read = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (_) { return {}; } };
+	const write = (o) => { try { sessionStorage.setItem(KEY, JSON.stringify(o)); } catch (_) {} };
+	const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+	let lost = false, asked = false, answer = null, st = read();
+
+	function show(sub, note, button) {
+		if (window.BFME2Progress) {
+			window.BFME2Progress.show({ title: L('Ekran kartı bağlantısı koptu', 'The graphics card connection was lost'), sub: sub, pct: 100, stats: '', file: '', note: note || '', error: '' });
+		}
+		const host = document.getElementById('bfme2-progress-note');
+		let b = document.getElementById('bfme2-recover-btn');
+		if (button && host && !b) {
+			b = document.createElement('button');
+			b.id = 'bfme2-recover-btn';
+			b.style.cssText = 'display:block;margin:14px auto 0;padding:10px 22px;font:inherit;cursor:pointer';
+			b.textContent = L('Oyuna devam et', 'Continue the game');
+			b.addEventListener('click', () => window.location.reload());
+			host.after(b);
+		}
+	}
+	// The save is in the engine's memory file system; the page may only go once the browser's database has all of it
+	function stored(path, bytes) {
+		return new Promise((resolve) => {
+			const done = (v) => { try { db.close(); } catch (_) {} resolve(v); };
+			let db = null;
+			const open = indexedDB.open('/userfs');
+			open.onerror = () => resolve(false);
+			open.onsuccess = () => {
+				db = open.result;
+				try {
+					const q = db.transaction('FILE_DATA', 'readonly').objectStore('FILE_DATA').get(path);
+					q.onsuccess = () => done(Boolean(q.result && q.result.contents && q.result.contents.length === bytes));
+					q.onerror = () => done(false);
+				} catch (_) { done(false); }
+			};
+		});
+	}
+	function canDraw() {
+		try {
+			const gl = document.createElement('canvas').getContext('webgl2');
+			if (!gl || gl.isContextLost()) return false;
+			const x = gl.getExtension('WEBGL_lose_context');
+			if (x) x.loseContext();
+			return true;
+		} catch (_) { return false; }
+	}
+	async function recover(message) {
+		const now = Date.now();
+		const times = (st.times || []).filter((t) => now - t < AGAIN_MS).concat(now);
+		console.error('BFME2Recover: WebGL context lost (' + (message || 'no reason given') + '), number ' + times.length + ' in 10 minutes, page open for ' + Math.round(performance.now() / 1000) + ' s');
+		show(L('Maçınız kaydediliyor...', 'Saving your game...'));
+		asked = true;
+		for (let i = 0; i < 100 && !answer; i++) await wait(100);
+		let save = answer && answer.path ? answer : null;
+		if (save) {
+			window.requestAnimationFrame = () => 0; // the saved game stands still from here on (a multiplayer game goes on for the others)
+			let ok = false;
+			for (let i = 0; i < 75 && !ok; i++) { ok = await stored(save.path, save.bytes); if (!ok) await wait(200); }
+			if (!ok) save = null;
+		} else if (st.path && now - st.at < MAX_AGE_MS) {
+			save = { path: st.path }; // lost again before the last save was loaded: it is still the newest
+		}
+		console.log('BFME2Recover: ' + (save ? 'saved to ' + save.path : 'nothing to save here') + ', reloading');
+		st = { times: times, path: save ? save.path : '', at: now, light: times.length >= 2 };
+		write(st);
+		show(L('Oyun yeniden açılıyor, kaldığınız yerden devam edeceksiniz...', 'The game is reopening, you will continue where you were...'));
+		let ready = false;
+		for (let i = 0; i < 20 && !ready; i++) { await wait(500); ready = canDraw(); }
+		if (ready && times.length < 3) { window.location.reload(); return; }
+		show(L('Ekran kartı üst üste kapandı.', 'The graphics card stopped several times.'),
+			L('Diğer sekmeleri ve programları kapatın, sonra devam edin. Sorun sürerse bilgisayarı yeniden başlatın.', 'Close other tabs and programs, then continue. If it goes on, restart the computer.'), true);
+	}
+	// capture phase on the window: before the engine's own handler on the canvas (library_godot_display.js: alert())
+	window.addEventListener('webglcontextlost', (ev) => {
+		if (!ev.target || ev.target.id !== 'canvas') return;
+		ev.stopImmediatePropagation();
+		if (lost) return;
+		lost = true;
+		recover(ev.statusMessage);
+	}, true);
+
+	window.BFME2Recover = {
+		pending: () => (asked && !answer ? 1 : 0), // the game asks every few frames
+		answer(path, bytes) { answer = { path: String(path || ''), bytes: Number(bytes) || 0 }; return 1; },
+		light: () => Boolean(st.light), // the second time in ten minutes: the lightest graphics profile until the tab closes or the player picks one
+		clearLight() { st.light = false; write(st); },
+		takeSave() { return st.path && Date.now() - st.at < MAX_AGE_MS ? st.path : ''; },
+		loaded() { st.path = ''; write(st); return 1; },
+	};
+}());
+		</script>
+
+		<script>
 // BFME2Shaders (Platform/Port layer): the engine compiles a shader program the first time something is drawn
 // with it and waits for the result, one program after another: about 230 in the frame a match appears in
 // (3 s on a fast machine). bfme2-shaders.json holds the sources those programs are made of, recorded from the
@@ -1270,7 +1373,8 @@ body.bfme2-in-game #bfme2-room:hover {
 			try { // the context the engine will ask for (platform/web/display_server_web.cpp), made now so that the download is not idle time
 				gl = document.getElementById('canvas').getContext('webgl2', {
 					alpha: false, depth: true, stencil: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true,
-					powerPreference: 'default', failIfMajorPerformanceCaveat: false,
+					// a laptop with two graphics cards: ask for the strong one, as a game does (a browser that cannot choose ignores it)
+					powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false,
 				});
 			} catch (_) {}
 			fetch('bfme2-shaders.json').then((r) => (r.ok ? r.json() : null)).then((j) => {
@@ -3711,8 +3815,10 @@ async function serveLoop() {
 		resetCaches();
 	}
 
+	// Only when the page really goes. Not in beforeunload: the game runs on for some frames after it (until the next page
+	// answers), and a file it reads then was waited for forever by workerReadSync(): the refresh froze the tab.
 	window.addEventListener('pagehide', shutdownWorker);
-	window.addEventListener('beforeunload', shutdownWorker);
+	window.addEventListener('pageshow', (ev) => { if (ev.persisted) window.location.reload(); }); // back from the browser's page cache, without its worker
 
 	function startWorker(mode, workerFiles) {
 		shutdownWorker();
@@ -3891,7 +3997,7 @@ async function serveLoop() {
 
 	function workerReadSync(fileId, offset, reqLen) {
 		const clamped = Math.min(reqLen, SAB_DATA_BYTES);
-		if (clamped <= 0) return 0;
+		if (clamped <= 0 || !state.worker) return 0; // no worker: the page is closing, nobody would answer
 		Atomics.store(state.ctrl, 1, fileId);
 		Atomics.store(state.ctrl, 2, clamped);
 		state.offView[0] = offset;
@@ -7073,6 +7179,7 @@ const engine = new Engine(GODOT_CONFIG);
 			if (saved === 'fast' || saved === 'balanced' || saved === 'high') {
 				profile = saved;
 			}
+			if (window.BFME2Recover && window.BFME2Recover.light()) profile = 'fast';
 		}
 	} catch (_) {}
 
@@ -7235,6 +7342,7 @@ const engine = new Engine(GODOT_CONFIG);
 		profile = next;
 		dirty = true;
 		try { localStorage.setItem(LS_KEY, profile); } catch (_) {}
+		if (window.BFME2Recover) window.BFME2Recover.clearLight();
 		refreshButtons();
 		console.log('BFME2Gfx profile switched to:', profile, '3D scale:', SCALES[profile]);
 	}
