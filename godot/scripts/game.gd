@@ -1445,6 +1445,7 @@ func _fail(message: String) -> void:
 	_failed = message
 	_state = State.FAILED
 	printerr("GAME FAIL: ", message)
+	_web_report("fail(%s)" % JSON.stringify(message))
 	var caster_check: bool = false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--caster-") and arg.contains("-check="):
@@ -2815,6 +2816,7 @@ func _enter_game(rep: Dictionary) -> void:
 	_world.set_auto_advance(true)
 	_state = State.PLAYING
 	_games_started += 1
+	_web_report_match()
 	_report_shell_pictures("in game (%s)" % _game_kind) # lane CAMP-2
 	print("GAME playing: frame %d, %d objects, hash %d" % [_world.get_frame(), _world.get_object_count(), _world.get_state_hash()])
 	if _print_report:
@@ -4717,6 +4719,7 @@ func _tear_down_game(why: String, clear_world: bool = true, background_reload: b
 	if is_instance_valid(_caster) and _caster.overlays != null:
 		_caster.overlays.set_clean(false)
 	_world.set_auto_advance(false)
+	_web_report("matchEnd(%s)" % JSON.stringify(why.left(16)))
 	_net_state = ""
 	for n in _game_nodes:
 		if is_instance_valid(n):
@@ -4748,6 +4751,7 @@ func _exit_to_score_screen() -> void:
 	if _state != State.PLAYING:
 		return
 	_state = State.SCORE
+	_web_report("matchEnd('score')")
 	if _wotr != null and _wotr.in_battle():
 		_wotr.before_battle_left() # lane WOTR-2: a War of the Ring battle's result is counted while its objects still exist
 		if _wotr.net_online and bool(_wotr.battle_result.get("collected", false)) and int(_world.get_end_game_state().get("end_timer", -1)) == 0:
@@ -6838,6 +6842,7 @@ func _net_tick() -> void:
 		printerr(d)
 	if not st.desyncs.is_empty() and not _desync_shown:
 		_desync_shown = true
+		_web_report("desync(%d)" % int(st.frame))
 		_show_desync_box(st.get("desync_dumps", []))
 	_net_disconnect_tick(st.get("disconnect", {}))
 	_online_relay_tick(st) # lane ONLINEUX-1
@@ -7722,6 +7727,25 @@ func _web_mp_rejoin_tick(st: Dictionary) -> void:
 					rec["last_frame"] = cur_frame
 			for pnum in done_peers:
 				_web_mp_serving_peers.erase(pnum)
+
+
+## the page's anonymous report (shell.html BFME2Report): what the page cannot know by itself. It only reads; nothing on other platforms
+func _web_report(call_text: String) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("if (window.BFME2Report) window.BFME2Report." + call_text, true)
+
+
+func _web_report_match() -> void:
+	if not OS.has_feature("web"):
+		return
+	var players := 0
+	var names := []
+	for s in _last_new_game.get("slots", []):
+		if int(s.get("state", 0)) >= 2:
+			players += 1
+		if not str(s.get("name", "")).is_empty():
+			names.append(str(s.name)) # never sent: the page takes them out of the error lines
+	_web_report("matchBegin(%s)" % JSON.stringify({"map": str(_last_new_game.get("map", "")).get_file().get_basename(), "game": _game_kind, "p": players, "names": names}))
 
 
 ## the browser took the WebGL context away (shell.html BFME2Recover): the page is about to reload. A single player game is saved first, with the save

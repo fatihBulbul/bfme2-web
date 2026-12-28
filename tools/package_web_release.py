@@ -264,6 +264,7 @@ def main() -> int:
     index_path = out_dir / "index.html"
     if index_path.is_file() and asset_versions:
         html = index_path.read_text(encoding="utf-8")
+        asset_versions["build"] = hashlib.sha256((html + json.dumps(asset_versions, sort_keys=True)).encode()).hexdigest()[:12]  # hata raporundaki surum
         marker = "/*__BFME2_ASSET_VERSIONS__*/{}"
         if marker in html:
             html = html.replace(marker, f"/*__BFME2_ASSET_VERSIONS__*/{json.dumps(asset_versions, sort_keys=True)}", 1)

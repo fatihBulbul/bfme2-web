@@ -14,6 +14,9 @@
 //   POST /__bfme2_sig__/signal { room, peerId, to, type, payload } -> { ok }
 //   GET  /__bfme2_sig__/poll?room=CODE&peerId=ID -> { ok, messages: [...] }
 //   POST /__bfme2_sig__/leave  { room, peerId } -> { ok }
+//   POST /__bfme2_sig__/report anonim hata raporu -> { ok } (yalnızca Cloudflare'de: error_report.js)
+
+import { deleteOldReports, handleReport } from './error_report.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -360,6 +363,10 @@ export class SignalingRoom {
 }
 
 export default {
+  async scheduled(_controller, env) {
+    await deleteOldReports(env);
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -451,6 +458,11 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/__bfme2_sig__/ice') {
       return jsonResp(await buildIceConfig(env));
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__bfme2_sig__/report') {
+      const [status, error] = await handleReport(request, env);
+      return jsonResp(error ? { ok: false, error } : { ok: true }, status);
     }
 
     let room = url.searchParams.get('room') || '';

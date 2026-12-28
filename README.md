@@ -166,6 +166,8 @@ npx wrangler deploy
 ```
 > **Custom Domain & Zero-Bill TURN:** In the Cloudflare Dashboard → *Workers & Pages → `bfme2-web` → Settings → Domains & Routes*, attach your custom domain (Cloudflare handles SSL/TLS automatically at $0). For strict CGNAT / mobile networks without any risk of overage billing, add no-card hard-capped free TURN secrets (`METERED_TURN_DOMAIN` + `METERED_TURN_API_KEY` for Metered.ca 20 GB/mo free tier, or `CUSTOM_TURN_URLS`/`USERNAME`/`CREDENTIAL` for self-hosted `coturn`).
 
+> **Anonymous error reports:** `bfme2online.com` sends a short report on an error, a lost graphics context, a long freeze, a multiplayer desync and at the end of a match: game version, browser and OS, graphics card, graphics setting, map, game type, player count, match length, frame rate, freezes and the last error lines. No names, chat, room codes, file paths or IP addresses are stored. A notice is shown first, the room panel has an off switch, and records are deleted within 30 days. Self-hosted copies send nothing; see the [deploy notes](deploy/cloudflare/README.md) for the database entry in `wrangler.jsonc`.
+
 ---
 
 ## 🌍 Browser & Device Support

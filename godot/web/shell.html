@@ -440,6 +440,41 @@ body.bfme2-in-game #bfme2-room:hover {
 	background: linear-gradient(180deg, #f2d586 0%, #c89d42 100%) !important;
 	border-color: #fae5a5 !important;
 }
+#bfme2-report-notice {
+	position: fixed;
+	left: 12px;
+	top: 12px; /* the menus' buttons are at the bottom, the room bar and the title at the right */
+	z-index: 2001; /* over the progress card: it has to be readable from the start */
+	box-sizing: border-box;
+	width: min(530px, calc(100vw - 24px));
+	padding: 10px 14px;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	font: 12px/1.45 system-ui, sans-serif;
+	color: #d9ccb0;
+	background: rgba(18, 18, 22, 0.94);
+	border: 1px solid rgba(204, 170, 96, 0.55);
+	border-radius: 8px;
+}
+@media (max-width: 760px) {
+	#bfme2-report-notice {
+		top: 46px;
+	}
+}
+#bfme2-report-notice button {
+	display: block;
+	width: 100%;
+	margin: 3px 0;
+	padding: 6px 12px;
+	font: inherit;
+	white-space: nowrap;
+	color: #f0dfb4;
+	background: #2a2418;
+	border: 1px solid rgba(204, 170, 96, 0.55);
+	border-radius: 5px;
+	cursor: pointer;
+}
 
 /* Canlı indirme & yükleme yüzdesi ekranı (OPFS + WASM motor yüklemesi) */
 #bfme2-progress-overlay {
@@ -765,6 +800,11 @@ body.bfme2-in-game #bfme2-room:hover {
 					<button id="bfme2-lang-file" class="bfme2-gfx-btn" type="button" title="Load custom .str or .csf language file">.str/.csf</button>
 					<input id="bfme2-lang-input" type="file" accept=".str,.csf" style="display:none;" />
 				</div>
+				<div id="bfme2-report-row" class="bfme2-gfx-row" style="display:none;">
+					<span id="bfme2-report-label" class="bfme2-gfx-label">Error reports:</span>
+					<button id="bfme2-report-on" class="bfme2-gfx-btn" type="button">On</button>
+					<button id="bfme2-report-off" class="bfme2-gfx-btn" type="button">Off</button>
+				</div>
 				<div id="bfme2-bg-cache-row" class="bfme2-gfx-row" style="display:none;">
 					<span id="bfme2-bg-cache-text" class="bfme2-gfx-label" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Cache: 0%</span>
 					<button id="bfme2-bg-cache-btn" class="bfme2-gfx-btn" type="button">Pause</button>
@@ -899,6 +939,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		if (window.BFME2WebFS && typeof window.BFME2WebFS.refreshBgUI === 'function') {
 			window.BFME2WebFS.refreshBgUI();
 		}
+		if (window.BFME2Report) window.BFME2Report.refresh();
 	}
 
 	window.BFME2SetGameLang = function (gameLang) {
@@ -1044,6 +1085,208 @@ body.bfme2-in-game #bfme2-room:hover {
 		</script>
 
 		<script>
+// BFME2Report (Platform/Port layer, owner's approval 2026-12-29): an anonymous report when something goes wrong (an error, the graphics
+// context lost, a freeze of 3 s and more in a match, a desync, a page that died in a match) and a short summary when a match ends, so
+// that faults on other people's machines can be found. Sent to this site's own worker (tools/error_report.js), kept for 30 days. What is
+// in it: collect() below. Never a name, chat, a room code, an address or a folder: clean() takes them out of the error lines before
+// anything leaves the page, the worker does it again. Nothing goes out before the player saw the notice, or once it is switched off.
+// Only on the published site: a copy of this page elsewhere sends nothing (?report=1 there: a test; ?report=0: not on this page).
+(function () {
+	const OFF_KEY = 'bfme2_report_off', SEEN_KEY = 'bfme2_report_seen2', MATCH_KEY = 'bfme2_report_match';
+	const FREEZE_MS = 3000, ASLEEP_MS = 60000, MAX_REPORTS = 12;
+	const want = new URLSearchParams(window.location.search).get('report');
+	const here = want === '1' || (want !== '0' && /^(www\.)?bfme2online\.com$/.test(window.location.hostname) && !navigator.webdriver);
+	const get = (k) => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } };
+	const set = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (_) {} };
+	const L = (tr, en) => (window.BFME2OverlayLang === 'tr' ? tr : en);
+	const lines = []; // the last error lines, as printed
+	const told = new Set();
+	let off = get(OFF_KEY) === '1';
+	let seen = get(SEEN_KEY) === '1';
+	let notice = null;
+	let sent = 0, freezes = 0;
+	let match = null; // the running one
+	let names = []; // of its players: only to take them out of the error lines
+
+	function browser() {
+		const ua = navigator.userAgent || '';
+		const m = /(Edg|OPR|Firefox|FxiOS|CriOS)\/(\d+)/.exec(ua) || /(Chrome)\/(\d+)/.exec(ua) || /(Version)\/(\d+).*Safari/.exec(ua);
+		const name = m ? ({ Edg: 'Edge', OPR: 'Opera', FxiOS: 'Firefox', CriOS: 'Chrome', Version: 'Safari' })[m[1]] || m[1] : 'other';
+		const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux|CrOS/.test(ua) ? 'Linux' : 'other';
+		return name + (m ? ' ' + m[2] : '') + ', ' + os;
+	}
+	function clean(text, max) {
+		let t = String(text).slice(0, 2000).split(window.location.origin + '/').join('').replace(/\?v=[0-9a-f]+/g, '').replace(/wasm:\/\/wasm\//g, 'wasm ');
+		const words = names.slice();
+		try { words.push(localStorage.getItem('bfme2_lan_nickname') || ''); } catch (_) {}
+		try { words.push(window.BFME2Net && window.BFME2Net.getRoom ? window.BFME2Net.getRoom() : ''); } catch (_) {}
+		words.push(new URLSearchParams(window.location.search).get('room') || '');
+		for (const w of words) {
+			const word = String(w || '').trim();
+			if (word.length < 2) continue;
+			t = t.replace(new RegExp('(^|[^\\p{L}\\p{N}])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[iıİ]/gi, '[iıİ]') + '(?![\\p{L}\\p{N}])', 'giu'), '$1<name>');
+		}
+		return t.replace(/\b(?!res:)[a-z][a-z0-9+.-]*:\/\/[^\s"')]+/gi, '<url>')
+			.replace(/(^|[^A-Za-z])[A-Za-z]:[\\/][^"'\n]*/g, '$1<path>')
+			.replace(/\\\\[^"'\n]*/g, '<path>')
+			.replace(/(^|[\s"'(=:,])\/[^\s"'():,/]+\/[^"'():,\n]*/g, '$1<path>')
+			.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '<mail>')
+			.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
+			.replace(/(^|[^0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/gi, '$1<ip>')
+			.replace(/\s+/g, ' ').trim().slice(0, max);
+	}
+	function collect(kind, extra) {
+		const r = { k: kind, v: (window.BFME2_ASSET_VERSIONS || {}).build || 'dev', b: browser() };
+		if (window.BFME2HW) r.g = clean(window.BFME2HW.gpu || '', 120);
+		if (window.BFME2Gfx) r.q = window.BFME2Gfx.getProfile();
+		Object.assign(r, match ? figures() : {}, extra);
+		if (r.what) r.what = clean(r.what, 400);
+		if (lines.length > 0) r.lines = lines.map((t) => clean(t, 200));
+		return r;
+	}
+	function figures() {
+		const m = match;
+		return { map: m.map, game: m.game, p: m.p, s: Math.round((performance.now() - m.since) / 1000), fps: m.ms > 0 ? Math.round(m.frames * 10000 / m.ms) / 10 : 0, worst: Math.round(m.worst), long: m.long };
+	}
+	function post(report) {
+		if (!here || off || !(seen || notice) || sent >= MAX_REPORTS) return false;
+		sent++;
+		try { return navigator.sendBeacon('/__bfme2_sig__/report', JSON.stringify(report)); } catch (_) { return false; }
+	}
+	function send(kind, extra) { return here && !off ? post(collect(kind, extra)) : false; }
+	function once(kind, what) { // the lines that explain it are often printed after it
+		const key = kind + clean(what, 120);
+		if (!here || off || told.has(key)) return;
+		told.add(key);
+		setTimeout(() => send(kind, { what: what }), 1500);
+	}
+
+	// a match: every frame's time while the page is in front
+	let last = 0;
+	function frame(now) {
+		if (!match) return;
+		requestAnimationFrame(frame);
+		const gap = last > 0 && !document.hidden ? now - last : 0;
+		last = document.hidden ? 0 : now;
+		if (gap <= 0) return;
+		if (gap < ASLEEP_MS) { // longer: the computer slept
+			match.frames++;
+			match.ms += gap;
+		}
+		if (gap > match.worst) match.worst = gap;
+		if (gap < 1000) return;
+		match.long++;
+		if (gap >= FREEZE_MS && freezes < 3) {
+			freezes++;
+			send('freeze', { what: Math.round(gap) + ' ms' });
+		}
+	}
+	document.addEventListener('visibilitychange', () => { last = 0; });
+	const keep = () => { try { if (match) sessionStorage.setItem(MATCH_KEY, JSON.stringify(figures())); else sessionStorage.removeItem(MATCH_KEY); } catch (_) {} };
+	setInterval(() => { if (match) keep(); }, 10000);
+
+	function matchEnd(end) {
+		if (!match) return;
+		const f = figures();
+		if (f.s >= 30) send('match', { end: end });
+		match = null;
+		names = [];
+		keep();
+	}
+	window.addEventListener('pagehide', () => matchEnd('left'));
+
+	function hideNotice() {
+		if (!notice) return;
+		notice.remove();
+		notice = null;
+		seen = true;
+		set(SEEN_KEY, '1');
+	}
+	function setOff(on) {
+		off = on;
+		set(OFF_KEY, on ? '1' : '');
+		if (on) lines.length = 0;
+		refresh();
+	}
+	const about = () => L(
+		'Sorunları bulup düzeltebilmemiz için hata ve hız bilgisi anonim gönderilir: oyun sürümü, tarayıcı ve işletim sistemi, ekran kartı, grafik ayarı, harita, oyun türü, oyuncu sayısı, maç süresi, kare hızı, donmalar ve son hata satırları. Ad, sohbet, oda kodu, dosya yolu ve IP adresi kaydedilmez. Kayıtlar 30 gün içinde silinir.',
+		'To find and fix problems, error and speed information is sent anonymously: game version, browser and operating system, graphics card, graphics setting, map, game type, number of players, match length, frame rate, freezes and the last error lines. Names, chat, room codes, file paths and IP addresses are not recorded. Records are deleted within 30 days.');
+	function refresh() {
+		const text = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+		text('bfme2-report-label', L('Hata raporu:', 'Error reports:'));
+		text('bfme2-report-on', L('Açık', 'On'));
+		text('bfme2-report-off', L('Kapalı', 'Off'));
+		const row = document.getElementById('bfme2-report-row');
+		row.style.display = here ? '' : 'none';
+		row.title = about();
+		document.getElementById('bfme2-report-on').classList.toggle('active', !off);
+		document.getElementById('bfme2-report-off').classList.toggle('active', off);
+		if (!notice) return;
+		text('bfme2-report-text', about());
+		text('bfme2-report-ok', L('Tamam', 'OK'));
+		text('bfme2-report-no', L('Gönderme', 'Do not send'));
+	}
+	if (here && !off && !seen) {
+		notice = document.createElement('div');
+		notice.id = 'bfme2-report-notice';
+		notice.innerHTML = '<div id="bfme2-report-text"></div><div><button id="bfme2-report-ok" type="button"></button><button id="bfme2-report-no" type="button"></button></div>';
+		document.body.appendChild(notice);
+		document.getElementById('bfme2-report-ok').addEventListener('click', hideNotice);
+		document.getElementById('bfme2-report-no').addEventListener('click', () => { hideNotice(); setOff(true); });
+	}
+	document.getElementById('bfme2-report-on').addEventListener('click', () => setOff(false));
+	document.getElementById('bfme2-report-off').addEventListener('click', () => setOff(true));
+	refresh();
+
+	window.BFME2Report = {
+		refresh: refresh,
+		booted() { if (notice) setTimeout(hideNotice, 20000); },
+		// from game.gd; info: { map, game, p, names }
+		matchBegin(info) {
+			match = { map: clean(info.map || '', 60), game: String(info.game || ''), p: Number(info.p) || 0, since: performance.now(), frames: 0, ms: 0, worst: 0, long: 0 };
+			names = Array.isArray(info.names) ? info.names : [];
+			last = 0;
+			requestAnimationFrame(frame);
+			keep();
+			return 1;
+		},
+		matchEnd(end) { matchEnd(end); return 1; },
+		desync(frameNo) { once('desync', 'frame ' + frameNo); return 1; },
+		fail(message) { once('error', 'GAME FAIL: ' + message); return 1; },
+		contextLost(message) { send('context', { what: message || 'no reason given' }); match = null; keep(); },
+	};
+	if (!here) return;
+
+	const printed = console.error;
+	console.error = function (...a) {
+		if (!off) {
+			lines.push(a.map((x) => (x && x.message ? x.message : String(x))).join(' ').slice(0, 1000));
+			if (lines.length > 10) lines.shift();
+		}
+		return printed.apply(console, a);
+	};
+	const stack = (e) => (e && e.stack ? ' | ' + String(e.stack).split('\n').filter((t) => !t.includes(e.message)).slice(0, 5).join(' ') : '');
+	window.addEventListener('error', (ev) => {
+		if (!ev.message || /ResizeObserver|^Script error/.test(ev.message) || /^[a-z-]+-extension:/.test(ev.filename || '')) return;
+		once('error', ev.message + stack(ev.error));
+	});
+	window.addEventListener('unhandledrejection', (ev) => {
+		const r = ev.reason;
+		if (r && /^(AbortError|NotAllowedError)$/.test(r.name || '')) return; // the player closed a dialog
+		if (/[a-z]-extension:\/\//.test(String((r && r.stack) || ''))) return;
+		once('error', 'Promise: ' + String(r && r.message ? r.message : r) + stack(r));
+	});
+	// the tab died in a match (out of memory, the browser stopped it) and was loaded again: nothing could be sent then
+	try {
+		const old = JSON.parse(sessionStorage.getItem(MATCH_KEY) || 'null');
+		sessionStorage.removeItem(MATCH_KEY);
+		const nav = performance.getEntriesByType('navigation')[0];
+		if (old && nav && nav.type === 'reload') window.addEventListener('load', () => send('died', old));
+	} catch (_) {}
+}());
+		</script>
+
+		<script>
 // BFME2Recover (Platform/Port layer): the browser can take the graphics context away at any moment (its GPU process
 // crashed or ran out of memory, the driver was reset); nothing on the page can be drawn after that. The engine's own
 // answer is an alert box and a white page, and a single player game is gone with it. The game itself still runs, so it
@@ -1104,6 +1347,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		const now = Date.now();
 		const times = (st.times || []).filter((t) => now - t < AGAIN_MS).concat(now);
 		console.error('BFME2Recover: WebGL context lost (' + (message || 'no reason given') + '), number ' + times.length + ' in 10 minutes, page open for ' + Math.round(performance.now() / 1000) + ' s');
+		window.BFME2Report.contextLost(message);
 		show(L('Maçınız kaydediliyor...', 'Saving your game...'));
 		asked = true;
 		for (let i = 0; i < 100 && !answer; i++) await wait(100);
@@ -6468,6 +6712,7 @@ async function serveLoop() {
 
 		joinRoom: joinRoom,
 		leaveRoom: leaveRoomSync,
+		getRoom: () => net.room,
 		getDefaultNick() {
 			try {
 				const saved = (localStorage.getItem('bfme2_lan_nickname') || '').trim();
@@ -7517,6 +7762,7 @@ const engine = new Engine(GODOT_CONFIG);
 				if (window.BFME2SyncKeepAwake) window.BFME2SyncKeepAwake();
 				if (window.BFME2Progress) window.BFME2Progress.hide();
 				if (window.BFME2Net) window.BFME2Net.setChipVisible(true);
+				window.BFME2Report.booted();
 			};
 			window.BFME2Shaders.start();
 			engine.startGame({

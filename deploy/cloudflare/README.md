@@ -79,3 +79,13 @@ python3 ../../tools/package_web_release.py --skip-export \
   --signaling-url "https://bfme2-signaling.<hesap>.workers.dev/__bfme2_sig__"
 npm run deploy:pages
 ```
+
+## Anonim hata raporu / Anonymous error reports
+`wrangler.jsonc` içindeki `d1_databases` kaydı `bfme2online.com` hesabına aittir. Kendi hesabınızda ya bu kaydı, `ratelimits` ve `triggers` bölümlerini silin (rapor uç noktası 404 döner, oyun etkilenmez) ya da kendi tablonuzu kurun:
+```bash
+npx wrangler d1 create bfme2-reports                       # çıkan database_id değerini wrangler.jsonc'ye yazın
+npx wrangler d1 migrations apply bfme2-reports --remote
+```
+Sayfa raporu yalnızca `bfme2online.com` adresinde gönderir (`godot/web/shell.html`, `BFME2Report`).
+
+*Self-hosting: the `d1_databases` entry belongs to the `bfme2online.com` account. Remove it together with `ratelimits` and `triggers`, or create your own database with the two commands above. The page sends reports only on `bfme2online.com`.*
