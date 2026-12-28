@@ -16,9 +16,13 @@ const KINDS = ['error', 'context', 'freeze', 'desync', 'died', 'match'];
 const TEXTS = { v: 40, b: 40, g: 120, q: 10, map: 60, game: 16, end: 16, what: 400 };
 const NUMBERS = { p: 8, s: 86_400, fps: 1000, worst: 3_600_000, long: 100_000, frame: 1e9 };
 
+// Tırnak içi metin, satırın ilk hâli bir kayıt/kahraman/sohbetten söz ediyorsa silinir (aşağıdaki kurallar o sözcüğü de silebilir).
+const NAMED = /save|replay|hero|cah|chat|nick|lobby|room|player|<file>|<name>/i;
+
 export function scrub(text, max) {
-  return String(text)
-    .slice(0, 4000)
+  const line = String(text).slice(0, 4000);
+  const named = NAMED.test(line);
+  return line
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ')
     .replace(/\b(?!res:)[a-z][a-z0-9+.-]*:\/\/[^\s"')]+/gi, '<url>')
     .replace(/(^|[^A-Za-z])[A-Za-z]:[\\/][^"'\n]*/g, '$1<path>')
@@ -28,7 +32,7 @@ export function scrub(text, max) {
     .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
     .replace(/(^|[^0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/gi, '$1<ip>')
     .replace(/[^:\n]*\.(?:obfmesave|replay|cah)(?![a-z0-9])/gi, ' <file>')
-    .replace(/^.*(?:save|replay|hero|cah|chat|nick|lobby|room|player).*$/i, (line) => line.replace(/["'‘’“”{](?:.*["'‘’“”}]|.*$)/, '<text>'))
+    .replace(/["'‘’“”{](?:.*["'‘’“”}]|.*$)/, (quoted) => (named ? '<text>' : quoted))
     .trim()
     .slice(0, max);
 }

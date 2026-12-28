@@ -1127,6 +1127,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		return name + (m ? ' ' + m[2] : '') + ', ' + os;
 	}
 	function clean(text, max) {
+		const named = /save|replay|hero|cah|chat|nick|lobby|room|player|<file>|<name>/i.test(String(text).slice(0, 2000)); // before the rules below take the word away
 		let t = String(text).slice(0, 2000).split(window.location.origin + '/').join('').replace(/\?v=[0-9a-f]+/g, '').replace(/wasm:\/\/wasm\//g, 'wasm ');
 		learn();
 		for (const word of [...known].sort((a, b) => b.length - a.length)) {
@@ -1140,7 +1141,7 @@ body.bfme2-in-game #bfme2-room:hover {
 			.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
 			.replace(/(^|[^0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/gi, '$1<ip>')
 			.replace(/[^:\n]*\.(?:obfmesave|replay|cah)(?![a-z0-9])/gi, ' <file>') // the player named these
-			.replace(/^.*(?:save|replay|hero|cah|chat|nick|lobby|room|player).*$/i, (line) => line.replace(/["'‘’“”{](?:.*["'‘’“”}]|.*$)/, '<text>'))
+			.replace(/["'‘’“”{](?:.*["'‘’“”}]|.*$)/, (quoted) => (named ? '<text>' : quoted))
 			.replace(/\s+/g, ' ').trim().slice(0, max);
 	}
 	function collect(kind, extra) {
