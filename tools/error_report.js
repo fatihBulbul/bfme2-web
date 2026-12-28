@@ -27,8 +27,8 @@ export function scrub(text, max) {
     .replace(/[^\s"'<>]+@[^\s"'<>]+/g, '<mail>')
     .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
     .replace(/(^|[^0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/gi, '$1<ip>')
-    .replace(/[^"'(\[=:,|\n]*\.(?:obfmesave|replay|cah)(?![a-z0-9])/gi, ' <file>')
-    .replace(/^.*(?:save|replay|hero|cah|chat|nick|lobby|room|player).*$/i, (line) => line.replace(/"[^"]*"|'[^']*'|\{.*\}/g, '<text>'))
+    .replace(/[^:\n]*\.(?:obfmesave|replay|cah)(?![a-z0-9])/gi, ' <file>')
+    .replace(/^.*(?:save|replay|hero|cah|chat|nick|lobby|room|player).*$/i, (line) => line.replace(/["'‘’“”{](?:.*["'‘’“”}]|.*$)/, '<text>'))
     .trim()
     .slice(0, max);
 }

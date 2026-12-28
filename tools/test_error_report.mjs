@@ -36,7 +36,8 @@ const twoMatches = page(['Boromir'], 'KRTL77');
 assert.ok(!twoMatches('Boromir left', 99).includes('Boromir') && !twoMatches('Boromir left', 99).includes('Boromir'));
 // oyuncunun kendi yazdığı metin: kayıt, tekrar ve kahraman adı
 for (const text of ['GAME FAIL: Save refused: Gizli Isim.obfmesave: bad header', 'open Gizli Isim.replay', 'cannot read "Gizli Isim.cah"', 'Create-a-Hero "Gizli Isim" was not saved',
-  "GAME replay refused: 'Gizli Isim' is too old", 'GAME FAIL: the built hero was not saved: {"name":"Gizli Isim","x":{"y":1}}', 'GAME chat: "Gizli Isim"']) {
+  "GAME replay refused: 'Gizli Isim' is too old", 'GAME FAIL: the built hero was not saved: {"name":"Gizli Isim","x":{"y":1}}', 'GAME chat: "Gizli Isim"',
+  "Save refused: Ali'nin (Gizli), Isim=2 [x].obfmesave: bad", "hero 'Ali'nin Gizli Isim' was not saved", 'GAME chat: "a "Gizli" b, Isim" gone', 'hero "Gizli Isim', "replay ['Gizli', 'O'Isim'] refused"]) {
   assert.ok(!/Gizli|Isim/.test(clean(text, 400)), 'sayfa: ' + clean(text, 400));
   assert.ok(!/Gizli|Isim/.test(scrub(text, 400)), 'sunucu: ' + scrub(text, 400));
 }
