@@ -1106,7 +1106,18 @@ body.bfme2-in-game #bfme2-room:hover {
 	let notice = null;
 	let sent = 0, freezes = 0;
 	let match = null; // the running one
-	let names = []; // of its players: only to take them out of the error lines
+	const known = new Set(); // every player name and room code this page saw: only to take them out of the error lines (never cleared: an old line can go out with a later report)
+
+	function learn(more) {
+		const words = (more || []).slice();
+		try { words.push(localStorage.getItem('bfme2_lan_nickname')); } catch (_) {}
+		try { words.push(window.BFME2Net && window.BFME2Net.getRoom ? window.BFME2Net.getRoom() : ''); } catch (_) {}
+		words.push(new URLSearchParams(window.location.search).get('room'));
+		for (const w of words) {
+			const word = String(w || '').trim();
+			if (word.length >= 2) known.add(word);
+		}
+	}
 
 	function browser() {
 		const ua = navigator.userAgent || '';
@@ -1117,13 +1128,8 @@ body.bfme2-in-game #bfme2-room:hover {
 	}
 	function clean(text, max) {
 		let t = String(text).slice(0, 2000).split(window.location.origin + '/').join('').replace(/\?v=[0-9a-f]+/g, '').replace(/wasm:\/\/wasm\//g, 'wasm ');
-		const words = names.slice();
-		try { words.push(localStorage.getItem('bfme2_lan_nickname') || ''); } catch (_) {}
-		try { words.push(window.BFME2Net && window.BFME2Net.getRoom ? window.BFME2Net.getRoom() : ''); } catch (_) {}
-		words.push(new URLSearchParams(window.location.search).get('room') || '');
-		for (const w of words) {
-			const word = String(w || '').trim();
-			if (word.length < 2) continue;
+		learn();
+		for (const word of [...known].sort((a, b) => b.length - a.length)) {
 			t = t.replace(new RegExp('(^|[^\\p{L}\\p{N}])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[iıİ]/gi, '[iıİ]') + '(?![\\p{L}\\p{N}])', 'giu'), '$1<name>');
 		}
 		return t.replace(/\b(?!res:)[a-z][a-z0-9+.-]*:\/\/[^\s"')]+/gi, '<url>')
@@ -1133,6 +1139,8 @@ body.bfme2-in-game #bfme2-room:hover {
 			.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '<mail>')
 			.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
 			.replace(/(^|[^0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/gi, '$1<ip>')
+			.replace(/[^"'(\[=:,|\n]*\.(?:obfmesave|replay|cah)(?![a-z0-9])/gi, ' <file>') // the player named these
+			.replace(/^.*(?:save|replay|hero|cah|chat|nick|lobby|room|player).*$/i, (line) => line.replace(/"[^"]*"|'[^']*'|\{.*\}/g, '<text>'))
 			.replace(/\s+/g, ' ').trim().slice(0, max);
 	}
 	function collect(kind, extra) {
@@ -1141,7 +1149,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		if (window.BFME2Gfx) r.q = window.BFME2Gfx.getProfile();
 		Object.assign(r, match ? figures() : {}, extra);
 		if (r.what) r.what = clean(r.what, 400);
-		if (lines.length > 0) r.lines = lines.map((t) => clean(t, 200));
+		if (lines.length > 0) r.lines = lines.map((t) => clean(t, 200)); // again: a name learned since it was printed
 		return r;
 	}
 	function figures() {
@@ -1158,7 +1166,8 @@ body.bfme2-in-game #bfme2-room:hover {
 		const key = kind + clean(what, 120);
 		if (!here || off || told.has(key)) return;
 		told.add(key);
-		setTimeout(() => send(kind, { what: what }), 1500);
+		const text = clean(what, 400);
+		setTimeout(() => send(kind, { what: text }), 1500);
 	}
 
 	// a match: every frame's time while the page is in front
@@ -1190,7 +1199,6 @@ body.bfme2-in-game #bfme2-room:hover {
 		const f = figures();
 		if (f.s >= 30) send('match', { end: end });
 		match = null;
-		names = [];
 		keep();
 	}
 	window.addEventListener('pagehide', () => matchEnd('left'));
@@ -1244,7 +1252,7 @@ body.bfme2-in-game #bfme2-room:hover {
 		// from game.gd; info: { map, game, p, names }
 		matchBegin(info) {
 			match = { map: clean(info.map || '', 60), game: String(info.game || ''), p: Number(info.p) || 0, since: performance.now(), frames: 0, ms: 0, worst: 0, long: 0 };
-			names = Array.isArray(info.names) ? info.names : [];
+			learn(Array.isArray(info.names) ? info.names : []);
 			last = 0;
 			requestAnimationFrame(frame);
 			keep();
@@ -1260,7 +1268,7 @@ body.bfme2-in-game #bfme2-room:hover {
 	const printed = console.error;
 	console.error = function (...a) {
 		if (!off) {
-			lines.push(a.map((x) => (x && x.message ? x.message : String(x))).join(' ').slice(0, 1000));
+			try { lines.push(clean(a.map((x) => (x && x.message ? x.message : String(x))).join(' '), 1000)); } catch (_) {} // printing never fails for the report
 			if (lines.length > 10) lines.shift();
 		}
 		return printed.apply(console, a);

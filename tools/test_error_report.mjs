@@ -6,11 +6,11 @@ import vm from 'node:vm';
 import { cleanReport, scrub } from './error_report.js';
 
 const html = fs.readFileSync(new URL('../godot/web/shell.html', import.meta.url), 'utf8');
-const body = html.slice(html.indexOf('function clean(text, max) {'), html.indexOf('function collect(kind, extra) {'));
+const body = html.slice(html.indexOf('const known = new Set();'), html.indexOf('function collect(kind, extra) {'));
 const page = (names, room) => {
   const window = { location: { origin: 'https://bfme2online.com', search: '?room=' + room }, BFME2Net: { getRoom: () => room } };
-  const ctx = { window, names, localStorage: { getItem: () => 'Elrond.61' }, URLSearchParams, RegExp, String };
-  return vm.runInNewContext(body + '; clean', ctx);
+  const ctx = { window, localStorage: { getItem: () => 'Elrond.61' }, URLSearchParams, RegExp, String };
+  return vm.runInNewContext(body + '; learn', ctx)(names) || vm.runInNewContext('clean', ctx);
 };
 const clean = page(['Frodo', 'Çağrı Öz'], 'KRTL77');
 
@@ -31,6 +31,17 @@ for (const text of ['res://scripts/game.gd:123 GAME FAIL: x', 'RuntimeError: mem
   assert.equal(clean(text, 400), text);
   assert.equal(scrub(text, 400), text);
 }
+// maç bitince de unutulmaz: önceki maçın satırı sonraki raporla gidebilir
+const twoMatches = page(['Boromir'], 'KRTL77');
+assert.ok(!twoMatches('Boromir left', 99).includes('Boromir') && !twoMatches('Boromir left', 99).includes('Boromir'));
+// oyuncunun kendi yazdığı metin: kayıt, tekrar ve kahraman adı
+for (const text of ['GAME FAIL: Save refused: Gizli Isim.obfmesave: bad header', 'open Gizli Isim.replay', 'cannot read "Gizli Isim.cah"', 'Create-a-Hero "Gizli Isim" was not saved',
+  "GAME replay refused: 'Gizli Isim' is too old", 'GAME FAIL: the built hero was not saved: {"name":"Gizli Isim","x":{"y":1}}', 'GAME chat: "Gizli Isim"']) {
+  assert.ok(!/Gizli|Isim/.test(clean(text, 400)), 'sayfa: ' + clean(text, 400));
+  assert.ok(!/Gizli|Isim/.test(scrub(text, 400)), 'sunucu: ' + scrub(text, 400));
+}
+assert.ok(clean('GAME FAIL: Save refused: Gizli Isim.obfmesave: bad header', 400).endsWith('bad header'));
+assert.ok(!/[\u0080-\u009f\u202e\u200b]/.test(scrub('a\u009b31m\u202eb\u200bc', 99)));
 assert.equal(clean('https://bfme2online.com/index.js?v=0a1b2c:1:234', 400), 'index.js:1:234');
 assert.equal(cleanReport({ k: 'chat' }), null);
 assert.deepEqual(cleanReport({ k: 'match', name: 'Frodo', ip: '1.2.3.4', fps: 59.94, p: 99, s: 'x', map: 'm'.repeat(99), lines: [1, 'a'] }), { k: 'match', map: 'm'.repeat(60), p: 8, fps: 59.9, lines: ['a'] });

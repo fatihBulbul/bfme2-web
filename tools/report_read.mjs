@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 const A = {};
 for (let i = 2; i < process.argv.length; i += 2) A[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
 const days = Number(A.days || 7);
+// Metinler herkesin gönderebildiği, güvenilmeyen veri: Markdown, HTML ve uçbirim işaretleri çıkarılır, satır kısaltılır.
+const plain = (t) => t.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ').replace(/[<>]/g, (c) => (c === '<' ? '‹' : '›')).replace(/[`|\[\]*#!]/g, (c) => ({ '`': "'", '|': '/', '[': '(', ']': ')' })[c] || '').slice(0, 400);
+const safe = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'string' ? plain(v) : Array.isArray(v) ? v.map((x) => plain(String(x))) : v]));
 const cwd = fileURLToPath(new URL('../deploy/cloudflare/', import.meta.url));
 const sql = `SELECT id, at, body FROM reports WHERE at > ${Date.now() - days * 86_400_000} ORDER BY id`;
 const raw = execFileSync('npx', ['wrangler', 'd1', 'execute', 'bfme2-reports', A.local ? '--local' : '--remote', '--json', '--command', sql], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
-const rows = JSON.parse(raw.slice(raw.indexOf('[')))[0].results.map((r) => ({ id: r.id, at: new Date(r.at).toISOString().slice(0, 16).replace('T', ' '), ...JSON.parse(r.body) }));
+const rows = JSON.parse(raw.slice(raw.indexOf('[')))[0].results.map((r) => ({ id: r.id, at: new Date(r.at).toISOString().slice(0, 16).replace('T', ' '), ...safe(JSON.parse(r.body)) }));
 
 const NAMES = { match: 'maç özeti', error: 'hata', freeze: 'donma', context: 'ekran kartı koptu', desync: 'eşleşme bozuldu', died: 'sekme maçta öldü' };
 const out = [`# Hata raporu özeti: son ${days} gün, ${rows.length} kayıt`, ''];

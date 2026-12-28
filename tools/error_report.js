@@ -19,7 +19,7 @@ const NUMBERS = { p: 8, s: 86_400, fps: 1000, worst: 3_600_000, long: 100_000, f
 export function scrub(text, max) {
   return String(text)
     .slice(0, 4000)
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ')
     .replace(/\b(?!res:)[a-z][a-z0-9+.-]*:\/\/[^\s"')]+/gi, '<url>')
     .replace(/(^|[^A-Za-z])[A-Za-z]:[\\/][^"'\n]*/g, '$1<path>')
     .replace(/\\\\[^"'\n]*/g, '<path>')
@@ -27,6 +27,8 @@ export function scrub(text, max) {
     .replace(/[^\s"'<>]+@[^\s"'<>]+/g, '<mail>')
     .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
     .replace(/(^|[^0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/gi, '$1<ip>')
+    .replace(/[^"'(\[=:,|\n]*\.(?:obfmesave|replay|cah)(?![a-z0-9])/gi, ' <file>')
+    .replace(/^.*(?:save|replay|hero|cah|chat|nick|lobby|room|player).*$/i, (line) => line.replace(/"[^"]*"|'[^']*'|\{.*\}/g, '<text>'))
     .trim()
     .slice(0, max);
 }
