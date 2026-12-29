@@ -2,6 +2,7 @@
 // See GameLogic/Combat/WeaponDelivery.h for the target facts.
 
 #include "GameLogic/Combat/WeaponDelivery.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/AI/AIWorld.h"
 #include "GameLogic/Module/SlaveWatcherBehavior.h"
 #include "GameLogic/Module/GiantBirdAIUpdate.h"
@@ -1045,7 +1046,7 @@ namespace
 {
 // ---- lane NUGGET-1: the nuggets whose effect had no port (S-321). Every slot's first argument in RW is the firing Weapon; its + 8 (the owner's id) is all a slot
 // reads of it: `sourceId` below. The dispatch is fireWeaponTemplate's (RW 0x6CCECC .. 0x6CCF17, slot 12 false for all of these): a victim takes slot 1 then slot 5,
-// no victim slot 2 then slot 6. FireLogicNugget (TheFireLogicSystem, S-191) stays counted (SlaveAttackNugget: lane MODCOMPAT-MOD1, SlaveAttack below) ----
+// no victim slot 2 then slot 6 (SlaveAttackNugget: lane MODCOMPAT-MOD1, SlaveAttack below) ----
 namespace NuggetEffects
 {
 const int kEnemiesBit = 1, kNeutralBit = 2, kAlliesBit = 4; // PartitionFilterRelationship (RW 0xC11DC0): 1 << Relationship
@@ -1487,6 +1488,47 @@ void damageContained(GameLogic &logic, const DamageContainedNugget &n, ObjectID 
 	}
 }
 
+// BFME2 1.06 FireLogicNugget slot 6 (decomp O0050BDD5.cpp, tier A): no upgrade test
+void fireLogicAt(GameLogic &logic, const FireLogicNugget &f, const Object *source, const Coord3D &pos)
+{
+	const int amount = SimMath::truncToInt32(f.m_damage);
+	switch (f.m_logicType)
+	{
+	case 0: // INCREASE_BURN_RATE
+		if (f.m_damageArc >= 0.0f && f.m_damageArc < 3.1415927f)
+		{
+			Coord3D dir{ 1.0f, 0.0f, 0.0f };
+			float threshold = 1.0f;
+			if (source)
+			{
+				const float a = source->getOrientation(); // getUnitDirectionVector2D
+				dir = Coord3D{ SimMath::cosDet(a), SimMath::sinDet(a), 0.0f };
+				threshold = SimMath::cosDet(f.m_damageArc);
+			}
+			logic.fire().changeBurnRateInArea(pos, f.m_radius, dir, threshold, amount, false);
+		}
+		else
+		{
+			logic.fire().changeBurnRateInArea(pos, f.m_radius, amount, false);
+		}
+		break;
+	case 1: // DECREASE_BURN_RATE
+		logic.fire().changeBurnRateInArea(pos, f.m_radius, SimMath::truncToInt32(-f.m_damage), false);
+		break;
+	case 2: // INCREASE_FUEL
+		logic.fire().changeFuelInArea(pos, f.m_radius, amount, f.m_minMaxBurnRate, f.m_minDecay, f.m_maxResistance, false);
+		break;
+	case 3: // INCREASE_BURN_RATE_ON_EXISTING_FIRE
+		logic.fire().changeBurnRateInArea(pos, f.m_radius, amount, true);
+		break;
+	case 4: // INCREASE_FUEL_ON_EXISTING_FIRE
+		logic.fire().changeFuelInArea(pos, f.m_radius, amount, f.m_minMaxBurnRate, f.m_minDecay, f.m_maxResistance, true);
+		break;
+	default:
+		break;
+	}
+}
+
 // the dispatch of fireWeaponTemplate for these kinds (see above). false: not one of them (the caller counts it)
 bool deliver(GameLogic &logic, const WeaponNugget &n, const WeaponTemplate &w, ObjectID sourceId, Object *victim, const Coord3D &pos)
 {
@@ -1497,6 +1539,12 @@ bool deliver(GameLogic &logic, const WeaponNugget &n, const WeaponTemplate &w, O
 		if (victim && shouldDeliver(n, w, source, *victim, logic))
 		{
 			stealMoney(logic, static_cast<const StealMoneyNugget &>(n), sourceId, *victim);
+		}
+		return true;
+	case NUGGET_FIRE_LOGIC:
+		if (!victim) // slot 1 is false: a shot with a victim burns no ground
+		{
+			fireLogicAt(logic, static_cast<const FireLogicNugget &>(n), source, pos);
 		}
 		return true;
 	case NUGGET_OPEN_GATE:
@@ -2116,7 +2164,7 @@ void ObjectWeaponDelivery::fireWeaponTemplate(const WeaponBonus &bonus, int curB
 		default:
 			if (!NuggetEffects::deliver(logic, n, t, m_source->getID(), victim, pos)) // lane NUGGET-1
 			{
-				++logic.combat().counters().unportedNuggets; // FireLogicNugget (S-191)
+				++logic.combat().counters().unportedNuggets;
 			}
 			break;
 		}

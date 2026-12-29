@@ -24,6 +24,13 @@ struct Mount
 	std::vector<MountedArchive> identityArchives; // verified hashes and sizes, for acceptance recordings
 };
 
+// bfme2-web (2026-12-29): OPENBFME_TESTS_BFME2=1 runs the retail-gated tests on BFME2 1.06's archives alone, the data the web port plays
+// (it has no RotWK install). A probe, not a gate: many of these tests pin RotWK 2.01 values, so a failure here is a difference to look up in
+// BFME2 1.06's own data or game.dat, not by itself a fault. test_main.cpp sets the variables the child processes and direct readers need.
+bool bfme2Only();
+
+/// The four player map a test hands to openbfme_peer (a child process has no stand-in map): Fall Back, or Tournament Udun under bfme2Only().
+const char *peerFourPlayerMap();
 // Pure 2.01 = RotWK 2.01 archives (first) + BFME2 1.06 archives. nullptr if the install variables are unset.
 Mount *pureMount();
 // A second, unshared pure-2.01 mount: for tests that inject generated archives so they stay out of the shared corpus.

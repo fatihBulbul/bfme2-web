@@ -28,6 +28,7 @@
 #include "Common/StateHash.h"
 #include "Common/Thing/ModuleFactory.h"
 #include "Common/Thing/ThingFactory.h"
+#include "GameClient/ControlBarCommands.h"
 #include "GameClient/FXList.h"
 #include <atomic>
 #include "GameLogic/BitFlags.h"
@@ -1706,6 +1707,33 @@ bool SpecialAbilityUpdate::captureTarget(SpecialPowerModule *spm)
 	return true;
 }
 
+// RW 0x854A6B (BFME2 1.06 0x451E15 .. 0x451E7B): the ChainedButton. A button without a target option is Object::doCommandButton (0x296749): a disabled object does
+// nothing; SPECIAL_POWER is Object::doSpecialPower with the button's options | 0x40000, forced when this ability's own options had 0x40000. A button that needs
+// a target only puts the local player's UI into the targeting mode: no button of the data does (the data's one ChainedButton is Sharku's Man Eater), counted
+void SpecialAbilityUpdate::doChainedButton()
+{
+	const CommandButton *button = TheCommandStore ? TheCommandStore->findCommandButton(m_data->m_chainedButton) : nullptr;
+	if (!button)
+	{
+		return;
+	}
+	if ((button->m_options & 0x227u) != 0 || button->m_command != GUI_COMMAND_SPECIAL_POWER)
+	{
+		++m_unported;
+		return;
+	}
+	Object *obj = getObject();
+	if (obj->getDisabledMask() != 0 || button->m_specialPowerName.empty())
+	{
+		return;
+	}
+	const SpecialPowerTemplate *power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(button->m_specialPowerName) : nullptr;
+	if (power)
+	{
+		SpecialPowerModules::doSpecialPower(*obj, power, button->m_options | 0x40000u, (m_options & 0x40000u) != 0);
+	}
+}
+
 // RW 0x8549E7
 void SpecialAbilityUpdate::finishAfterPacking()
 {
@@ -1720,7 +1748,7 @@ void SpecialAbilityUpdate::finishAfterPacking()
 		}
 		else
 		{
-			++m_unported; // RW 0x854A6B: the ChainedButton command (S-859)
+			doChainedButton(); // RW 0x854A6B
 		}
 	}
 	else
@@ -3074,7 +3102,7 @@ std::vector<std::string> SpecialAbilityModules::stopLines()
 		"[S-859] SpecialAbilityUpdate details not ported (the approach point RW 0x851607 runs since lane APPROACH-859): the target ignored as an obstacle "
 		"before the approach move (RW 0x853AF3: needs retail's ability move state, BFME2 AIMoveToStateSA), "
 		"Object + 0xA0 bit 6 in the command source test, PreTriggerUnstealthTime (DisableWhenWearingTheRing and LoseStealthOnTrigger: lane STEALTH-2), the paralysis "
-		"commands, FlipOwnerAfterPacking / Unpacking, FleeRangeAfterCompletion, ChainedButton, a horde's SPECIAL_WEAPON condition to its members, the power "
+		"commands, FlipOwnerAfterPacking / Unpacking, FleeRangeAfterCompletion, a ChainedButton that needs a target, a horde's SPECIAL_WEAPON condition to its members, the power "
 		"module's finish notice (vslot 0x4C), sounds and voices (client): each counted (unported())",
 		"[S-860] SpecialAbilityUpdate ability enums not ported: SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES (0x15), the black lotus capture's special objects "
 		"(0x1A; SPECIAL_INFANTRY_CAPTURE_BUILDING 0x1D runs: lane HERO-2, S-1225), "
@@ -3089,7 +3117,7 @@ std::vector<std::string> SpecialAbilityModules::stopLines()
 		"(the Thrall Master: RW 0x8B228C, the same replacement over its own data) run; not ported: the replacement's + 0x488 (RW 0x5EA74E), the AI group (RW "
 		"0x68B36F -> 0x6682B1), the script engine's name record (RW 0x60A1D5) and the last AI command given again (RW 0x66D7C9), the riders' eject on dismount, the "
 		"opacity fade (client): counted",
-		"[S-863] the retail ability run (test_hero_retail.cpp checkAbilities) reports, per faction, the abilities whose effect it cannot see; Screech, the fell beasts' landing and the Horn of Gondor are measured since lane HERO-2. Explained by the run's conditions: Train Archers (LevelGrantSpecialPower: none of its AcceptanceFilter's archers is near), Glorfindel's Wind Rider and the Goblin King's Poisoned Stinger (RequiredConditions MOUNTED: cast unmounted, refused as retail refuses them), Thranduil's Move Unseen (no ally in its radius), Gandalf's Part the Heavens (OCLSpecialPower: the OCL's objects are not measured), the passive / fake leadership buttons, the level attack (S-1223), ActivateModuleSpecialPower's dummy power, Sharku's Man-Eater Drop (FlingPassengerSpecialAbilityUpdate with TransportContain: lane GARRISON-2). Explained too: Faramir's mount toggle in the faction run (he is attacking at both triggers and the retail idle gate, RW 0x8B1690, the AI's isIdle, refuses the mount; alone and idle he mounts)",
+		"[S-863] the retail ability run (test_hero_retail.cpp checkAbilities) reports, per faction, the abilities whose effect it cannot see; Screech, the fell beasts' landing and the Horn of Gondor are measured since lane HERO-2. Explained by the run's conditions: Train Archers (LevelGrantSpecialPower: none of its AcceptanceFilter's archers is near), Glorfindel's Wind Rider and the Goblin King's Poisoned Stinger (RequiredConditions MOUNTED: cast unmounted, refused as retail refuses them), Thranduil's Move Unseen (no ally in its radius), Gandalf's Part the Heavens (OCLSpecialPower: the OCL's objects are not measured), the passive / fake leadership buttons, the level attack (S-1223), ActivateModuleSpecialPower's dummy power, Sharku's Man-Eater Drop (it needs the passenger of the grab: tests/test_sharku_man_eater.cpp measures the pair). Explained too: Faramir's mount toggle in the faction run (he is attacking at both triggers and the retail idle gate, RW 0x8B1690, the AI's isIdle, refuses the mount; alone and idle he mounts)",
 	};
 }
 

@@ -142,6 +142,14 @@ bool TerrainPathfindSource::extraPass(float x, float y) const
 
 // RW 0x4624C3 -> 0x46A992 -> 0x46A3A3: the same cell index, the plane at WorldHeightMap + 0x74 (the parser's third plane: MAP-1's m_planeTaint; for the
 // 2.01 maps the parser RW 0x4B0A98 and MAP-1's read the same planes in the same order); false outside the plane (an absent plane is empty)
+// BFME2 1.06 0xAE234: the byte at y * width + x, 0 for a map without the plane
+int TerrainPathfindSource::fireTerrainType(float x, float y) const
+{
+	const PlaneCell c = planeCell(m_map, x, y);
+	const size_t i = (size_t)c.y * (size_t)m_map.getXExtent() + (size_t)c.x;
+	return c.x >= 0 && c.y >= 0 && i < m_map.m_flammability.size() ? m_map.m_flammability[i] : 0;
+}
+
 bool TerrainPathfindSource::thirdPlane(float x, float y) const
 {
 	const PlaneCell c = planeCell(m_map, x, y);

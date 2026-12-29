@@ -43,7 +43,7 @@
 // NOT PORTED (stop S-530, counted in m_unportedUses and noted once per kind through GameLogic::noteStop): the other nugget kinds (CreateDebris,
 // ApplyRandomForce, FireWeapon, Attack); PutInContainer; the props of RW 0x5F12BE (a TREE, SHRUB or
 // OPTIMIZED_PROP template: RW 0x683D89 / 0x6808ED / 0x67D742); WaypointSpawnPoints (RW 0x5F1A60); OffsetInLocalSpace (the source's
-// transform, RW 0x5E07F7 / 0x70BA76); MoveUsesStrafeUpdate (RW 0x7A82AF); InvulnerableTime (RW 0x68C6C8:
+// transform, RW 0x5E07F7 / 0x70BA76); InvulnerableTime (RW 0x68C6C8:
 // RW 0x68B303 / 0x8E3ABB); FADE_AND_DIE_ORNAMENT / SPAWNED_MODELCONDITION_TRIGGER / FLOATING's modules (FadeAndDieOrnamentUpdate, SpawnedModelConditionCreate,
 // FloatUpdate: UnportedModules); USE_WATER_SURFACE without a pathfinder terrain; the STRUCTURE pathfinder add (RW 0x6E85E9); a SpreadFormation without a source
 // (retail reads an unset position). The client parts (fades, FadeSound, ParticleSystem, InheritAttributesFromSource, the drawable flags) are the client's.

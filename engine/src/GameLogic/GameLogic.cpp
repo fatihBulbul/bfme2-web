@@ -28,6 +28,7 @@
 #include "Common/Thing/ThingFactory.h"
 #include "Common/Thing/ThingTemplate.h"
 #include "GameLogic/Combat/ObjectWeapons.h" // lane PERF-WS: the final list's weapon status conditions on the pool
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/Map/TerrainLogic.h"
 #include "GameLogic/Map/TerrainTrees.h"
 #include "GameLogic/System/ThreatFinder.h" // PORT 17
@@ -75,6 +76,7 @@ GameLogic::GameLogic(ThingFactory &things, ModuleFactory &modules, PlayerList &p
 	, m_dot(std::make_unique<DOTManager>(*this)) // lane DECOMP-1
 	, m_trees(std::make_unique<TerrainTrees>(*this)) // lane SPELL-3
 	, m_threatFinders(std::make_unique<ThreatFinderManager>()) // PORT 17: RW 0xDE8888
+	, m_fire(std::make_unique<FireLogicSystem>(*this))
 	, m_taint(std::make_unique<TaintManager>()) // lane TAINTAREA-1 (BFME2 0x6C08F0 / RW 0xAD4A50)
 	, m_scriptEngine(std::make_unique<ScriptEngine>(*this)) // lane SCRIPT-1
 {
@@ -92,18 +94,25 @@ GameLogic::GameLogic(ThingFactory &things, ModuleFactory &modules, PlayerList &p
 
 // lane MODULES-2: RW 0x68E31F registers the object with ThePartitionManager (RW 0x68E3B6 -> 0xA39050) unless its template's KindOf has INERT (+ 0x110 bit 25) or
 // PROJECTILE (+ 0x108 bit 25); RW 0x68C18F unregisters it (RW 0x68C1B4 -> 0xA39060) when it has an entry
+bool GameLogic::hasPartitionEntry(const Object &obj) const
+{
+	return !((m_inertBit >= 0 && obj.isKindOf((unsigned)m_inertBit)) || (m_projectileBit >= 0 && obj.isKindOf((unsigned)m_projectileBit)));
+}
+
 void GameLogic::partitionEnter(Object &obj)
 {
-	if ((m_inertBit >= 0 && obj.isKindOf((unsigned)m_inertBit)) || (m_projectileBit >= 0 && obj.isKindOf((unsigned)m_projectileBit)))
+	if (!hasPartitionEntry(obj))
 	{
 		return;
 	}
 	m_partition->registerObject(obj);
+	m_fire->objectEntered(obj); // BFME2 1.06 0x28DCC4 -> 0x287C21
 }
 
 void GameLogic::partitionLeave(Object &obj)
 {
 	m_partition->unRegisterObject(obj);
+	m_fire->objectLeft(obj); // BFME2 1.06 0x28BAC0 -> 0x287C39
 }
 
 void GameLogic::friend_objectEnteredWorld(Object &obj)
@@ -638,6 +647,7 @@ void GameLogic::update(int phase)
 		runRow(ROW_SUBSYSTEMS_PHASE1);
 		runRow(ROW_LOGIC_CRC);
 		runRow(ROW_RECORDER_STATS);
+		m_fire->update(); // TheFireLogicSystem (BFME2 1.06 0x287FAD), just before the weather
 		m_weather->update(); // RW 0x62E8BE: TheGlobalWeatherSystem vslot 0x28 (RW 0x71A09E), one of that row's subsystems (lane SPELL-2)
 		m_dot->update(); // RW 0x62E8C9 .. 0x62E8CF: GameLogic + 0x174, the DOTManager (lane DECOMP-1)
 		m_invisibility->update(); // RW 0x62E8D4 .. 0x62E8DA: GameLogic + 0x178, the last of that row, before the command list (lane STEALTH-1)
@@ -1070,6 +1080,7 @@ void GameLogic::noteRadarEvent(int type, const Coord3D &position, RadarEventNoti
 
 void GameLogic::reset()
 {
+	m_fire->reset(); // before the objects go: none of them has to leave its cells
 	m_missionObjectives.reset(); // lane CAMPUI-1: TheMissionObjectiveTracker's reset (RW 0x835E03): a new game has no list until its map.ini's
 	m_radarEventNotices.clear(); // lane BACKLOG3: a new game's radar starts empty (the sequence goes on: a client's cursor stays behind it)
 	m_upgradeCompleteNotices.clear();
@@ -1489,6 +1500,11 @@ std::uint32_t GameLogic::hashState(std::vector<StateHashSection> *sections, std:
 	{
 		// lane TAINTAREA-1: retail's GameLogic::getCRC (RW 0x625886) transfers TheTaintManager; here only while a cell is painted (a game without keeps its hash)
 		section("taint manager", [&](StateHasher &x) { m_taint->crc(x); });
+	}
+	if (m_fire->everIgnited())
+	{
+		// only once a cell was ignited (a game without ground fire keeps its hash)
+		section("fire logic", [&](StateHasher &x) { m_fire->crc(x); });
 	}
 	section("large group audio", [&](StateHasher &x) { m_largeGroupAudio.crc(x); }); // lane AUDIO-4: TheLargeGroupAudio's gate (+ 0x38 / + 0x3C)
 	// lane SCRIPT-1: a game without map scripts keeps its hash; NAMED_SET_TOPPLE_DIRECTION's points outlive a game (RW + 0x1A598 is never reset, as

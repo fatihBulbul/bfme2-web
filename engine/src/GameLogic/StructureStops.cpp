@@ -22,6 +22,6 @@ std::vector<std::string> StructureStops::lines()
 		"[S-343] body classes: RespawnBody classes a lethal hit (CanRespawn, PermanentlyKilledByFilter) and tells the RespawnUpdate (RW 0x8B3349 / 0x8B3744, lane HERO-1: S-851 .. "
 		"S-854); DelayedDeathBody follows RW 0x8C5828 (the FX list is the client's, `checked` has no setter caller yet) and needs LifetimeUpdate (ported: RW 0x7A7F8B, no HULK lifetime "
 		"override); SymbioticStructuresBody forwards to a symbiote body that nothing links yet (the writer of RW object + 0x104 was not found; an unlinked one answers health 0 and takes no damage); "
-		"CastleMemberBehavior's DAMAGE interface sets its breached flag and counts the EVA, the castle's alert (RW 0x79B374) and the consumer of KeepDeathKillsEverything were not found",
+		"CastleMemberBehavior's DAMAGE interface sets its breached flag, tells the castle who hit it (1.06 0x398E4A) and announces the local player's first breached counted member (1.06 0x397C02)",
 	};
 }

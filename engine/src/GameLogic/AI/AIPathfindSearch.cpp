@@ -549,6 +549,10 @@ bool Pathfinder::isLinePassable(const PathfindObject *obj, unsigned acceptableSu
 		{
 			return true;
 		}
+		if (cellBurning(x, y)) // BFME2 1.06 0x2ECF31 .. 0x2ECF5C: a burning cell blocks the line
+		{
+			return true;
+		}
 		// the rest depends only on the cell and the neighbour it is entered from (checkForMovement's footprint overlap): walkLine steps to a neighbour, and
 		// li.prev is `from`'s cell whenever `from` is set
 		// the cell by its coordinates and layer, not by its address (review #64: a raised walkway's cells are another array, and a difference of pointers
@@ -781,6 +785,10 @@ bool Pathfinder::examineShortcutCell(PathfindCell *from, PathfindCell *to, int x
 		{
 			return true;
 		}
+	}
+	if (cellBurning(x, y)) // BFME2 1.06 0x2F59F1 .. 0x2F5A1F
+	{
+		return true;
 	}
 	if (m_isTunneling)
 	{
@@ -1154,6 +1162,10 @@ int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 		}
 		X += n->costSoFar(parentCell);
 		X += (unsigned)occupantCostCached(obj, parentCell, nc.x, nc.y, radius, radius + (centerInCell ? 1 : 0));
+		if (cellBurning(nc.x, nc.y)) // BFME2 1.06 0x2F8A88 .. 0x2F8AB0
+		{
+			X += 10;
+		}
 		n->setCostSoFar(X);
 		n->setParentCell(parentCell);
 		if (m_isTunneling)

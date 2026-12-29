@@ -3,6 +3,7 @@
 // TerrainTrees. See GameLogic/Map/TerrainTrees.h for the target facts. Lane SPELL-3.
 
 #include "GameLogic/Map/TerrainTrees.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 
 #include "Common/Thing/ThingFactory.h"
 #include "Common/Thing/ThingTemplate.h"
@@ -163,6 +164,7 @@ bool TerrainTrees::addTree(const ThingTemplate &tmpl, const Coord3D &position, s
 	r.harvestable = boolField(tmpl, "IsHarvestable"); // + 0x5FC
 	m_records.push_back(r);
 	insertCluster((int)m_records.size() - 1, m_records); // RW 0x683F17 .. 0x683F20: the record joins the tree cluster index
+	m_logic.fire().treeAdded(clientId, (int)m_records.size() - 1, position, tmpl); // BFME2 1.06 0x286373
 	return true;
 }
 
@@ -336,6 +338,15 @@ int TerrainTrees::harvestTree(Record &tree, int amount)
 	return taken;
 }
 
+// BFME2 1.06 0x27F09F: the fire takes a tree's lumber; a tree already cleared is not found
+void TerrainTrees::burnTree(std::uint32_t clientId, int record, int amount)
+{
+	if (clientId != 0 && record >= 0 && (size_t)record < m_records.size() && m_records[(size_t)record].clientId == clientId)
+	{
+		harvestTree(m_records[(size_t)record], amount);
+	}
+}
+
 // RW 0x6858BE (lane TREES1)
 int TerrainTrees::unitMoved(const Object &obj)
 {
@@ -440,7 +451,7 @@ int TerrainTrees::removeTreesForConstruction(const Coord3D &position, const std:
 		{
 			continue;
 		}
-		// RW 0x684C43 .. 0x684C54: the fire grid (TheFireLogicSystem) is not ported (S-5260)
+		m_logic.fire().treeRemoved(t.clientId, t.position); // RW 0x684C43 .. 0x684C54: TheFireLogicSystem (BFME2 1.06 0x28641F)
 		keepStart();
 		Event e;
 		e.kind = Event::REMOVE_NOW; // slot 0x58 (RW 0x684C69 -> RW 0x4E9C81)
@@ -482,7 +493,7 @@ int TerrainTrees::retireTreesInRadius(const Coord3D &position, float radius)
 		{
 			continue;
 		}
-		// RW 0x67F6A3 .. 0x67F6B4: the fire grid (TheFireLogicSystem RW 0xDE46A8 -> 0x686B2E) is not ported (S-5260)
+		m_logic.fire().treeRemoved(t.clientId, t.position); // RW 0x67F6A3 .. 0x67F6B4: TheFireLogicSystem RW 0xDE46A8 -> 0x686B2E
 		keepStart();
 		Event e;
 		e.kind = Event::REMOVE_NOW; // RW 0x67F6C9: TheTerrainVisual slot 0x58 with the client id
@@ -714,7 +725,7 @@ std::string TerrainTrees::trees1StopLine()
 {
 	return "[S-5260] terrain trees (lane TREES1): units crush trees (RW 0x6858BE / 0x6854FD: crusher level 2 or more, or MACHINE) and a dozer's structure "
 		   "removes the trees, shrubs and props under it (RW 0x684BCA). Not ported: "
-		   "the shrubs' push aside (slot 0x6C), the fire grid (TheFireLogicSystem: burning cells take a tree's lumber, RW 0x6886E0), a tree made an object "
+		   "the shrubs' push aside (slot 0x6C), a tree made an object "
 		   "(RW 0x68449B: attacked, grabbed, set alight by FireSpreadUpdate), the grab powers, Taint / ElvenWood's tree morph (RW 0x67F6F0 -> 0x4EC40E), "
 		   "ClearRemovables (RW 0x5F0EE6), the radius clear (RW 0x683393) and trees an ObjectCreationList adds; INFERENCE: TheTerrainVisual's "
 		   "harvest check (slot 0x80, RW 0x4EA005: the tree toppled, not sinking, not morphing) is answered by the logic";

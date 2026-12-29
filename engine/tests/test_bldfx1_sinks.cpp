@@ -147,8 +147,12 @@ TEST_CASE("bldfx1 scorches: addScorch retires a duplicate within radius/4 and th
 	ring.add(Coord3D{ 900000.0f, 0.0f, 0.0f }, 10.0f, 1);
 	REQUIRE(ring.entries().size() == (size_t)ScorchBuffer::kMaxScorches);
 	CHECK(ring.evictions() == 1);
-	CHECK(ring.entries().front().position.x == 1000.0f);
-	CHECK(ring.entries().back().position.x == 900000.0f);
+	// DONOR BFME2 0x67EA3 is a ring: the new mark takes the oldest one's slot (m_scorchRingHead), the others keep theirs
+	CHECK(ring.entries().front().position.x == 900000.0f);
+	CHECK(ring.entries()[1].position.x == 1000.0f);
+	CHECK(ring.entries().back().position.x == 499000.0f);
+	ring.add(Coord3D{ 910000.0f, 0.0f, 0.0f }, 10.0f, 1);
+	CHECK(ring.entries()[1].position.x == 910000.0f);
 }
 
 TEST_CASE("bldfx1 decals: the opacity envelope is DONOR BFME2 0x10C785's (delay, fade one, peak hold, fade two, lifetime)")

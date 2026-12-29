@@ -894,6 +894,10 @@ private:
 	// VIS-1: the local player's shroud as a cell texture on the terrain materials (S-567)
 	void refresh_shroud(bool force, double dtMs = 0.0);
 	void loadWeather(const String &map_name, Dictionary &report); // lane WEATHER-1: errors under report["weather_errors"]
+	// S-5261 (GodotGameWorldTaint.cpp): the taint mask of the presented snapshot on the terrain materials
+	void refresh_taint(bool force);
+	Ref<godot::ImageTexture> m_taintTexture;
+	std::shared_ptr<const TaintView> m_taintViewShown;
 	Ref<godot::ImageTexture> m_shroudTexture;
 	ShroudFade m_shroudFade; ///< lane FOGFX-1: the texels' fade toward their cell's level (RW 0x472CF2), client only
 	bool m_shroudFadeOn = true;

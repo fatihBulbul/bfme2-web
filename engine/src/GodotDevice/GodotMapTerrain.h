@@ -13,6 +13,8 @@
 
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/classes/texture2d.hpp>
+#include <godot_cpp/classes/texture2d_array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 
@@ -55,6 +57,7 @@ protected:
 
 private:
 	Ref<Texture2D> loadTexture(RetailFileSystem &fs, const std::string &name, Array &errors, bool mipmaps = true);
+	Ref<Texture2DArray> taintTextures(RetailFileSystem &fs, Array &errors);
 
 	Dictionary m_report;
 	std::map<std::string, Ref<Texture2D>> m_textureCache;

@@ -24,6 +24,9 @@ struct VisionSettings
 	unsigned unlookPersistFrames = 30;
 	float shroudRed = 0.0f, shroudGreen = 0.0f, shroudBlue = 0.0f; ///< parseRGBColor: 0 .. 1
 	unsigned clearAlpha = 255, fogAlpha = 127, shroudAlpha = 0;
+	// GlobalData + 0xC6A TaintOn and + 0xC04 TaintAlpha (BFME2 1.06 GlobalData.h): the terrain's taint mask (W3DTaintMask.h); client only
+	bool taintOn = false;
+	unsigned taintAlpha = 0;
 	float stealthFriendlyOpacity = 0.0f;
 	bool useShroud = false; ///< MultiplayerSettings UseShroud
 	// lane HUD-5: MultiplayerSettings ShowRandomPlayerTemplate / ShowRandomStartPos / ShowRandomColor (GameSlot::getApparent*: an enemy's random choice is shown

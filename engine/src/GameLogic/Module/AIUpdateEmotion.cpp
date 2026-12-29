@@ -107,7 +107,10 @@ bool AIUpdateInterface::allowedToRespondToCommand(CommandSourceType source, int 
 			return false;
 		}
 	}
-	// + 0x3C6 (the script lock) is never set in the port
+	if (source == CMD_FROM_SCRIPT && m_scriptLock)
+	{
+		return false; // + 0x3C6 (AIRampageState)
+	}
 	if (m_machine && m_machine->temporaryStateLocked())
 	{
 		return false;

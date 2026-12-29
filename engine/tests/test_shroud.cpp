@@ -453,6 +453,8 @@ TEST_CASE("vision settings: the install's GameData and multiplayer.ini")
 	CHECK(v.partitionCellSize == 40.0f);
 	CHECK(v.unlookPersistFrames == 1u);
 	CHECK(v.fogAlpha == 127u);
+	CHECK(v.taintOn); // S-5261: GameData TaintOn = Yes, TaintAlpha = 0 (BFME2 1.06 and RotWK 2.01)
+	CHECK(v.taintAlpha == 0u);
 	CHECK(v.shroudAlpha == 0u);
 	CHECK_FALSE(v.useShroud);
 }

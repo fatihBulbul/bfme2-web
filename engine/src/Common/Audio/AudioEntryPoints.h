@@ -48,6 +48,8 @@ void stopSound(AudioHandle handle);
 void installEva(Eva *eva); // nullptr uninstalls
 Eva *currentEva();
 bool reportEva(const std::string &eventName, const Coord3D *position);
+// Eva.ini MiscEvaData EnemyCampDestroyedDamageTimeoutMS in frames (TheEva + 0x84); 0 without an Eva
+unsigned enemyCampDestroyedDamageTimeoutFrames();
 std::uint64_t callsWithoutEva();
 // lane EVADAMAGE-1 (RW 0x67B644 .. 0x67B6A4, the end of the drawable's damage notice): `second` (when not "") instead of `event` when `farFrameDue` (the
 // drawable's far frame, RW + 0x388, is not ahead of the logic frame) and TheEva calls `event` blocked by its timeout (RW 0x5DCC88) or about to play

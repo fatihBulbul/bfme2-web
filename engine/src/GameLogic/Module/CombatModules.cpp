@@ -12,6 +12,7 @@
 
 #include "Common/AsciiString.h"
 #include "Common/GameCommon.h"
+#include "Common/Player.h"
 #include "Common/StateHash.h"
 #include "Common/Thing/ModuleFactory.h"
 #include "GameLogic/BitFlags.h"
@@ -301,6 +302,19 @@ void DestroyDie::onDie(const DieModuleInterface::Event &event)
 		return;
 	}
 	obj->logic().destroyObject(obj); // ZH DestroyDie::onDie
+}
+
+void KeepObjectDie::onDie(const DieModuleInterface::Event &)
+{
+	static const int kCollapsing = CombatNames::modelCondition("COLLAPSING"); // 0x486D32: 0x14F
+	Object *obj = getObject();
+	const Player *owner = obj->getControllingPlayer();
+	if (owner && owner->isDefeated()) // 0x486D12: Player + 0x734
+	{
+		obj->logic().destroyObject(obj);
+		return;
+	}
+	obj->setSpecialModelConditionState(kCollapsing, m_data->m_collapsingTime);
 }
 
 void FXListDie::onDie(const DieModuleInterface::Event &event)

@@ -32,6 +32,9 @@
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/Map/TerrainLogic.h"
 #include "GameLogic/SimMath.h"
+#include "GameClient/LogicSnapshot.h"
+#include "GameEngineDevice/W3DDevice/GameClient/W3DTaintMask.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/System/TaintManager.h"
 
 #include <algorithm>
@@ -522,6 +525,16 @@ void runCase(const Case &c)
 	int owner = 0;
 	CHECK(logic.taint().getTaintAt(at.x, at.y, &owner) == c.value);
 	CHECK(owner == (int)areaId);
+	{
+		// S-5261: the ground is drawn with the taint (alpha 0x00) or the elven wood (0xFF) texture there, with its own far away
+		const auto view = Build_Taint_View(logic.taint(), logic.fire(), nullptr);
+		std::vector<std::uint32_t> texels;
+		int w = 0, h = 0;
+		W3DTaintMask::build(*view, s.world->fireSetting().active(), 0, texels, w, h);
+		const auto texelAt = [&](float x, float y) { return texels[(size_t)((int)(y / 40.0f) + 1) * (size_t)w + (size_t)((int)(x / 40.0f) + 1)]; };
+		CHECK(texelAt(at.x, at.y) == (c.value == TaintManager::VALUE_TAINT ? 0x00FFFFFFu : 0xFFFFFFFFu));
+		CHECK(texelAt(at.x - 700.0f, at.y) == 0x80FFFFFFu);
+	}
 	// the aura wakes the frame after its creation (RW 0x89EDAB) and pulses then
 	g.rig.frame(3);
 	MESSAGE("TAINTAREA-1 " << std::string(c.power) << ": own " << buffed(logic, leaverIds) + buffed(logic, stayIds) << " / " << leaverIds.size() + stayIds.size()

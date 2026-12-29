@@ -1567,6 +1567,8 @@ Dictionary GameWorld::load_internal_begin(const LiveGame::Options &loIn, const S
 	if (m_fxPlayer && m_fxPlayer->playback())
 	{
 		m_liveFX.reset(new LiveFX(*m_game, *m_fxPlayer->playback())); // lane FX-2: from here on the logic's effect calls play
+		m_liveFX->terrainFire().setSetting(m_world->fireSetting().active()); // FIRELOGIC-106: after the map.ini was read
+		m_liveFX->terrainFire().setEffectsLOD((int)m_effectsLod);
 		// lane FEAT-BLDFX-1 (S-117): the map's Scorch objects enter the terrain scorch buffer (BFME2 W3DTerrainVisualLoad.cpp:526)
 		for (const MapScorch &s : m_game->classified().report.scorches)
 		{
@@ -6813,6 +6815,7 @@ void GameWorld::refresh_shroud(bool force, double dtMs)
 	{
 		return;
 	}
+	refresh_taint(force); // S-5261: the ground's other mask, on its own versions
 	// SMOOTH-1 (merge with VIS-1): the local player's shroud from the presented snapshot's view, rebuilt when its version moved (the shroud manager is
 	// the logic worker's: it is never read here)
 	const std::shared_ptr<const LogicSnapshot> presented = m_game->presentedSnapshot();
@@ -7257,6 +7260,10 @@ double GameWorld::get_weather_fx_ground(double x, double y) const
 void GameWorld::set_effects_lod(int64_t lod)
 {
 	m_effectsLod = lod;
+	if (m_liveFX)
+	{
+		m_liveFX->terrainFire().setEffectsLOD((int)lod);
+	}
 	if (GlowPostEffectHost *host = Object::cast_to<GlowPostEffectHost>(ObjectDB::get_instance(m_glowHost)))
 	{
 		host->set_effects_lod(lod);

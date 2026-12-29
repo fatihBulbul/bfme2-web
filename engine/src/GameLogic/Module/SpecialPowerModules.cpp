@@ -11,6 +11,7 @@
 #include "GameLogic/Module/SpecialPowerModules.h"
 #include "GameLogic/SnapshotXfer.h"
 #include "GameLogic/Module/WeaponChangeSpecialPower.h"
+#include "GameLogic/Map/MapEdge.h"
 #include "GameLogic/Module/SpecialAbilityModules.h"
 #include "GameLogic/Module/ExtraUpdateModules.h"
 #include "GameLogic/Module/SpellBookPowers.h"
@@ -34,6 +35,7 @@
 #include "GameLogic/Combat/CombatQueries.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Economy.h"
+#include "GameLogic/AI/AIWorld.h"
 #include "GameLogic/AI/AIGroup.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/ScriptEngine/ScriptEngine.h"
@@ -1161,18 +1163,14 @@ const ObjectCreationList *OCLSpecialPower::pickOCL() const
 	return TheObjectCreationListStore ? TheObjectCreationListStore->findObjectCreationList(oclName) : nullptr;
 }
 
-void OCLSpecialPower::createOCL(const ObjectCreationList *ocl, const Coord3D &where, bool hasSecondary)
+void OCLSpecialPower::createOCL(const ObjectCreationList *ocl, const Coord3D &where, const Coord3D *secondary)
 {
 	if (!ocl)
 	{
 		return; // RW 0x8C7690: no list, nothing made
 	}
-	if (hasSecondary)
-	{
-		++m_unported; // the OCL's secondary position (RW 0x5F00CA's third argument) is not handed to the CreateObject port (S-530)
-	}
 	Object *obj = getObject();
-	for (Object *o : ocl->create(obj->logic(), obj, where))
+	for (Object *o : ocl->create(obj->logic(), obj, where, secondary)) // RW 0x5F00CA / 1.06 0x1F0878: the secondary position, null for none
 	{
 		m_created.push_back(o->getID());
 	}
@@ -1184,7 +1182,7 @@ void OCLSpecialPower::doSpecialPower(unsigned options)
 	m_created.clear();
 	const Coord3D pos = *getObject()->getPosition();
 	baseDo(&pos, nullptr, options);
-	createOCL(pickOCL(), pos, false);
+	createOCL(pickOCL(), pos, nullptr);
 }
 
 // RW 0x8C73D7: doSpecialPowerAtLocation at the target's position (vslot 0x30)
@@ -1204,26 +1202,48 @@ void OCLSpecialPower::doSpecialPowerAtLocation(const Coord3D &loc, unsigned opti
 	Object *obj = getObject();
 	baseDo(&loc, nullptr, options);
 	const ObjectCreationList *ocl = pickOCL();
+	// RW 0x8C7623 / 1.06 0x4C33B0 (table 0x4C3780): the map edge point nearest `near` (TerrainLogic vslot 0x34), moved to the nearest valid cell (1.06 0x2EDDA9)
+	auto edgePoint = [&](const Coord3D &near) {
+		Coord3D edge;
+		if (!MapEdge::findClosestEdgePoint(obj->logic(), near, edge))
+		{
+			obj->logic().reportError("OCLSpecialPower: a map edge CreateLocation on a map without boundaries (no extent): the edge point is taken as (0, 0)");
+		}
+		if (AIWorld *ai = obj->logic().aiWorld())
+		{
+			ai->pathfinder().adjustToNearestValidCell(edge);
+		}
+		return edge;
+	};
 	switch (m_data->m_createLocation)
 	{
+	case 0: // CREATE_AT_EDGE_NEAR_SOURCE (1.06 0x4C33B7): the location is the secondary
+		createOCL(ocl, edgePoint(*obj->getPosition()), &loc);
+		break;
+	case 1: // CREATE_AT_EDGE_NEAR_TARGET (1.06 0x4C33EE): no secondary
+		createOCL(ocl, edgePoint(loc), nullptr);
+		break;
+	case 2: // CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION (1.06 0x4C34B4; the spell book's Dragon Strike): the location is the secondary
+		createOCL(ocl, edgePoint(loc), &loc);
+		break;
 	case 3: // CREATE_AT_LOCATION
-		createOCL(ocl, loc, false);
+		createOCL(ocl, loc, nullptr);
 		break;
 	case 4: // USE_OWNER_OBJECT (RW 0x8C7660: RW 0x5F006B with the object, the location twice)
-		createOCL(ocl, loc, true);
+		createOCL(ocl, loc, &loc);
 		break;
 	case 5: // CREATE_ABOVE_LOCATION: z + 300.0f (RW 0xBD9E90; an SSE single add)
 	{
 		Coord3D p = loc;
 		p.z = SimMath::addf32(p.z, 300.0f);
-		createOCL(ocl, p, false);
+		createOCL(ocl, p, nullptr);
 		break;
 	}
 	case 8: // USE_SECONDARY_OBJECT_LOCATION (RW 0x8C78A4)
 	{
 		if (!m_data->m_nearestSecondaryObjectFilter)
 		{
-			createOCL(ocl, loc, false); // RW 0x8C78B6: no valid filter: at the location
+			createOCL(ocl, loc, nullptr); // RW 0x8C78B6: no valid filter: at the location
 			break;
 		}
 		// RW 0x8C7988 .. 0x8C79BB: ThePartitionManager's closest object to the location (range FLT_MAX, RW 0xBD1910; distance type 0) that the filter allows
@@ -1231,21 +1251,12 @@ void OCLSpecialPower::doSpecialPowerAtLocation(const Coord3D &loc, unsigned opti
 		Player *p = obj->getControllingPlayer();
 		PartitionFilterFn allowed([&](Object &o) { return ObjectFilterMatch::allows(obj->logic(), *m_data->m_nearestSecondaryObjectFilter, o, p); });
 		Object *best = obj->logic().partition().getClosestObject(loc, std::numeric_limits<float>::max(), FROM_CENTER_2D, { &allowed });
-		createOCL(ocl, loc, best != nullptr); // RW 0x8C76A0: at the location, the found object's position as the secondary
+		createOCL(ocl, loc, best ? best->getPosition() : nullptr); // RW 0x8C76A0: at the location, the found object's position as the secondary
 		m_secondaryUsed = best ? best->getID() : (ObjectID)INVALID_ID;
 		break;
 	}
-	default: // 0, 1, 2, 6: the map edge points (TerrainLogic vslots 0x34 / 0x38, RW 0x6EF173); 7: the army spawn waypoints. Not ported (S-530)
+	default: // 6 (CREATE_AT_EDGE_FARTHEST_FROM_TARGET, TerrainLogic vslot 0x38) and 7 (CREATE_CLOSEST_TO_SPAWN_POINT): no 1.06 object uses them; not ported (S-530)
 		++m_unported;
-		if (m_data->m_createLocation == 2)
-		{
-			// lane SPELL-3 (stop S-931): CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION (RW 0x8C7727: the edge point nearest the target, TerrainLogic vslot 0x34,
-			// adjusted by the pathfinder RW 0x6EF173; the OCL made there with the target as its secondary position, RW 0x5F00CA) is the spell book's Dragon Strike:
-			// its dragon's flight needs the OCL's IssueMoveAfterCreation / MoveUsesStrafeUpdate (RW 0x5F27F1 .. 0x5F28C3), StrafeAreaUpdate (RW 0x7A82AF / 0x7A8368)
-			// and GiantBirdAIUpdate's aircraft interface (AIUpdateInterface vslots 0x188 / 0x1B8 / 0x238), none of them ported
-			obj->logic().noteStop("[S-931] OCLSpecialPower CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION (Dragon Strike): the edge spawn, the OCL's strafe move, "
-								  "StrafeAreaUpdate and GiantBirdAIUpdate's aircraft interface are not ported: nothing is made");
-		}
 		break;
 	}
 	SpecialPowerModules::grantPlayerUpgrades(*obj, m_data->m_upgradeNames);

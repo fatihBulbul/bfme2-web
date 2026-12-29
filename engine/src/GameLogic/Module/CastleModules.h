@@ -110,6 +110,7 @@
 #include "GameLogic/Module/DamageModule.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -195,6 +196,14 @@ public:
 	const std::vector<ObjectID> &members() const { return m_members; }
 	const std::vector<ObjectID> &crew() const { return m_crew; }
 	const std::vector<ObjectID> &defenseFoundations() const { return m_defenseFoundations; }
+	// 1.06 0x398E4A: a member was hit (CastleMemberBehavior::onDamage): the frame is kept for every player of the hit's source mask
+	void noteMemberHit(const DamageInfo &info);
+	const std::map<int, UnsignedInt> &lastHitBy() const { return m_lastHitBy; }
+	// 1.06 0x396F2C CastleBehavior::playEvaEventsForCastlePacking: the Eva event the player `local` hears when the castle is given up, "" for none; the
+	// position is the keep's, else the castle's. Reads only (the answer depends on the local player: presentation, never hashed)
+	std::string packingEvaEvent(const Player *local, unsigned enemyTimeoutFrames, const Coord3D *&position) const;
+	// 1.06 0x3974CE with 0x395C80: no member that counts for the "castle breached" event is breached
+	bool noMemberBreached() const;
 	bool keepGone() const { return m_keepGone; }
 	float timer() const { return m_timer; }
 	// RW 0x79BE6A: makes the layout's objects (see the file comment); false + the reason in lastError()
@@ -332,6 +341,8 @@ private:
 	UnsignedInt m_unpackFrame = 0;     // RW + 0x48 (the frame of the last unpack: the crew's clock)
 	float m_storedPrice = 0.0f;        // RW + 0x4C (lane BACKLOG2)
 	std::string m_explicitTemplate;    // RW + 0x98 (lane BACKLOG2: MSG_CASTLE_UNPACK_EXPLICIT_OBJECT's template)
+	// 1.06 castle + 0xA0 (0x398E4A): the frame each player last hit a member of the castle, cleared when the castle packs (0x39A76A)
+	std::map<int, UnsignedInt> m_lastHitBy;
 	std::vector<ObjectID> m_owned;
 	std::vector<ObjectID> m_foundations, m_members, m_crew, m_defenseFoundations; // RW + 0x50, + 0x5C, + 0x68, + 0x74
 	std::vector<Area> m_areas;  // RW + 0x80 (lane CASTLEAREA-1)
@@ -342,7 +353,8 @@ private:
 class CastleMemberBehaviorModuleData : public ModuleData
 {
 public:
-	std::string m_campDestroyedOwnerEvaEvent, m_campDestroyedAllyEvaEvent, m_campDestroyedAttackerEvaEvent; // +8, +0xC, +0x10
+	// +8, +0xC, +0x10; the defaults are the 1.06 constructor's Eva event ids 9, 10 and 8 (EvaEventStore::predefinedNames)
+	std::string m_campDestroyedOwnerEvaEvent = "CampDestroyed", m_campDestroyedAllyEvaEvent = "AllyCampDestroyed", m_campDestroyedAttackerEvaEvent = "EnemyCampDestroyed";
 	std::string m_underAttackAllyEvaEventIfKeep;
 	std::string m_underAttackEvaEventIfKeep; // BFME1
 	std::string m_beingBuiltSound;                                                                           // +0x14
@@ -378,6 +390,7 @@ public:
 	void onDamage(const DamageInfo &info) override;
 	void onBodyDamageStateChange(const DamageInfo *info, BodyDamageType oldState, BodyDamageType newState) override;
 	bool breached() const { return m_breached; }
+	const CastleMemberBehaviorModuleData &memberData() const { return *m_data; }
 
 private:
 	bool m_breached = false; // RW + 0x15

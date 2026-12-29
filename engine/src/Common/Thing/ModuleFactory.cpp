@@ -153,10 +153,11 @@ ModuleFactory::ModuleTemplate &ModuleFactory::mustFind(const std::string &name, 
 	return it->second;
 }
 
-void ModuleFactory::bindDataProc(const std::string &name, ModuleType type, NewModuleDataProc proc)
+void ModuleFactory::bindDataProc(const std::string &name, ModuleType type, NewModuleDataProc proc, BuildMultiIniFieldProc fields)
 {
 	ModuleTemplate &mt = mustFind(name, type);
 	mt.newModuleData = std::move(proc);
+	mt.buildFieldParse = fields;
 	mt.typed = true;
 }
 

@@ -15,6 +15,7 @@
 #include "GameLogic/BuildPlacement.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RebuildHoleModules.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/Map/TerrainLogic.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -514,7 +515,20 @@ int checkRequest(GameLogic &logic, const AIBuildRequest &req, Player &player)
 	// RW 0x97DAFC -> 9 (lane DECOMP-2; BFME2 decomp AIBuildableStructure.cpp AIBuildableStructure::rva00573B5E, tier A): a burning terrain cell near the site. The
 	// site +- 150 in steps of 15 (21 x 21 points from the slot 13 position), each point's cell floor((v + 0.5) * 0.1) of TheFireLogicSystem's grid (RW 0xDE46A8: + 0x70
 	// the columns, + 0x78 / + 0x7C the bounds, 20-byte cells whose word + 6 > 0 burns). That grid is the terrain fire system (FireLogicNugget, the weather's burn decay
-	// at + 0x98, the GPU_TERRAINFIRE particles: S-191), which this port does not have: no cell can burn, so the scan finds nothing (S-414)
+	// at + 0x98): FireLogicSystem
+	if (logic.fire().anyBurning())
+	{
+		for (int i = -10; i <= 10; ++i)
+		{
+			for (int k = -10; k <= 10; ++k)
+			{
+				if (logic.fire().isBurningAt(SimMath::addf32(site.x, (float)(i * 15)), SimMath::addf32(site.y, (float)(k * 15))))
+				{
+					return 9;
+				}
+			}
+		}
+	}
 	if (BuildPlacement::isLocationLegalToBuild(logic, site, *tt->getFinalOverride(), req.siteAngle(), kCheckLegalOptions, dozer, &player) != LBC_OK)
 	{
 		return 10;

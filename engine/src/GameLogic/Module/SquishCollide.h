@@ -66,6 +66,7 @@ struct CrushTemplateInfo
 	float crushZFactor = 1.0f;
 	float ramPower = 0.0f;
 	float ramZMult = 0.0f;
+	int deadCollideSize = 0; ///< DeadCollideSize (1.06 template + 0x5F5, SMALL from the constructor): how AODCrushCollide sees the unit (0 / 1 / 2)
 	std::string crushWeapon;
 	std::string crushRevengeWeapon;
 	std::vector<std::string> errors; ///< fields whose value does not read

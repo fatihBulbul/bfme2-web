@@ -29,6 +29,7 @@
 #include "GameLogic/WeaponSetToggle.h"
 #include "GameLogic/Module/GateModules.h"
 #include "GameLogic/Module/StancesBehavior.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/SimMath.h"
 #include "GameLogic/SkirmishAI/SkirmishAIManager.h"
 
@@ -421,6 +422,16 @@ bool LiveGame::load(const Options &options, std::string *error)
 	m_ai->attach();
 	// RW 0x62FDA6 (in 0x62F91A, called at 0x63157B): the pathfinder's map exists BEFORE the map's objects and the starting bases; every object that is placed registers its own
 	// footprint when it is placed (RW 0x62E192 for a map object, RW 0x629EC9 -> 0x6E85E9 for a base object; lane BUILD-1)
+	// TheFireLogicSystem reads its block before the map (BFME1's data has another fire system and no such file)
+	if (!isBfme1Data(m_fs))
+	{
+		FireLogicSystem::Settings fire;
+		if (!FireLogicSystem::load(m_fs, fire, error))
+		{
+			return false;
+		}
+		m_logic->fire().setSettings(fire);
+	}
 	m_ai->newMap(*m_pathTerrain);
 	// lane AUDIO-4: RW 0x62FD90 (in 0x62F91A, between load progress 0x13 and 0x14, before the map's objects): TheLargeGroupAudio is enabled with the current
 	// frame as its gate (RW 0x60D4D3): the joins made while the map's objects are created in this frame are dropped, the members notify at their first wake

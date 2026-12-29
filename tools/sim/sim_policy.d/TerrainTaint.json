@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GodotDevice/GodotGameWorldTaint.cpp",
+  "reason": "S-5261 the terrain's taint mask texture: visual only, reads the presented snapshot's copy of the taint and fire grids, never read back by the logic"
+ }
+]

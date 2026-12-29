@@ -29,6 +29,7 @@ const char kCastleObjects[] =
 	"    MaxHealthReallyDamaged = 25\n"
 	"  End\n"
 	"  Behavior = CastleMemberBehavior ModuleTag_CM\n"
+	"    CountsForEvaCastleBreached = Yes\n"
 	"  End\n"
 	"End\n"
 	"Object CPlot\n"
@@ -248,6 +249,64 @@ TEST_CASE("castle1: KeepDeathKillsEverything: the keep's death kills the members
 	CHECK((wall == nullptr || wall->isEffectivelyDead()));
 	const Object *h = f.byId(hallId);
 	CHECK((h == nullptr || h->isEffectivelyDead()));
+}
+
+TEST_CASE("castle1: the camp-destroyed event: who hit the members decides who hears what when the castle is given up (1.06 0x396F2C, 0x398E4A)")
+{
+	CastleFx f;
+	Object *c = f.castle("COutpost", "Alice", 1000.0f, 1000.0f);
+	f.frames(1);
+	CastleBehavior *b = f.cb(c);
+	Object *wall = f.byId(b->members()[0]);
+	Player *alice = f.alice(), *bob = f.players.findPlayerWithName("Bob");
+	const Coord3D *at = nullptr;
+	const auto hitBy = [&](const Player *who) {
+		DamageInfo d;
+		d.m_input.m_amount = 1.0f;
+		d.m_input.m_damageType = DAMAGE_UNRESISTABLE;
+		d.m_input.m_sourcePlayerMask = 1u << who->getPlayerIndex();
+		wall->attemptDamage(d);
+	};
+	// sold untouched, or damaged by its owner alone: nobody hears anything
+	CHECK(b->packingEvaEvent(alice, 25, at) == "");
+	hitBy(alice);
+	CHECK(b->lastHitBy().size() == 1);
+	CHECK(b->packingEvaEvent(alice, 25, at) == "");
+	CHECK(b->packingEvaEvent(bob, 25, at) == "");
+	// an enemy's hit: the owner and the attacker hear their events at the keep; the attacker only within the timeout, the owner however long ago
+	hitBy(bob);
+	const UnsignedInt hitFrame = f.logic->getFrame();
+	CHECK(b->lastHitBy().at(bob->getPlayerIndex()) == hitFrame);
+	CHECK(b->packingEvaEvent(alice, 25, at) == "CampDestroyed");
+	CHECK(at == f.byId(b->keepId())->getPosition());
+	CHECK(b->packingEvaEvent(bob, 25, at) == "EnemyCampDestroyed");
+	f.frames(25);
+	CHECK(b->packingEvaEvent(bob, 25, at) == "EnemyCampDestroyed");
+	f.frames(1);
+	CHECK(b->packingEvaEvent(bob, 25, at) == "");
+	CHECK(b->packingEvaEvent(alice, 25, at) == "CampDestroyed");
+	// giving the castle up forgets the hits (0x39A76A)
+	CastleFx::kill(f.byId(b->keepId()));
+	for (int i = 0; i < 3 && b->state() != CastleBehavior::STATE_ABANDONED; ++i)
+	{
+		f.frames(1);
+	}
+	REQUIRE(b->state() == CastleBehavior::STATE_ABANDONED);
+	CHECK(b->lastHitBy().empty());
+	CHECK(b->packingEvaEvent(alice, 25, at) == "");
+}
+
+TEST_CASE("castle1: only a breached member that counts for the castle breached event ends 'no member breached' (1.06 0x3974CE)")
+{
+	CastleFx f;
+	Object *c = f.castle("COutpost", "Alice", 1000.0f, 1000.0f);
+	f.frames(1);
+	CastleBehavior *b = f.cb(c);
+	CHECK(b->noMemberBreached());
+	CastleFx::kill(f.byId(b->members()[0])); // CWall does not count
+	CHECK(b->noMemberBreached());
+	CastleFx::kill(f.byId(b->keepId())); // CKeep does
+	CHECK_FALSE(b->noMemberBreached());
 }
 
 TEST_CASE("castle1: before the base check delay the castle does not look at its keep (RW 0x799ACC)")

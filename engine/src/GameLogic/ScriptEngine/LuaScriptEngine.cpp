@@ -90,7 +90,7 @@ bool LuaGameHost::hordeMembers(int, std::vector<int> *)
 }
 void LuaGameHost::enterEmotion(int, int, int) { unimplemented("Object emotion state (RW 0x68F37F)"); }
 void LuaGameHost::enterFearState(int, int, bool) { unimplemented("AI fear state command 0x2F (RW 0x73841C)"); }
-void LuaGameHost::enterRampageState(int) { unimplemented("rampage state (RW 0x738A24: module +0x98, AI command 0x3A)"); }
+void LuaGameHost::enterRampageState(int) { unimplemented("rampage state (BFME2 1.06 0x33712B: AI command 0x3A)"); }
 bool LuaGameHost::playObjectSound(int, const std::string &, std::uint32_t *)
 {
 	unimplemented("TheAudio object sound (RW 0x736FCD: vtable +0x12C / +0x64)");

@@ -43,8 +43,8 @@
 // RW 0x4E9E4E, refuses a tree that is not upright, which the toppled flag already filters, or one that morphs, which the port's trees never do); the client
 // id is the map object's index + 1 (the classified drawable both sides share); the slot 0x4C / 0x48 / 0x58 / 0x7C calls are client events only
 // (TerrainTrees::events), not simulation; the CRITTER_EMITTER objects use the partition's centre distance in 2D (FROM_CENTER_2D). Lane TREES1 (stop S-5260):
-// slot 0x6C's shrub push aside is not sent (the client's shrubs do not bend), and the fire grid (TheFireLogicSystem: burning cells take a tree's lumber,
-// RW 0x6886E0 -> 0x67F4C2) is not ported.
+// slot 0x6C's shrub push aside is not sent (the client's shrubs do not bend), and the burning cells of
+// TheFireLogicSystem take a tree's lumber (RW 0x6886E0 -> 0x67F4C2; BFME2 1.06 0x27F09F).
 
 #pragma once
 
@@ -120,6 +120,8 @@ public:
 	void toppleTree(Record &tree, const Coord3D &from, const Object *source);
 	// RW 0x67D6E1: the supply boxes taken
 	int harvestTree(Record &tree, int amount);
+	// BFME2 1.06 0x27F09F: TheFireLogicSystem's harvest by the tree's id (`record`: its index in the list)
+	void burnTree(std::uint32_t clientId, int record, int amount);
 	// lane TREES1: RW 0x6858BE, an object entered a new cell (Object's RW 0x69264D gate): a crusher topples the trees under it; the number toppled
 	int unitMoved(const Object &obj);
 	// lane TREES1: RW 0x6854FD: the trees whose cylinder (20 high, radius 7) the geometry (its bounding circle `circle`) at `position` / `angle` touches are
@@ -130,7 +132,7 @@ public:
 	int removeTreesForConstruction(const Coord3D &position, const std::vector<ObjectGeometry::Shape> &shapes, float angle);
 	// lane TAINTAREA-1: RW 0x67F63F (BFME2 Rva0027F1DDRetire.cpp, tier A), the radius clear's trees: every record with a client id whose 2D distance
 	// from `position` (x87 sqrt of the SSE deltas, RW 0x405482) is at most `radius` is cleared at once (TheTerrainVisual slot 0x58: REMOVE_NOW); the
-	// number retired. The fire grid's removal of the tree (TheFireLogicSystem RW 0x686B2E) is not ported (S-5260)
+	// number retired; the tree leaves the fire grid (TheFireLogicSystem RW 0x686B2E)
 	int retireTreesInRadius(const Coord3D &position, float radius);
 
 	// TerrainLogic + 0x1918, the topple speed the client is given (Devastation sets it around its loop)

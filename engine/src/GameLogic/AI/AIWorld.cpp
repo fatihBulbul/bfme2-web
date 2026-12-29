@@ -2,6 +2,7 @@
 // See GameLogic/AI/AIWorld.h for the sources and what is inference.
 
 #include "GameLogic/AI/AIGarrisonStates.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/AI/AIWorld.h"
 #include "GameLogic/Object/ObjectGeometry.h"
 #include "GameLogic/Module/PortalModules.h"
@@ -942,6 +943,7 @@ void AIWorld::detach()
 	m_logic.installPhaseWork("partitionAndCollision", std::function<void()>());
 	if (m_logic.aiWorld() == this)
 	{
+		m_logic.fire().reset(); // its grid reads the terrain given to newMap
 		m_logic.setAIWorld(nullptr);
 	}
 	// the world hooks stay installed in the logic (they are append only) but do nothing once detached
@@ -1051,6 +1053,8 @@ void AIWorld::newMap(const PathfindTerrain &terrain)
 	m_pathfinder->newMap(terrain, &structures);
 	m_pathfinder->setUberLimits(m_logic.uber()); // lane PATHPERF-4
 	m_mapReady = m_pathfinder->isMapReady();
+	m_pathfinder->setFireLogic(&m_logic.fire());
+	m_logic.fire().newMap(terrain, m_env->macros); // TheFireLogicSystem's grid (BFME2 1.06 0x287015)
 }
 
 // ---- objects ----------------------------------------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@
 #include "GodotDevice/GodotW3DMaterial.h"
 #include "GameClient/FXLightCull.h"
 #include "GameClient/ParticleTexture.h"
+#include "GameClient/ScorchMesh.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
 #include "Libraries/WWVegas/WW3D2/fxshadergen.h"
 
@@ -426,45 +427,52 @@ void FXPlayer::updateClientEffects()
 			m_scorchNode->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
 			m_decalRoot->add_child(m_scorchNode);
 		}
-		const int kCells = 4; // 4 x 4 cells per scorch: the retail grid's 10-unit cells are finer; 4 keeps 500 scorches at 12.5k vertices
+		// the retail grid over the map's own cells (GameClient/ScorchMesh.h); the effect viewer's flat ground has no map and gets one quad per mark
 		PackedVector3Array verts;
 		PackedVector2Array uvs;
 		PackedColorArray colors;
 		PackedInt32Array indices;
-		for (const ScorchFx &s : scorches.entries())
+		const FXPlaybackWorld *world = m_playback->world();
+		if (const WorldHeightMap *map = world ? world->scorchMap() : nullptr)
 		{
-			if (!(s.radius > 0.0f))
+			ScorchMesh built;
+			built.build(scorches.entries(), *map);
+			std::uint8_t shade[3];
+			world->scorchShade(shade);
+			const Color color((float)shade[0] / 255.0f, (float)shade[1] / 255.0f, (float)shade[2] / 255.0f, 1.0f);
+			verts.resize((int64_t)built.vertices.size());
+			uvs.resize((int64_t)built.vertices.size());
+			colors.resize((int64_t)built.vertices.size());
+			colors.fill(color);
+			Vector3 *outVerts = verts.ptrw();
+			Vector2 *outUvs = uvs.ptrw();
+			for (size_t i = 0; i < built.vertices.size(); ++i)
 			{
-				continue;
+				const ScorchMesh::Vertex &v = built.vertices[i];
+				outVerts[i] = toGodotSpace(Coord3D{ v.x, v.y, v.z });
+				outUvs[i] = Vector2(v.u, v.v);
 			}
-			const int type = s.type < 0 || s.type >= 9 ? 0 : s.type; // DONOR BFME2 0x678BB: a type outside 0 .. 8 draws SCORCH_1
-			const float u0 = (float)(type % 3) / 3.0f;
-			const float v0 = (float)(type / 3) / 3.0f;
-			const int32_t base = (int32_t)verts.size();
-			for (int j = 0; j <= kCells; ++j)
+			indices.resize((int64_t)built.indices.size());
+			std::copy(built.indices.begin(), built.indices.end(), indices.ptrw());
+		}
+		else
+		{
+			for (const ScorchFx &s : scorches.entries())
 			{
-				for (int i = 0; i <= kCells; ++i)
+				const int type = s.type < 0 || s.type >= 9 ? 0 : s.type;
+				const int32_t base = (int32_t)verts.size();
+				for (int k = 0; k < 4; ++k)
 				{
-					const float fx = (float)i / (float)kCells;
-					const float fy = (float)j / (float)kCells;
+					const float fx = (float)(k & 1), fy = (float)(k >> 1);
 					const float x = s.position.x + (fx * 2.0f - 1.0f) * s.radius;
 					const float y = s.position.y + (fy * 2.0f - 1.0f) * s.radius;
-					const float z = m_playback->groundHeight(x, y) + 1.0f; // DONOR BFME2 0x678BB: the scorch sits one unit above the terrain
-					verts.push_back(toGodotSpace(Coord3D{ x, y, z }));
-					uvs.push_back(Vector2(u0 + fx / 3.0f, v0 + fy / 3.0f));
+					verts.push_back(toGodotSpace(Coord3D{ x, y, m_playback->groundHeight(x, y) + 1.0f }));
+					uvs.push_back(Vector2(((float)(type % 3) + fx) / 3.0f, ((float)(type / 3) + fy) / 3.0f));
 					colors.push_back(Color(1, 1, 1, 1));
 				}
-			}
-			for (int j = 0; j < kCells; ++j)
-			{
-				for (int i = 0; i < kCells; ++i)
+				for (int32_t k : { 0, 1, 2, 1, 3, 2 })
 				{
-					const int32_t a = base + j * (kCells + 1) + i;
-					const int32_t b = a + 1;
-					const int32_t c = a + (kCells + 1);
-					const int32_t d = c + 1;
-					indices.push_back(a); indices.push_back(b); indices.push_back(c);
-					indices.push_back(b); indices.push_back(d); indices.push_back(c);
+					indices.push_back(base + k);
 				}
 			}
 		}

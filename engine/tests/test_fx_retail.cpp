@@ -116,7 +116,7 @@ TEST_CASE("FX retail: every particle system template runs for 10 s without a non
 	std::printf("[fx retail] %zu systems x 300 steps in %.0f ms; %zu produced particles; %zu of %zu finite systems ended within 10 s; peak sum %zu\n", systems,
 		ms, withParticles, finiteEnded, finiteTotal, totalParticlesSeen);
 	CHECK(systems == fx.particleTemplates().templateCount());
-	CHECK(withParticles > systems * 8 / 10); // most templates emit; GPU terrain fire (S-191) and event-only systems may not
+	CHECK(withParticles > systems * 8 / 10); // most templates emit; terrain fire (nothing burns here) and event-only systems may not
 }
 
 TEST_CASE("FX retail: every FXList plays at a position and on a dummy object")

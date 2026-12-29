@@ -243,7 +243,7 @@ TEST_CASE("mp3 net retail: 4 players finish a skirmish with every frame's hash i
 		return;
 	}
 	const int kFrames = 500;
-	const std::string common = std::string("--map \"maps/map mp fall back 4p/map mp fall back 4p.map\" --seed 32 --script --crc-interval 100 --run-ahead 2 ")
+	const std::string common = std::string("--map \"") + retailtest::peerFourPlayerMap() + "\" --seed 32 --script --crc-interval 100 --run-ahead 2 "
 		+ kFaults + " --frames " + std::to_string(kFrames);
 	const std::string slots = "--slot human,FactionMen,0,0 --slot human,FactionElves,1,0 --slot human,FactionIsengard,2,1 --slot human,FactionAngmar,3,1";
 	Run r = runPeers("faults4", 2, common, { slots, "", "", "" });
@@ -265,7 +265,7 @@ TEST_CASE("mp3 net retail: a 3 s blackout of one of 4 peers under the faults bri
 	}
 	const int kFrames = 500;
 	// NetworkDisconnectTime 1 s for the test (RotWK 2.01's GameData: 15 s, where a 3 s blackout only holds the game)
-	const std::string common = std::string("--map \"maps/map mp fall back 4p/map mp fall back 4p.map\" --seed 33 --script --crc-interval 100 --run-ahead 2 ")
+	const std::string common = std::string("--map \"") + retailtest::peerFourPlayerMap() + "\" --seed 33 --script --crc-interval 100 --run-ahead 2 "
 		+ kFaults + " --disconnect-ms 1000 --frames " + std::to_string(kFrames);
 	const std::string slots = "--slot human,FactionDwarves,0,0 --slot human,FactionWild,1,0 --slot human,FactionMordor,2,1 --slot human,FactionMen,3,1";
 	Run r = runPeers("blackout", 3, common, { slots, "", "--blackout-at 200:3000", "" });
@@ -298,7 +298,7 @@ TEST_CASE("mp3 net retail: a player exits mid-game under the faults (MSG_SELF_DE
 		return;
 	}
 	const int kFrames = 600;
-	const std::string common = std::string("--map \"maps/map mp fall back 4p/map mp fall back 4p.map\" --seed 34 --script --crc-interval 100 --run-ahead 2 ")
+	const std::string common = std::string("--map \"") + retailtest::peerFourPlayerMap() + "\" --seed 34 --script --crc-interval 100 --run-ahead 2 "
 		+ kFaults + " --frames " + std::to_string(kFrames);
 	// slots 1 and 2 are taken by the joiners in join order; both are on team 0 with the host, so the leaver always has living human allies (the first
 	// mutual ally in player list order gets the assets, RW 0x77CA3D)
@@ -355,7 +355,7 @@ TEST_CASE("mp3 net retail: the host (the packet router) exits mid-game under the
 		return;
 	}
 	const int kFrames = 600;
-	const std::string common = std::string("--map \"maps/map mp fall back 4p/map mp fall back 4p.map\" --seed 35 --script --crc-interval 100 --run-ahead 2 ")
+	const std::string common = std::string("--map \"") + retailtest::peerFourPlayerMap() + "\" --seed 35 --script --crc-interval 100 --run-ahead 2 "
 		+ kFaults + " --frames " + std::to_string(kFrames);
 	const std::string slots = "--slot human,FactionIsengard,0,0 --slot human,FactionAngmar,1,0 --slot human,FactionWild,2,0 --slot medium,FactionElves,3,1";
 	Run r = runPeers("hostexit", 5, common, { slots + " --quit-at 250", "", "" });

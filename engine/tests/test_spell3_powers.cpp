@@ -31,6 +31,8 @@
 #include "GameLogic/Module/SpecialPowerModules.h"
 #include "GameLogic/Module/SpellBookPowers.h"
 #include "GameLogic/Module/SpellEffectModules.h"
+#include "GameLogic/Module/UnleashSpecialPower.h"
+#include "GameLogic/Object/Contain/AODHordeContain.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/SpellCommands.h"
 #include "GameLogic/System/InvisibilityManager.h"
@@ -645,7 +647,7 @@ TEST_CASE("SPELL-3 retail: area damage: Earthquake makes its six ground pieces, 
 	CHECK(after < before);
 }
 
-TEST_CASE("SPELL-3 retail: Dragon Strike (S-931): the map-edge strafe run is not ported; the cast takes its recharge, makes nothing and notes the stop")
+TEST_CASE("SPELL-3 retail: Dragon Strike: the dragon comes in from the map edge, burns the area on its way over it, flies on to the edge and fades there")
 {
 	OPENBFME_REQUIRE_START(shared);
 	auto ctx = shared->world->enterContext();
@@ -653,17 +655,69 @@ TEST_CASE("SPELL-3 retail: Dragon Strike (S-931): the map-edge strafe run is not
 	const SpecialPowerTemplate *strike = g.grant("SpellBookDragonStrike");
 	const OCLSpecialPower *ocl = oclOf(g, strike);
 	REQUIRE(ocl);
-	const unsigned long long before = ocl->unportedEffects();
-	g.castAt(strike, Coord3D{ 3000.0f, 3000.0f, 0.0f });
-	CHECK(ocl->created().empty());
-	CHECK(ocl->unportedEffects() == before + 1u);
-	CHECK(ocl->getPercentReady() < 1.0f); // the recharge started
-	bool noted = false;
-	for (const std::string &l : g.logic->report().stops)
+	const Coord3D where{ 3000.0f, 3000.0f, 0.0f };
+	std::vector<ObjectID> foes;
+	for (int i = 0; i < 9; ++i)
 	{
-		noted = noted || l.rfind("[S-931]", 0) == 0;
+		foes.push_back(g.place("MordorSlaughterHouse", 1, where.x - 120.0f + 120.0f * (float)(i % 3), where.y - 120.0f + 120.0f * (float)(i / 3))->getID());
 	}
-	CHECK(noted);
+	auto health = [&]() {
+		float h = 0.0f;
+		for (ObjectID id : foes)
+		{
+			Object *o = g.logic->findObjectByID(id);
+			h += o && !o->isEffectivelyDead() ? o->getBodyModule()->getHealth() : 0.0f;
+		}
+		return h;
+	};
+	const float before = health();
+	const unsigned long long unported = ocl->unportedEffects();
+	g.castAt(strike, where);
+	REQUIRE(ocl->created().size() == 1u); // OCL_SpellBookDragonStrike: one SpellBookDragonStrikeDragon
+	CHECK(ocl->unportedEffects() == unported);
+	CHECK(ocl->getPercentReady() < 1.0f); // the recharge started
+	const ObjectID id = ocl->created().front();
+	Object *dragon = g.logic->findObjectByID(id);
+	REQUIRE(dragon);
+	CHECK(dragon->getTemplate()->getName() == "SpellBookDragonStrikeDragon");
+	auto distance = [&](const Object &o) { return std::hypot(o.getPosition()->x - where.x, o.getPosition()->y - where.y); };
+	const float start = distance(*dragon);
+	const Coord3D from = *dragon->getPosition();
+	float nearest = start, last = start, hitAt = -1.0f;
+	int frames = 0, dead = -1;
+	for (; frames < 1500; ++frames)
+	{
+		g.logic->runLogicFrame();
+		dragon = g.logic->findObjectByID(id);
+		if (!dragon)
+		{
+			break;
+		}
+		if (dead < 0 && dragon->isEffectivelyDead())
+		{
+			dead = frames;
+		}
+		last = distance(*dragon);
+		nearest = last < nearest ? last : nearest;
+		if (hitAt < 0.0f && health() < before)
+		{
+			hitAt = last;
+		}
+	}
+	const float after = health();
+	MESSAGE("dragon strike: from (" << from.x << ", " << from.y << ") " << start << " away, nearest " << nearest << ", first hit at " << hitAt << ", enemy health " << before
+									<< " -> " << after << ", dead at frame " << dead << ", gone at " << frames << ", last " << last);
+	CHECK(nearest < 50.0f);
+	CHECK(hitAt >= 0.0f);
+	CHECK(hitAt < 230.0f); // StrafeAreaRadius 180 + Slope 50: no fire before that
+	CHECK(after < before);
+	CHECK(dead > 0);
+	CHECK(last > 180.0f); // it left the area before it faded
+	CHECK(frames < 1500);
+	for (const std::string &e : g.logic->report().errors)
+	{
+		CHECK_MESSAGE(e.find("on a map without boundaries") != std::string::npos, e); // this scene has no map extent: the two edge points say so
+	}
 }
 
 TEST_CASE("SPELL-3 retail (review r1): a camouflaged unit loses its cover when Devastation fells its grove (the stealth tree query reads the live tree list)")
@@ -769,4 +823,226 @@ TEST_CASE("SPELL-3 retail: granting Scavenger science alone does not execute the
 	}
 	CHECK_FALSE(sp->active());
 	CHECK(sp->triggers() == 0u);
+}
+
+// BFME2 1.06 0x4BC0B8 / 0x47B690 / 0x47A77E / 0x47A895: AODHordeContain, AODCrushCollide
+TEST_CASE("SPELL-3 retail: Army of the Dead: six hordes of sixteen swing around their slots, run through the enemy they touch, climb over a mumakil and leave in time")
+{
+	OPENBFME_REQUIRE_START(shared);
+	auto ctx = shared->world->enterContext();
+	std::vector<std::uint32_t> hashes[2];
+	for (int run = 0; run < 2; ++run)
+	{
+		Spell3Game g(*shared, "FactionMen", "MenFortressCitadel");
+		const SpecialPowerTemplate *army = g.grant("SpellBookArmyoftheDead");
+		const Coord3D where{ 3000.0f, 3000.0f, 0.0f };
+		g.castAt(army, where);
+		for (int f = 0; f < 80; ++f)
+		{
+			g.logic->runLogicFrame();
+			hashes[run].push_back(g.logic->computeStateHash());
+		}
+		std::vector<Object *> hordes = g.objectsOf("RohanOathbreakerHordeSmall");
+		REQUIRE(hordes.size() == 6u);
+		size_t soldiers = 0;
+		std::vector<ObjectID> ids;
+		for (Object *h : hordes)
+		{
+			ids.push_back(h->getID());
+			const auto *contain = dynamic_cast<const AODHordeContain *>(h->findModule("AODHordeContain"));
+			REQUIRE(contain);
+			CHECK(contain->getContainCount() == 16u); // OATHBREAKER_SMALL_HORDE_SIZE
+			CHECK(contain->rowCount() == 4);          // the slots' X: 10, -10, -30, -50
+			soldiers += contain->getContainCount();
+		}
+		CHECK(soldiers == 96u);
+		// standing: the soldiers still swing (StillAmplitude 0.10) while the horde object stands
+		Object *first = *dynamic_cast<const AODHordeContain *>(hordes[0]->findModule("AODHordeContain"))->getContainedItemsList()->begin();
+		const Coord3D hordeAt = *hordes[0]->getPosition();
+		const Coord3D soldierAt = *first->getPosition();
+		for (int f = 0; f < 5; ++f)
+		{
+			g.logic->runLogicFrame();
+			hashes[run].push_back(g.logic->computeStateHash());
+		}
+		const float hordeMoved = std::hypot(hordes[0]->getPosition()->x - hordeAt.x, hordes[0]->getPosition()->y - hordeAt.y);
+		const float swung = std::hypot(first->getPosition()->x - soldierAt.x, first->getPosition()->y - soldierAt.y);
+		// marching through the enemy
+		for (int i = 0; i < 4; ++i)
+		{
+			g.place("MordorFighterHorde", 1, where.x + 500.0f, where.y - 150.0f + 100.0f * (float)i);
+		}
+		const ObjectID mumakil = g.place("MordorMumakil", 1, where.x + 700.0f, where.y)->getID();
+		const size_t orcs = g.objectsOf("MordorFighter").size();
+		REQUIRE(orcs > 0u);
+		const float mumakilBefore = g.health({ g.logic->findObjectByID(mumakil) });
+		for (ObjectID id : ids)
+		{
+			Object *h = g.logic->findObjectByID(id);
+			REQUIRE(h);
+			h->getAIUpdateInterface()->aiMoveToPosition(Coord3D{ where.x + 900.0f, h->getPosition()->y, 0.0f }, CMD_FROM_AI);
+		}
+		bool tracked = false;
+		float farthest = 0.0f, highest = 0.0f;
+		int gone = -1, frame = 0;
+		for (; frame < 900 && gone < 0; ++frame)
+		{
+			g.logic->runLogicFrame();
+			if (frame < 300)
+			{
+				hashes[run].push_back(g.logic->computeStateHash());
+			}
+			size_t left = 0;
+			for (ObjectID id : ids)
+			{
+				Object *h = g.logic->findObjectByID(id);
+				if (!h || h->isEffectivelyDead())
+				{
+					continue;
+				}
+				++left;
+				const auto *contain = dynamic_cast<const AODHordeContain *>(h->findModule("AODHordeContain"));
+				tracked = tracked || contain->trackedUnit() != INVALID_ID;
+				for (const Object *m : *contain->getContainedItemsList())
+				{
+					farthest = std::max(farthest, std::hypot(m->getPosition()->x - h->getPosition()->x, m->getPosition()->y - h->getPosition()->y));
+					highest = std::max(highest, m->getPosition()->z);
+				}
+			}
+			gone = left == 0 ? frame : -1;
+		}
+		size_t orcsLeft = 0;
+		for (Object *o : g.objectsOf("MordorFighter"))
+		{
+			orcsLeft += o->isEffectivelyDead() ? 0u : 1u;
+		}
+		Object *beast = g.logic->findObjectByID(mumakil);
+		const float mumakilAfter = beast ? g.health({ beast }) : 0.0f;
+		MESSAGE("army of the dead: standing horde moved " << hordeMoved << ", its soldier " << swung << "; orcs " << orcs << " -> " << orcsLeft << ", mumakil " << mumakilBefore
+														  << " -> " << mumakilAfter << ", tracked " << tracked << ", farthest soldier " << farthest << ", highest "
+														  << highest << ", hordes gone " << gone << " frames after the march began");
+		CHECK(hordeMoved < 1.0f);
+		CHECK(swung > 0.1f);
+		CHECK(orcsLeft < orcs);
+		CHECK(mumakilAfter < mumakilBefore);
+		CHECK(tracked);
+		CHECK(highest > 10.0f);
+		CHECK(farthest < 400.0f);
+		CHECK(gone > 0);
+		for (const std::string &e : g.logic->report().errors)
+		{
+			CHECK_MESSAGE(e.find("on a map without boundaries") != std::string::npos, e);
+		}
+	}
+	CHECK(hashes[0] == hashes[1]);
+}
+
+namespace
+{
+// the player's press of a command button without a target
+void press(Spell3Game &g, Object &source, const SpecialPowerTemplate *t)
+{
+	GameMessage m(MSG_DO_SPECIAL_POWER, g.player(0)->getPlayerIndex());
+	m.appendIntegerArgument((int)t->getID());
+	m.appendIntegerArgument(0);
+	m.appendObjectIDArgument(source.getID());
+	g.dispatch->dispatch(m);
+}
+} // namespace
+
+TEST_CASE("MODULES-106 retail: Isengard's Warg Sentry releases its warg: the slave leaves its leash and hunts, once (UnleashSpecialPower)")
+{
+	OPENBFME_REQUIRE_START(shared);
+	auto ctx = shared->world->enterContext();
+	std::uint32_t hashes[2] = { 0, 1 };
+	for (int run = 0; run < 2; ++run)
+	{
+		Spell3Game g(*shared, "FactionIsengard", "IsengardFortressCitadel");
+		Object *sentry = g.place("IsengardWargSentry", 0, 2000.0f, 2000.0f);
+		sentry->friend_onBuildComplete();
+		const SpecialPowerTemplate *power = g.grant("SpecialAbilityUnleash");
+		auto *unleash = dynamic_cast<UnleashSpecialPower *>(sentry->findModule("UnleashSpecialPower"));
+		REQUIRE(unleash);
+		CHECK_FALSE(unleash->allowsSpecialPowerUse()); // no warg yet
+		for (int f = 0; f < 40; ++f)
+		{
+			g.logic->runLogicFrame();
+		}
+		std::vector<Object *> wargs = g.objectsOf("WargSentry");
+		REQUIRE(wargs.size() == 1u);
+		Object *warg = wargs[0];
+		const ObjectID wargId = warg->getID();
+		Object *foe = g.place("MordorFighterHorde", 1, 2700.0f, 2000.0f); // farther than LeashRange 250 and the warg's own acquiring
+		(void)foe;
+		CHECK(unleash->allowsSpecialPowerUse());
+		for (int f = 0; f < 50; ++f)
+		{
+			g.logic->runLogicFrame();
+		}
+		const float held = std::hypot(warg->getPosition()->x - 2000.0f, warg->getPosition()->y - 2000.0f);
+		CHECK(held < 250.0f);
+		press(g, *sentry, power);
+		for (int f = 0; f < 3; ++f)
+		{
+			g.logic->runLogicFrame();
+		}
+		CHECK_FALSE(unleash->allowsSpecialPowerUse()); // released: the button is off
+		float farthest = 0.0f;
+		for (int f = 0; f < 120 && g.logic->findObjectByID(wargId); ++f)
+		{
+			g.logic->runLogicFrame();
+			if (const Object *w = g.logic->findObjectByID(wargId))
+			{
+				farthest = std::max(farthest, std::hypot(w->getPosition()->x - 2000.0f, w->getPosition()->y - 2000.0f));
+			}
+		}
+		CHECK(farthest > 400.0f);
+		hashes[run] = g.logic->computeStateHash();
+		MESSAGE("the warg held at " << held << ", hunted to " << farthest);
+	}
+	CHECK(hashes[0] == hashes[1]);
+}
+
+TEST_CASE("MODULES-106 retail: the Signal Fire shortens the spell book's recharge by its count's percentage (SpellRechargeModifierUpgrade)")
+{
+	OPENBFME_REQUIRE_START(shared);
+	auto ctx = shared->world->enterContext();
+	Spell3Game g(*shared, "FactionMen", "MenFortressCitadel");
+	const SpecialPowerTemplate *power = g.grant("SpellBookHeal"); // WATER_OK RESPECT_RECHARGE_TIME_DISCOUNT
+	auto *module = dynamic_cast<SpecialPowerModule *>(SpecialPowerModules::findModule(*g.book, power));
+	REQUIRE(module);
+	const PlayerScience &science = g.player(0)->science();
+	auto recharge = [&]() {
+		module->startPowerRecharge(1.0f);
+		return module->getReadyFrame() - g.logic->getFrame();
+	};
+	const unsigned full = recharge();
+	REQUIRE(full == power->getReloadTime());
+	// signalfire.ini: Percentage = -25%, -35%, -50%; StartsActive = Yes
+	const float kModifiers[4] = { -0.25f, -0.35f, -0.5f, -0.5f };
+	std::vector<Object *> fires;
+	for (int i = 0; i < 4; ++i)
+	{
+		Object *fire = g.place("SignalFire", 0, 2000.0f + 200.0f * (float)i, 2000.0f);
+		CHECK(science.rechargeModifierCount() == i); // not before the building stands
+		fire->friend_onBuildComplete();
+		fires.push_back(fire);
+		CHECK(science.rechargeModifierCount() == i + 1);
+		CHECK(science.rechargeDiscount() == doctest::Approx(kModifiers[i]));
+		CHECK(std::abs((double)recharge() - (double)full * (1.0 + kModifiers[i])) <= 1.0);
+	}
+	CHECK(g.player(1)->science().rechargeModifierCount() == 0);
+	// captured: the count moves with the building
+	fires[3]->setTeam(g.player(1)->getDefaultTeam());
+	CHECK(science.rechargeModifierCount() == 3);
+	CHECK(g.player(1)->science().rechargeModifierCount() == 1);
+	CHECK(g.player(1)->science().rechargeDiscount() == doctest::Approx(-0.25f));
+	// destroyed: 0x4B5E46; with none left the modifier stays at the first percentage, as in the original
+	for (int left = 2; left >= 0; --left)
+	{
+		g.logic->destroyObject(fires[(size_t)left]);
+		g.logic->runLogicFrame();
+		CHECK(science.rechargeModifierCount() == left);
+		CHECK(science.rechargeDiscount() == doctest::Approx(kModifiers[std::max(0, left - 1)]));
+	}
 }

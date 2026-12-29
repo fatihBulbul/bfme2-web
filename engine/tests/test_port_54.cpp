@@ -244,6 +244,7 @@ GameData
  MaxCellsAdjustToMeleeDestination = 100
  MaxCellsFindMeleeEngagementLocation = 100
  MaxCellsAdjustToPossibleDestination = 100
+ MaxCellsAdjustToNearestValidCell = 100
  MaxCellsToExamineTowardsGoal = 100
  MovementPenaltyDamageState = DAMAGED
 End
@@ -316,6 +317,7 @@ struct HudFixture
    { "Data\\INI\\GameData.ini", kGameData }, { "Data\\INI\\Default\\AIData.ini", kAIData },
    { "Data\\INI\\Multiplayer.ini", kMultiplayer },
    { "Data\\INI\\InGameUI.ini", "InGameUI\n SelectNearestBuilderCycleTimeOut = 1000\nEnd\n" },
+   { "Data\\INI\\FireLogicSystem.ini", "FireLogicSystem\n MaxCellsBurning = 1000\nEnd\n" },
    { "Data\\Scripts\\Scripts.lua", "-- no scripts\n" }, { "Data\\Scripts\\ScriptEvents.xml", "<SageLuaScriptSection>\n</SageLuaScriptSection>\n" } });
   REQUIRE_MESSAGE(world.load(&error), error);
   LiveGame::Options opts; opts.mapName = "synthetic"; opts.mapScripts = 0;

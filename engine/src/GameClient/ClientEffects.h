@@ -64,7 +64,8 @@ public:
 	void clear();
 
 private:
-	std::vector<ScorchFx> m_entries; // insertion order, oldest first
+	std::vector<ScorchFx> m_entries; // by slot: insertion order until the buffer is full, then a ring
+	int m_ringHead = 0;              // m_scorchRingHead: the slot the next mark of a full buffer takes
 	std::uint64_t m_version = 0, m_additions = 0, m_duplicates = 0, m_evictions = 0;
 };
 

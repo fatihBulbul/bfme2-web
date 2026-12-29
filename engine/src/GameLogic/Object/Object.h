@@ -219,6 +219,9 @@ public:
 	// (RW 0x698E7D) with no source (+ 0x08 = 0), the caller's damage and death types and the body's maximum health (vslot 0x1C) as the amount. Every RotWK caller
 	// passes damage type 8 (UNRESISTABLE) except one module destructor (RW 0x887A18: DEFAULT, death 0xD) that is not ported
 	void kill(DamageType damageType, int deathType);
+	// BFME2 1.06 0x298893 (RW 0x699282): the last damager scores the kill; an object with a run-off-map module leaves its horde and flees (true), any other
+	// one dies (false). GameLogic/AI/AIRampageStates.cpp
+	bool runOffMapOrDie();
 	// RW 0x6955BC Object::scoreTheKill(victim, scoreType): the kill credit walks up PASS_EXPERIENCE_TO_PRODUCER producers, scores each victim once, pays the bounty
 	// (Economy::awardBounty), gives the victim's player its own-guys-die skill points and the killer (or its contained / container objects) the experience
 	void scoreTheKill(Object &victim, int scoreType = 1);

@@ -261,7 +261,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 129 | CastleUpgrade | Behavior | 11 | 24 | ported |
 | 130 | ClickReactionBehavior | Behavior | 11 | 6 | ported |
 | 131 | GiantBirdAIUpdate | Behavior | 11 | 5 | ported (lane FLY-1) |
-| 132 | RunOffMapBehavior | Behavior | 11 | 11 | missing |
+| 132 | RunOffMapBehavior | Behavior | 11 | 11 | ported |
 | 133 | SiegeDeployHordeSpecialPower | Behavior | 11 | 7 | ported |
 | 134 | TerrainResourceClientBehavior | ClientBehavior | 11 | 8 | missing |
 | 135 | BuildableHeroListUpgrade | Behavior | 10 | 2 | ported |
@@ -282,7 +282,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 150 | FellBeastSwoopPower | Behavior | 6 | 2 | ported |
 | 151 | FloodUpdate | Behavior | 6 | 6 | ported |
 | 152 | HeroDie | Behavior | 6 | 3 | ported |
-| 153 | OathbreakersFadeAwayBehavior | Behavior | 6 | 4 | missing |
+| 153 | OathbreakersFadeAwayBehavior | Behavior | 6 | 4 | ported |
 | 154 | RepairSpecialPower | Behavior | 6 | 3 | ported |
 | 155 | TunnelContain | Behavior | 6 | 4 | ported |
 | 156 | W3DTornadoDraw | Draw | 6 | 6 | missing |
@@ -291,7 +291,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 159 | DarknessSpecialPower | Behavior | 5 | 1 | ported |
 | 160 | DevastateSpecialPower | Behavior | 5 | 1 | ported |
 | 161 | ElvenWoodSpecialPower | Behavior | 5 | 1 | ported |
-| 162 | FlingPassengerSpecialAbilityUpdate | Behavior | 5 | 3 | missing |
+| 162 | FlingPassengerSpecialAbilityUpdate | Behavior | 5 | 3 | ported |
 | 163 | FreezingRainSpecialPower | Behavior | 5 | 1 | ported |
 | 164 | HordeDispatchSpecialPower | Behavior | 5 | 2 | ported |
 | 165 | HordeTransportContainDamage | Behavior | 5 | 1 | missing |
@@ -302,7 +302,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 170 | StructureToppleUpdate | Behavior | 5 | 5 | ported |
 | 171 | TaintSpecialPower | Behavior | 5 | 2 | ported |
 | 172 | UpgradeDie | Behavior | 5 | 5 | ported |
-| 173 | AODCrushCollide | Behavior | 4 | 2 | missing |
+| 173 | AODCrushCollide | Behavior | 4 | 2 | ported |
 | 174 | AnnounceBirthAndDeathBehavior | Behavior | 4 | 2 | missing |
 | 175 | ClearanceTestingSlowDeathBehavior | Behavior | 4 | 12 | ported |
 | 176 | LockWeaponCreate | Behavior | 4 | 2 | ported |
@@ -321,11 +321,11 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 189 | GateProxyBehavior | Behavior | 3 | 3 | missing |
 | 190 | LaserUpdate | ClientUpdate | 3 | 3 | missing |
 | 191 | OCLUpdate | Behavior | 3 | 3 | missing |
-| 192 | OilSpillUpdate | Behavior | 3 | 3 | missing |
+| 192 | OilSpillUpdate | Behavior | 3 | 3 | ported |
 | 193 | PillageModule | Behavior | 3 | 2 | ported |
 | 194 | ToppleUpdate | Behavior | 3 | 3 | missing |
 | 195 | W3DLaserDraw | Draw | 3 | 3 | missing |
-| 196 | AODHordeContain | Behavior | 2 | 2 | missing |
+| 196 | AODHordeContain | Behavior | 2 | 2 | ported |
 | 197 | AllowBannerSpawnUpgrade | Behavior | 2 | 2 | ported |
 | 198 | CivilianSpawnCollide | Behavior | 2 | 2 | missing |
 | 199 | DeflectSpecialPower | Behavior | 2 | 1 | missing |
@@ -367,9 +367,9 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 235 | ProjectileStreamUpdate | Behavior | 1 | 1 | missing |
 | 236 | SalvageCrateCollide | Behavior | 1 | 1 | ported |
 | 237 | ShareExperienceBehavior | Behavior | 1 | 1 | ported |
-| 238 | SpellRechargeModifierUpgrade | Behavior | 1 | 1 | missing |
+| 238 | SpellRechargeModifierUpgrade | Behavior | 1 | 1 | ported |
 | 239 | SplitHordeSpecialPower | Behavior | 1 | 1 | missing |
-| 240 | StrafeAreaUpdate | Behavior | 1 | 1 | missing |
+| 240 | StrafeAreaUpdate | Behavior | 1 | 1 | ported |
 | 241 | SummonReplacementSpecialAbilityUpdate | Behavior | 1 | 4 | ported |
 | 242 | TemporarilyDefectUpdate | Behavior | 1 | 1 | ported |
 | 243 | W3DDebrisDraw | Draw | 1 | 1 | missing |

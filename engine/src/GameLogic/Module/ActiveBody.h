@@ -55,7 +55,7 @@ public:
 	float m_dodgePercent = 0.0f;
 	unsigned m_enteringDamagedTransitionTime = 0;
 	unsigned m_enteringReallyDamagedTransitionTime = 0;
-	std::string m_grabObject;
+	std::string m_grabObject = "EntThrownBuildingRock"; ///< the constructor's default (1.06)
 	std::string m_grabFX;
 	float m_grabDamage = 200.0f;
 	Coord2D m_grabOffset;

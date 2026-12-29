@@ -216,6 +216,7 @@ CrushTemplateInfo CrushTemplateInfo::of(const ThingTemplate &ttIn)
 	readReal(tt, "CrushZFactor", i.crushZFactor, i.errors);
 	readReal(tt, "RamPower", i.ramPower, i.errors);
 	readReal(tt, "RamZMult", i.ramZMult, i.errors);
+	readInt(tt, "DeadCollideSize", i.deadCollideSize, i.errors);
 	readName(tt, "CrushWeapon", i.crushWeapon);
 	readName(tt, "CrushRevengeWeapon", i.crushRevengeWeapon);
 	// the levels are bytes in the template (+0x609 .. +0x60C)

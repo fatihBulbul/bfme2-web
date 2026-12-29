@@ -212,7 +212,7 @@ public:
 	std::vector<std::string> m_hideSubObjects;
 	std::vector<std::string> m_excludeSubobjects;
 	std::vector<TextureSwap> m_upgradeTexture;
-	float m_fadeTimeInSeconds = 0.0f;
+	float m_fadeTimeInSeconds = 0.5f; ///< the constructor's default (1.06)
 	float m_waitBeforeFadeInSeconds = 0.0f;
 	bool m_recolorHouse = false;
 	bool m_skipFadeOnCreate = false;

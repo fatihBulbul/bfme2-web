@@ -1,8 +1,13 @@
 // OpenBFME. GPL-3.0.
 // W3DTaintMask unit tests (both editions; RW 0x4735AB / 0x497F60 / 0x514628, BFME2 0x00073CC0 / 0x001149EB).
 #include "doctest.h"
+#include "LogicTestUtil.h"
 #include "GameClient/FireSetting.h"
+#include "GameClient/LogicSnapshot.h"
 #include "GameEngineDevice/W3DDevice/GameClient/W3DTaintMask.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Map/FireLogicSystem.h"
+#include "GameLogic/System/TaintManager.h"
 
 TEST_CASE("W3DTaintMask: fireColour, texel, lowColour/lowTexel, UV mapping, and bordered texture build")
 {
@@ -62,4 +67,56 @@ TEST_CASE("W3DTaintMask: fireColour, texel, lowColour/lowTexel, UV mapping, and 
 	CHECK(texels[0] == 0x40404040u); // border
 	CHECK(texels[1 * 4 + 1] == 0x00FFFFFFu);
 	CHECK(texels[1 * 4 + 2] == 0x80FF7F00u);
+}
+
+TEST_CASE("W3DTaintMask: a texel becomes the image's R, G, B, A bytes")
+{
+	const std::vector<std::uint32_t> texels{ 0x80FF7F00u, 0x01020304u };
+	std::uint8_t rgba[8] = {};
+	W3DTaintMask::toRgba(texels, rgba);
+	const std::uint8_t want[8] = { 0xFF, 0x7F, 0x00, 0x80, 0x02, 0x03, 0x04, 0x01 };
+	for (int i = 0; i < 8; ++i)
+	{
+		CAPTURE(i);
+		CHECK(rgba[i] == want[i]);
+	}
+}
+
+TEST_CASE("S-5261: the snapshot's taint view is shared while neither grid changed and copies the painted cells")
+{
+	TaintManager t;
+	logictest::LogicWorld a;
+	GameLogic &logic = *a.logic;
+	const FireLogicSystem &fire = logic.fire();
+	t.init(40.0f);
+	TaintManager::Region region{};
+	region.hiX = 400.0f;
+	region.hiY = 200.0f;
+	t.setExtents(region, 0.0f);
+	const auto first = Build_Taint_View(t, fire, nullptr);
+	REQUIRE(first);
+	CHECK(first->countX == 10);
+	CHECK(first->countY == 5);
+	CHECK(first->cellSize == 40.0f);
+	CHECK(first->originX == 0.0f);
+	REQUIRE(first->values.size() == 50);
+	CHECK(first->values[2 * 10 + 5] == 0x80);
+	CHECK(Build_Taint_View(t, fire, first) == first);
+
+	t.applyCircleWorld(Coord3D{ 205.0f, 85.0f, 0.0f }, 40.0f, 0x00, true, 7);
+	const auto tainted = Build_Taint_View(t, fire, first);
+	REQUIRE(tainted != first);
+	CHECK(tainted->values[2 * 10 + 5] == 0x00);
+	CHECK(tainted->values[2 * 10 + 0] == 0x80);
+	CHECK(first->values[2 * 10 + 5] == 0x80); // the presented copy does not move under the renderer
+	CHECK(Build_Taint_View(t, fire, tainted) == tainted);
+
+	std::vector<std::uint32_t> texels;
+	int w = 0, h = 0;
+	W3DTaintMask::build(*tainted, FireSetting{}, 0, texels, w, h);
+	REQUIRE(w == 12);
+	REQUIRE(h == 7);
+	CHECK(texels[3 * 12 + 6] == 0x00FFFFFFu); // cell (5, 2): the taint texture alone
+	CHECK(texels[3 * 12 + 1] == 0x80FFFFFFu); // cell (0, 2): the ground's own
+	CHECK(texels[0] == 0u);                   // the rim, TaintAlpha 0
 }

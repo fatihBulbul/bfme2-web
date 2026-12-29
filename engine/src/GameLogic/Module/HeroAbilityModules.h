@@ -569,7 +569,7 @@ class CurseSpecialPowerModuleData : public SpecialAbilityUpdateModuleData
 public:
 	std::string m_triggerFX;       // + 0xD0
 	std::string m_cursedFX;        // + 0xD4
-	float m_cursePercentage = 0.0f; // + 0xD8
+	float m_cursePercentage = 1.0f; // + 0xD8
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
@@ -655,7 +655,7 @@ public:
 	unsigned m_busyForFrames = 0;           // + 0xD0
 	std::string m_destinationWeapon;        // + 0xD4
 	std::string m_sourceWeapon;             // + 0xD8
-	float m_maxDistance = 0.0f;             // + 0xDC
+	float m_maxDistance = -1.0f;            // + 0xDC (the constructor's default, 1.06: no limit)
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 

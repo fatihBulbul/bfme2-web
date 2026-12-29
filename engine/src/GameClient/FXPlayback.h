@@ -25,6 +25,8 @@
 #include <string>
 #include <vector>
 
+class WorldHeightMap;
+
 // A stand-in object for FXList::doFXObj in the viewer and the tests: everything an FXObject must answer, with fixed values.
 class FXDummyObject : public FXObject
 {
@@ -75,6 +77,15 @@ public:
 	virtual bool viewShake(const Coord3D & /*epicenter*/, int /*type*/, float /*angle*/) { return false; }
 	// lane WEATHER-1: the map's weather the FXList nuggets filter on (RW TheWritableGlobalData + 0x138: 0 NORMAL, 1 SNOWY; the map's WorldInfo "weather")
 	virtual int mapWeather() const = 0;
+	// the map the scorch marks lie on (ScorchMesh) and their vertex colour; null in a world without one
+	virtual const WorldHeightMap *scorchMap() const { return nullptr; }
+	virtual void scorchShade(std::uint8_t out[3]) const { out[0] = out[1] = out[2] = 255; }
+	// FIRELOGIC-106: the burning ground cells' centres (ParticleEnvironment::burningPoints)
+	virtual const std::vector<std::pair<int, int>> &burningPoints() const
+	{
+		static const std::vector<std::pair<int, int>> none;
+		return none;
+	}
 };
 
 class FXPlayback

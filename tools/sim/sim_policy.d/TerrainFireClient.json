@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GameClient/TerrainFireClient.cpp",
+  "reason": "FIRELOGIC-106 the flames and smoke over the burning ground (BFME2 1.06 W3DFire): visual only, reads a copy of the burning cells, draws the CLIENT random generator, never read back by the logic"
+ }
+]

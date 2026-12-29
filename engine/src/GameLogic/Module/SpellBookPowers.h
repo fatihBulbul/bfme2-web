@@ -18,7 +18,7 @@
 //         (the burn decay value) = 0;
 //       - FreezingRainSpecialPower (RW 0x8C905A; table RW 0xC74348: FreezingRainRadius + 0x7C, FreezingRainFX + 0x80, BurnRateModifier + 0x84):
 //         AtLocation RW 0x8C918D: the base, RW 0x8C9104 (FreezingRainFX at the centre unless RAINY), then every fire grid cell gets BurnRateModifier
-//         (RW 0x687C4C, the fire logic: S-921);
+//         (RW 0x687C4C, TheFireLogicSystem; BFME2 1.06 0x287519);
 //       - CloudBreakSpecialPower (RW 0x8C8991; table RW 0xC74000: CloudBreakRadius + 0x7C, CloudBreakFX + 0x80, SunbeamObject + 0x84,
 //         ObjectSpacing + 0x88): AtLocation RW 0x8C8CE4: the base, RW 0x8C8ADA (CloudBreakFX at the centre; a SunbeamObject on the neutral team
 //         every ObjectSpacing over the extent of TerrainLogic vslot 0x20 (RW 0x462637), RW 0x8C8A88: two logic draws per retail sunbeam), RW 0x8C8A3B (every object the AttributeModifierAffects filter allows
@@ -81,7 +81,7 @@ private:
 class AreaSpecialPowerModuleData : public SpecialPowerModuleData
 {
 public:
-	float m_radius = 0.0f;   // + 0x7C (DarknessRadius / FreezingRainRadius / CloudBreakRadius); Taint: TaintRadius + 0x80
+	float m_radius = 10.0f;  // + 0x7C (DarknessRadius / FreezingRainRadius / CloudBreakRadius); Taint: TaintRadius + 0x80
 	std::string m_fx;        // + 0x80 (DarknessFX / FreezingRainFX / CloudBreakFX)
 };
 class DarknessSpecialPowerModuleData : public AreaSpecialPowerModuleData
@@ -99,14 +99,14 @@ class CloudBreakSpecialPowerModuleData : public AreaSpecialPowerModuleData
 {
 public:
 	std::string m_sunbeamObject; // + 0x84
-	float m_objectSpacing = 0.0f; // + 0x88
+	float m_objectSpacing = 100.0f; // + 0x88
 	static void buildFieldParse(MultiIniFieldParse &p); // RW 0xC74000
 };
 class TaintSpecialPowerModuleData : public SpecialPowerModuleData
 {
 public:
 	std::string m_taintObject; // + 0x7C
-	float m_taintRadius = 0.0f; // + 0x80
+	float m_taintRadius = 10.0f; // + 0x80
 	std::string m_taintFX;     // + 0x84
 	std::string m_taintOCL;    // + 0x88
 	static void buildFieldParse(MultiIniFieldParse &p); // RW 0xC741A0
@@ -117,7 +117,7 @@ public:
 	std::vector<std::pair<std::string, float>> m_elvenWoodObjects; // + 0x7C (RW 0x8C81CD: name, real)
 	std::string m_elvenGroveObject;  // + 0x88
 	int m_elvenNumObjects = 0;       // + 0x8C
-	float m_elvenWoodRadius = 0.0f;  // + 0x90
+	float m_elvenWoodRadius = 10.0f; // + 0x90
 	std::string m_elvenWoodFX;       // + 0x94
 	std::string m_elvenWoodOCL;      // + 0x98
 	static void buildFieldParse(MultiIniFieldParse &p); // RW 0xC73C98

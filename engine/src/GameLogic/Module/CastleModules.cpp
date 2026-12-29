@@ -25,6 +25,7 @@
 #include "GameLogic/BuildPlacement.h"
 #include "GameLogic/Combat/CombatNames.h"
 #include "GameLogic/Combat/CombatQueries.h"
+#include "Common/Audio/AudioEntryPoints.h"
 #include "GameLogic/Combat/CombatState.h"
 #include "GameLogic/Economy.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -33,6 +34,7 @@
 #include "GameLogic/ConstructionSite.h"
 #include "Common/Team.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/ObjectFilter.h"
 #include "GameLogic/ObjectFilterMatch.h"
 #include "GameLogic/ObjectTemplateInfo.h"
@@ -41,6 +43,7 @@
 #include "GameLogic/ScriptEngine/ScriptEngine.h"
 #include "GameLogic/SimMath.h"
 
+#include <climits>
 #include <cstdio>
 #include <cstddef>
 #include <stdexcept>
@@ -283,6 +286,8 @@ void CastleBehavior::onBuildComplete()
 	{
 		m_needInstantBuild = true;
 	}
+	// BFME2 1.06 0x395DAC (CastleSystem.cpp CastleBehavior::onBuildComplete): the ground within MaxCastleRadius loses all its fuel
+	obj->logic().fire().changeFuelInArea(*obj->getPosition(), m_data->m_maxCastleRadius, INT_MIN, 0, 0, 0, false);
 	obj->setModelConditionState(Construction::modelConditionIndex("INVULNERABLE"), true);
 	const int unattackable = ObjectTemplateInfoBuilder::objectStatusIndex("UNATTACKABLE");
 	if (unattackable >= 0)
@@ -1267,12 +1272,95 @@ void CastleBehavior::pushUnitsOut()
 	}
 }
 
+void CastleBehavior::noteMemberHit(const DamageInfo &info)
+{
+	int player = 0;
+	for (std::uint32_t mask = info.m_input.m_sourcePlayerMask; mask != 0; mask >>= 1, ++player)
+	{
+		if (mask & 1u)
+		{
+			m_lastHitBy[player] = getObject()->logic().getFrame();
+		}
+	}
+}
+
+std::string CastleBehavior::packingEvaEvent(const Player *local, unsigned enemyTimeoutFrames, const Coord3D *&position) const
+{
+	const Object *castle = getObject();
+	const Team *team = castle->getTeam();
+	const Player *owner = team ? team->getControllingPlayer() : nullptr;
+	if (!owner || !local)
+	{
+		return std::string();
+	}
+	const GameLogic &logic = castle->logic();
+	const Object *keep = m_keepId != INVALID_ID ? logic.findObjectByID(m_keepId) : nullptr;
+	const CastleMemberBehavior *member = keep ? dynamic_cast<const CastleMemberBehavior *>(keep->findModule("CastleMemberBehavior")) : nullptr;
+	position = keep ? keep->getPosition() : castle->getPosition();
+	const CastleMemberBehaviorModuleData defaults; // a keep without the module (or no keep): the predefined events 9, 10 and 8
+	const CastleMemberBehaviorModuleData &names = member ? member->memberData() : defaults;
+	const Relationship relation = owner == local ? ALLIES : local->getRelationship(team);
+	if (relation == ALLIES)
+	{
+		// 0x3962E7(owner's index, FriendlyCampDestroyedDamageTimeout): anyone but the owner hit it; retail passes the timeout and never reads it
+		for (const auto &hit : m_lastHitBy)
+		{
+			if (hit.first != owner->getPlayerIndex())
+			{
+				return owner == local ? names.m_campDestroyedOwnerEvaEvent : names.m_campDestroyedAllyEvaEvent;
+			}
+		}
+		return std::string();
+	}
+	if (relation != ENEMIES)
+	{
+		return std::string();
+	}
+	// 0x397070 .. 0x3970A5: the local player hit it within EnemyCampDestroyedDamageTimeout
+	const auto mine = m_lastHitBy.find(local->getPlayerIndex());
+	if (mine == m_lastHitBy.end() || mine->second + enemyTimeoutFrames < logic.getFrame())
+	{
+		return std::string();
+	}
+	return names.m_campDestroyedAttackerEvaEvent;
+}
+
+bool CastleBehavior::noMemberBreached() const
+{
+	const GameLogic &logic = getObject()->logic();
+	auto breached = [](const Object *o) {
+		const CastleMemberBehavior *m = o ? dynamic_cast<const CastleMemberBehavior *>(o->findModule("CastleMemberBehavior")) : nullptr;
+		return m && m->breached() && m->memberData().m_countsForEvaCastleBreached;
+	};
+	if (breached(getObject()) || breached(occupantOf(*getObject())))
+	{
+		return false;
+	}
+	for (const std::vector<ObjectID> *list : { &m_defenseFoundations, &m_foundations, &m_crew, &m_members })
+	{
+		for (ObjectID id : *list)
+		{
+			if (breached(logic.findObjectByID(id)))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 // RW 0x79CB47
 void CastleBehavior::abandon()
 {
 	const CastleNames &n = castleNames();
 	Object *castle = getObject();
-	// RW 0x799440: the camp-destroyed EVA of the local player (client)
+	// 1.06 0x39A640 (RW 0x799440): the camp-destroyed Eva of the local player (presentation)
+	const Coord3D *at = nullptr;
+	const std::string eva = packingEvaEvent(castle->logic().players().getLocalPlayer(), AudioApi::enemyCampDestroyedDamageTimeoutFrames(), at);
+	if (!eva.empty())
+	{
+		AudioApi::reportEva(eva, at);
+	}
 	m_state = STATE_ABANDONED;
 	pushUnitsOut();
 	// RW 0x79CC12 ..: the castle's model conditions and selectability
@@ -1285,6 +1373,7 @@ void CastleBehavior::abandon()
 	castle->setStatus((unsigned)n.unselectable, false); // RW 0x79CC59
 	setMembersStatus(n.noAttack, true);                 // RW 0x79CC75: RW 0x79A017(NO_ATTACK, 1)
 	m_timer = m_data->m_fadeTime;                       // RW 0x79CC83
+	m_lastHitBy.clear();                                // 1.06 0x39A76A
 }
 
 // RW 0x79CCF2
@@ -1588,8 +1677,8 @@ std::vector<std::string> CastleBehavior::stopLines()
 		"RW 0x77C265 and MSG_CASTLE_UNPACK_EXPLICIT_OBJECT RW 0x77C338 (canUnpack RW 0x7983E3, RW 0x79A472, the side's price RW 0x7995FB / 0x79969F with CastleToUnpackForFaction's "
 		"cost and limit columns RW 0x79BD2F, the template's RW 0x797B6D, initiateUnpack RW 0x79C17D with the payments RW 0x799039 / 0x797B06, the explicit object RW 0x79B98B), the "
 		"buttons' availability (RW 0x942733 cases 33 / 34 / 50) and messages (RW 0x940AAC .. 0x940AE9); not ported: the wall straggler teleport RW 0x79ADE9 (FindPositionAround's "
-		"FPF_USE_HIGHEST_LAYER is not), the members' RW 0x798057, the crew (RW 0x79B0F1, 0x798397, 0x798344), the castle's alert map (+ 0xA0, RW 0x79B374, its reset RW 0x7985AA), "
-		"RW 0x625E0A, the camp EVA (RW 0x799440), the button's readiness clock and the client fades / decals; reached at runtime they are noted",
+		"FPF_USE_HIGHEST_LAYER is not), the members' RW 0x798057, the crew (RW 0x79B0F1, 0x798397, 0x798344), "
+		"RW 0x625E0A, the button's readiness clock and the client fades / decals; reached at runtime they are noted",
 		"[S-952] castle: inference in the ported states: the capture scan and the push out run on ThePartitionManager (types 0 and 3, S-1020), the "
 		"push out's geometry overlap filter (RW 0x67C5F3 -> RW 0xAD2CE0) and the horde's slot 0x1C8 test (RW 0x79C88F) are not ported, a plot's occupant counts while the object exists (retail clears the "
 		"plot's + 0x28 in the plot's own update RW 0x8584DB), a packed castle's upgrades are not reset (RW 0x68E083); FilterValidOwnedEntries unset is taken as accepting everything; "
@@ -1615,6 +1704,11 @@ void CastleBehavior::crc(StateHasher &h) const
 	{
 		h.addFloat(m_storedPrice); // lane BACKLOG2: hashed once a player's unpack set them (the starting fortress keeps its hash)
 		h.addString(m_explicitTemplate);
+	}
+	for (const auto &hit : m_lastHitBy) // hashed once a member was hit
+	{
+		h.addI32(hit.first);
+		h.addU32(hit.second);
 	}
 	for (const std::vector<ObjectID> *list : { &m_owned, &m_foundations, &m_members, &m_crew, &m_defenseFoundations })
 	{
@@ -1647,6 +1741,15 @@ CastleMemberBehavior::CastleMemberBehavior(Thing *thing, const CastleMemberBehav
 {
 }
 
+namespace
+{
+CastleBehavior *castleOf(GameLogic &logic, ObjectID id)
+{
+	Object *castle = id != INVALID_ID ? logic.findObjectByID(id) : nullptr;
+	return castle ? dynamic_cast<CastleBehavior *>(castle->findModule("CastleBehavior")) : nullptr;
+}
+} // namespace
+
 bool CastleMemberBehavior::plotIsTaken() const
 {
 	if (m_occupantId == INVALID_ID)
@@ -1670,7 +1773,12 @@ void CastleMemberBehavior::onDamage(const DamageInfo &info)
 {
 	if (info.m_output.m_actualDamageDealt > 0.0f)
 	{
-		++getObject()->logic().combat().counters().castleMemberHits; // RW 0x79B374 (the castle's alert) is not ported (S-343)
+		++getObject()->logic().combat().counters().castleMemberHits;
+		// 1.06 0x39922D: the castle keeps who hit it (0x398E4A)
+		if (CastleBehavior *castle = castleOf(getObject()->logic(), m_castleId))
+		{
+			castle->noteMemberHit(info);
+		}
 	}
 }
 
@@ -1684,6 +1792,12 @@ void CastleMemberBehavior::onBodyDamageStateChange(const DamageInfo *, BodyDamag
 			// RW 0x79A10D..0x79A177 plays the EVA only for the LOCAL player's member: that filter is the client's (a peer-dependent test must not decide hashed state), the breach is recorded
 			// for every owner
 			obj->logic().combat().recordCastleBreach(obj->logic().getFrame(), obj->getID(), obj->getControllingPlayer()->getPlayerIndex());
+			// 1.06 0x397C02 .. 0x397C63: the local player's member, the first counted one of its castle: predefined Eva event 5 at the member
+			const CastleBehavior *castle = obj->getControllingPlayer() == obj->logic().players().getLocalPlayer() ? castleOf(obj->logic(), m_castleId) : nullptr;
+			if (castle && castle->noMemberBreached())
+			{
+				AudioApi::reportEva("CastleBreached", obj->getPosition());
+			}
 		}
 		m_breached = true;
 	}
@@ -1721,7 +1835,9 @@ void CastleBehavior::xfer(Xfer &x)
 {
 	// 2: lane CASTLEAREA-1's areas and set; 3: lane BACKLOG2's stored price and explicit template (MOD-COMPAT row 9), written only when the crc hashes them
 	// (SAVES.md BFME2CAMP1: a castle no player paid to unpack keeps its version 2 bytes)
-	XferVersion v{ 1, (std::uint8_t)(x.isLoading() || m_storedPrice != 0.0f || !m_explicitTemplate.empty() ? 3 : 2) };
+	// 4: who hit the castle's members (+ 0xA0), written only when the crc hashes it
+	const std::uint8_t needed = !m_lastHitBy.empty() ? 4 : m_storedPrice != 0.0f || !m_explicitTemplate.empty() ? 3 : 2;
+	XferVersion v{ 1, x.isLoading() ? (std::uint8_t)4 : needed };
 	x.xferVersion(v);
 	FoundationAIUpdate::xfer(x);
 	SnapshotXfer::enumIn(x, m_state, STATE_IDLE, STATE_ABANDONED, "a castle's state");
@@ -1746,6 +1862,20 @@ void CastleBehavior::xfer(Xfer &x)
 		{
 			throw XferException("the snapshot's castle " + std::to_string(getObject()->getID()) + " unpacks the unknown template '" + m_explicitTemplate + "'");
 		}
+	}
+	if (v.current >= 4)
+	{
+		std::vector<std::pair<int, UnsignedInt>> hits(m_lastHitBy.begin(), m_lastHitBy.end());
+		SnapshotXfer::each(x, hits, 8, [&](std::pair<int, UnsignedInt> &h) {
+			x.xferInt(&h.first);
+			SnapshotXfer::checkRange(h.first, 0, 31, "a castle's attacker"); // a bit of the damage's player mask
+			x.xferUnsignedInt(&h.second);
+		});
+		m_lastHitBy = std::map<int, UnsignedInt>(hits.begin(), hits.end());
+	}
+	else if (x.isLoading())
+	{
+		m_lastHitBy.clear();
 	}
 	for (std::vector<ObjectID> *list : { &m_owned, &m_foundations, &m_members, &m_crew, &m_defenseFoundations })
 	{

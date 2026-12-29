@@ -16,6 +16,10 @@ public:
 	std::uint32_t clientFrame() const override { return m_owner.m_frame; }
 	float groundHeight(float x, float y) override { return m_owner.m_world ? m_owner.m_world->groundHeight(x, y) : m_owner.m_groundZ; }
 	int shroudStatusAt(const Coord3D &p) override { return m_owner.m_world ? m_owner.m_world->shroudStatusAt(p) : 0; }
+	const std::vector<std::pair<int, int>> &burningPoints() override
+	{
+		return m_owner.m_world ? m_owner.m_world->burningPoints() : FXParticleSystem::ParticleEnvironment::burningPoints();
+	}
 	FXParticleSystem::ParticleAttachInfo attachedDrawable(std::uint32_t id, const std::string &bone) override
 	{
 		return m_owner.m_world ? m_owner.m_world->attachedDrawable(id, bone) : FXParticleSystem::ParticleAttachInfo();

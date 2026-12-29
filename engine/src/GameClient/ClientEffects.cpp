@@ -24,10 +24,15 @@ void ScorchBuffer::add(const Coord3D &pos, float radius, int type)
 	}
 	if ((int)m_entries.size() >= kMaxScorches)
 	{
-		m_entries.erase(m_entries.begin());
+		// the ring: the new mark takes the oldest one's slot, so the slots' draw order (ScorchMesh) stays
+		m_entries[(size_t)m_ringHead] = ScorchFx{ pos, radius, type };
+		m_ringHead = (m_ringHead + 1) % kMaxScorches;
 		++m_evictions;
 	}
-	m_entries.push_back(ScorchFx{ pos, radius, type });
+	else
+	{
+		m_entries.push_back(ScorchFx{ pos, radius, type });
+	}
 	++m_additions;
 	++m_version;
 }
@@ -35,6 +40,7 @@ void ScorchBuffer::add(const Coord3D &pos, float radius, int type)
 void ScorchBuffer::clear()
 {
 	m_entries.clear();
+	m_ringHead = 0;
 	++m_version;
 }
 

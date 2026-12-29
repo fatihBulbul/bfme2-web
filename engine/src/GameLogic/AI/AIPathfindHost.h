@@ -344,6 +344,8 @@ public:
 	// after the cliff plane (RW 0x4B0D46: version 10 and above; MAP-1's m_planeB, OpenSAGE's "PassageWidths"): a formation march narrows on it (AIData
 	// NarrowPassageScale) and does not start into it. False without a map plane
 	virtual bool passagePlane(const Coord3D &pos) const { (void)pos; return false; }
+	// the map's flammability byte of the cell at (x, y) (BFME2 1.06 0x6730B -> 0xAE234), TheFireLogicSystem's terrain type; 0 without the plane
+	virtual int fireTerrainType(float x, float y) const { (void)x; (void)y; return 0; }
 	// TerrainLogic::isUnderwater(x, y, &waterZ, &terrainZ)
 	virtual bool isUnderwater(float x, float y, float *waterZ, float *terrainZ) const = 0;
 	virtual float getGroundHeight(float x, float y) const = 0;

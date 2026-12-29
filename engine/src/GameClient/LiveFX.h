@@ -44,6 +44,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/FXPlayback.h"
 #include "GameClient/ParticleBoneFollow.h"
+#include "GameClient/TerrainFireClient.h"
 #include "GameLogic/FXEvents.h"
 
 #include <cstdint>
@@ -77,6 +78,7 @@ public:
 		const size_t n = pendingEvents();
 		m_pending.clear();
 		m_pendingStates.clear();
+		m_terrainFire.destroyParticleSystems(m_playback); // FIRELOGIC-106: retail's are not saved; the next update makes them anew
 		return n;
 	}
 	// DrawableFXHost
@@ -94,6 +96,10 @@ public:
 	int shroudStatusAt(const Coord3D &pos) override;
 	bool objectShroudedForLocalPlayer(const FXObject &obj) override;
 	int mapWeather() const override { return m_mapWeather; } // lane WEATHER-1
+	const std::vector<std::pair<int, int>> &burningPoints() const override { return m_burningPoints; }
+	const WorldHeightMap *scorchMap() const override;
+	void scorchShade(std::uint8_t out[3]) const override;
+	TerrainFireClient &terrainFire() { return m_terrainFire; } ///< FIRELOGIC-106: the burning ground's flames and smoke
 	FXParticleSystem::ParticleAttachInfo attachedDrawable(std::uint32_t drawableId, const std::string &boneName) override;
 	FXParticleSystem::ParticleAttachInfo attachedObject(std::uint32_t objectId, const std::string &boneName, int localPlayerIndex) override;
 	bool boneWorldMatrix(const FXObject &obj, const std::string &boneName, Matrix3D &out) override;
@@ -193,6 +199,9 @@ private:
 	int m_mapWeather = 0; ///< lane WEATHER-1: the map's WorldInfo weather (GameLogicSettings::snowy), read at construction (the logic is idle then)
 	FXPlayback &m_playback;
 	ClientBuffs m_buffs;                 // lane SPELL-4
+	TerrainFireClient m_terrainFire;     // FIRELOGIC-106
+	std::vector<std::pair<int, int>> m_burningPoints; // FIRELOGIC-106: copied from the logic while it is held
+	std::uint32_t m_fireRevision = 0;
 	std::vector<ViewShake> m_viewShakes; // lane FX-4
 	std::set<std::string> m_buffErrors;  // lane SPELL-4
 	std::map<std::string, std::string> m_buffModels; // lane SPELL-4: template -> ModelName (looked up only)

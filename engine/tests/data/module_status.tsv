@@ -4,9 +4,9 @@ AISpecialPowerUpdate	Behavior	ported
 
 AIUpdateInterface	Behavior	ported
 
-AODCrushCollide	Behavior	missing
+AODCrushCollide	Behavior	ported
 
-AODHordeContain	Behavior	missing
+AODHordeContain	Behavior	ported
 
 ActivateModuleSpecialPower	Behavior	ported
 
@@ -214,7 +214,7 @@ FireWeaponWhenDeadBehavior	Behavior	ported
 
 FlammableUpdate	Behavior	ported
 
-FlingPassengerSpecialAbilityUpdate	Behavior	missing
+FlingPassengerSpecialAbilityUpdate	Behavior	ported
 
 FloatUpdate	Behavior	missing
 
@@ -350,11 +350,11 @@ OCLUpdate	Behavior	ported
 
 OathbreakerBody	Behavior	missing
 
-OathbreakersFadeAwayBehavior	Behavior	missing
+OathbreakersFadeAwayBehavior	Behavior	ported
 
 ObjectCreationUpgrade	Behavior	ported
 
-OilSpillUpdate	Behavior	missing
+OilSpillUpdate	Behavior	ported
 
 OneRingPenaltyUpdate	Behavior	missing
 
@@ -440,7 +440,7 @@ RousingSpeechUpdate	Behavior	ported
 
 RubbleRiseUpdate	Behavior	ported
 
-RunOffMapBehavior	Behavior	missing
+RunOffMapBehavior	Behavior	ported
 
 SalvageCrateCollide	Behavior	ported
 
@@ -494,7 +494,7 @@ SpecialPowerModule	Behavior	ported
 
 SpecialPowerTimerRefreshSpecialPower	Behavior	ported
 
-SpellRechargeModifierUpgrade	Behavior	missing
+SpellRechargeModifierUpgrade	Behavior	ported
 
 SplitHordeSpecialPower	Behavior	ported
 
@@ -516,7 +516,7 @@ StopSpecialPower	Behavior	ported
 
 StoreObjectsSpecialPower	Behavior	ported
 
-StrafeAreaUpdate	Behavior	missing
+StrafeAreaUpdate	Behavior	ported
 
 StructureBody	Behavior	ported
 
@@ -580,7 +580,7 @@ TunnelContain	Behavior	ported
 
 UnitCrateCollide	Behavior	missing
 
-UnleashSpecialPower	Behavior	missing
+UnleashSpecialPower	Behavior	ported
 
 UnpauseSpecialPowerUpgrade	Behavior	ported
 

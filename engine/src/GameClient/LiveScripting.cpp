@@ -2,7 +2,10 @@
 // See GameClient/LiveScripting.h.
 
 #include "GameClient/LiveScripting.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/EmotionModules.h"
+#include "GameLogic/Module/PhysicsBehavior.h"
+#include "GameLogic/Module/StructureModules.h"
 
 #include "Common/Audio/AudioLog.h"
 #include "Common/Audio/AudioRequests.h"
@@ -305,6 +308,33 @@ void LiveScripting::enterEmotion(int id, int type, int otherId)
 	}
 	Object *other = otherId != 0 ? m_logic.findObjectByID((ObjectID)otherId) : nullptr;
 	EmotionTrackerUpdate::requestEmotion(*obj, type, other, 1); // RW 0x736AD5: push 1 (ebp), the other, the type
+}
+
+// BFME2 1.06 0x33712B
+void LiveScripting::enterRampageState(int id)
+{
+	Object *obj = m_logic.findObjectByID((ObjectID)id);
+	if (!obj)
+	{
+		return;
+	}
+	const PhysicsBehavior *physics = PhysicsBehavior::find(*obj);
+	if (physics && physics->isStunned()) // physics + 0x5C
+	{
+		return;
+	}
+	if (DelayedDeathBody *body = dynamic_cast<DelayedDeathBody *>(obj->getBodyModule()))
+	{
+		body->setChecked(true); // body vslot 0x94; nothing for the other bodies
+	}
+	if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
+	{
+		if (ai->temporaryStateLocked()) // 0x2632C7
+		{
+			ai->emotionLeaveAIState(); // 0x2632E1
+		}
+		ai->aiRampage(CMD_FROM_SCRIPT);
+	}
 }
 
 LuaGameHost::UpgradeLookup LiveScripting::findUpgrade(const std::string &name)

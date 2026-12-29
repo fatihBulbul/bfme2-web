@@ -145,6 +145,9 @@ public:
 	// Player + 0x718: the recharge time discount RESPECT_RECHARGE_TIME_DISCOUNT powers add to 1.0 (RW 0x6AAAD2; set by RW 0x6AAAEE, 0.0 at init)
 	float rechargeDiscount() const { return m_rechargeDiscount; }
 	void setRechargeDiscount(float d) { m_rechargeDiscount = d; }
+	// BFME2 1.06 Player + 0x6FC: how many SpellRechargeModifierUpgrade modules are active (0x2AA2B3 .. 0x2AA2C8 get / + 1 / - 1; saved after the modifier)
+	int rechargeModifierCount() const { return m_rechargeModifierCount; }
+	void setRechargeModifierCount(int n) { m_rechargeModifierCount = n; }
 	// Player + 0x724: the shared (SharedSyncedTimer) ready frames by special power id, in insertion order (RW 0x6AD180 inserts)
 	unsigned getSharedReadyFrame(unsigned powerId, unsigned now);              // RW 0x6AD26F (absent: inserted at `now`)
 	unsigned peekSharedReadyFrame(unsigned powerId, unsigned now) const;       // the same answer, nothing inserted (display reads only)
@@ -178,6 +181,7 @@ private:
 	unsigned long long m_droppedNotifications = 0;
 	std::uint32_t m_spellBookId = 0;                                   // Player + 0x710
 	float m_rechargeDiscount = 0.0f;                                   // Player + 0x718
+	int m_rechargeModifierCount = 0;                                   // BFME2 1.06 Player + 0x6FC
 	std::vector<std::pair<unsigned, unsigned>> m_sharedReadyFrames;    // Player + 0x724
 };
 

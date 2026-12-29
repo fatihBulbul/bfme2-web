@@ -14,6 +14,7 @@
 #include "GameLogic/AI/AIWorld.h"
 #include "GameLogic/Combat/CombatQueries.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/CombatModules.h"
 #include "GameLogic/Module/NotifyCrushModules.h"
 #include "GameLogic/Object/ObjectGeometry.h"
 #include "GameLogic/ObjectTemplateInfo.h"
@@ -656,9 +657,18 @@ void Radar::captureObject(GameLogic &logic, const Object &o, const Player *local
 {
 	out = ObjectSnapshot::RadarEntry();
 	const ThingTemplate *tt = o.getTemplate();
-	if (!tt || o.isDestroyed() || o.isEffectivelyDead())
+	if (!tt || o.isDestroyed())
 	{
-		return; // Object::onDie (RW 0x698F80) takes it off the radar
+		return;
+	}
+	if (o.isEffectivelyDead())
+	{
+		// Object::onDie (RW 0x698F80) takes it off the radar; KeepObjectDie with StayOnRadar puts it back (1.06 0x486D69)
+		const KeepObjectDie *keep = dynamic_cast<const KeepObjectDie *>(o.findModule("KeepObjectDie"));
+		if (!keep || !keep->staysOnRadar())
+		{
+			return;
+		}
 	}
 	const RadarKinds &k = radarKinds();
 	const KindOfMaskType &kind = logic.templateInfo(tt->getFinalOverride()).kindOf; // retail reads the template's bits (+ 0x108)

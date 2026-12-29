@@ -61,6 +61,7 @@ struct PathfindConfig
 	bool attackUsesLineOfSight = false; // AIData AttackUsesLineOfSight (RW AIData +0x67, row RW 0xC1CCA0, parseBool): the attack view test RW 0x6F4557 (lane ATTACKPATH-1)
 	int findAttackPathLimit = 0;       // GameData MaxCellsFindAttackPath (+0x1214, row RW 0xC01190): the cells findAttackPath RW 0x6FC18E expands (lane PHYS-1)
 	int adjustToPossibleLimit = 0;     // GameData MaxCellsAdjustToPossibleDestination
+	int adjustToNearestValidLimit = 0; // GameData MaxCellsAdjustToNearestValidCell (1.06 GlobalData + 0x1208): adjustToNearestValidCell's budget
 	int examineTowardsGoalLimit = 0;   // GameData MaxCellsToExamineTowardsGoal (+0x121C): the cells the straight-line shortcut may visit per search
 	// GameData PlanningModeEnabled (RW GameData + 0x11CA, field row RW 0xBFF710, parseBool RW 0x42E558; lane MOVE-3): MSG_DO_MOVETO / MSG_DO_ATTACKMOVETO go to the
 	// group manager's move order while set. The GameData constructor sets it (RW 0x643982), so it is Yes unless the INI says otherwise (retail never names it)
@@ -123,6 +124,7 @@ private:
 	Coord2D m_nextOptiDirNorm2D;
 };
 
+class FireLogicSystem;
 class Pathfinder;
 struct PathfindWaypoint;
 
@@ -878,6 +880,9 @@ public:
 	// Allocate the grid over the terrain, classify every cell, add the footprint of every object of `objects` (may be null) and
 	// compute the zones (RW newMap 0x6EA1F2: classifyMap, every object's footprint, mark dirty, zone calculation).
 	void newMap(const PathfindTerrain &terrain, const std::vector<PathfindObject *> *objects = nullptr);
+	// TheFireLogicSystem as the searches read it (BFME2 1.06: the line callbacks 0x2ECE6A, 0x2F4491 and 0x2F5925 stop at a burning cell, the neighbours
+	// of 0x2F83F5 and 0x2F95F6 cost 10 more when they burn); null (the tools' map views) = nothing burns
+	void setFireLogic(const FireLogicSystem *fire) { m_fire = fire; }
 	// lane BUILD-1: the terrain view of the current map (null before newMap); the building placement samples it (BuildAssistant checkSampleBuildLocation)
 	const PathfindTerrain *terrainView() const { return m_terrain; }
 	void classifyMap();
@@ -970,6 +975,10 @@ public:
 	// passes RW 0x6EBE89; else the first cell of an outward spiral (budget MaxCellsAdjustToMeleeDestination) that is in the zone, strictly closer to the unit than `dest`
 	// and passes RW 0x6EBE89 (`dest` becomes its coordinate); false when none
 	bool adjustToMeleeDestination(const PathfindObject &obj, const PathfindLocomotorInfo &loco, Coord3D *dest);
+	// 1.06 Pathfinder::AdjustToNearestValidCell 0x2EDDA9 (RW 0x6EF173; AIPathfindMelee.cpp): `pos` becomes the nearest cell of the outward spiral 0x2EB11B that is not
+	// water, cliff, obstacle, bridge impassable or impassable to players (0x2E7440; no cell counts as valid), at its corner + 1 on the ground; false, `pos` unchanged,
+	// when it is outside the extent or the budget ends
+	bool adjustToNearestValidCell(Coord3D &pos) const;
 	// RW 0x6EBE89: the footprint at (x, y) holds no blocking cell, no other unit's goal (RW 0x9344DE; a LARGE_RECTANGLE_PATHFIND unit: no other such unit's goal) and no
 	// enemy's position
 	bool meleeFootprintFree(const PathfindObject &obj, int x, int y, PathfindLayerEnum layer, int radius, bool center) const;
@@ -1628,6 +1637,8 @@ private:
 	PathfindConfig m_config;
 	const PathfindWorld *m_world;
 	const PathfindTerrain *m_terrain = nullptr;
+	const FireLogicSystem *m_fire = nullptr;
+	bool cellBurning(int x, int y) const; ///< the fire grid's cell floor((x * 10 + 0.5) * 0.1) = the path cell itself; its burn rate is above 0
 	std::vector<PathfindCell> m_blockOfMapCells;
 	struct Extent
 	{

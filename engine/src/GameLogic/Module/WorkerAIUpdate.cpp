@@ -148,12 +148,12 @@ bool parseBoolField(const ModuleData *data, const char *field, bool def)
 }
 
 // INI::parseDurationUnsignedInt (RW 0x73A429): ceil(ms * 0.005f) on the x87
-unsigned parseDurationField(const ModuleData *data, const char *field)
+unsigned parseDurationField(const ModuleData *data, const char *field, unsigned def = 0)
 {
 	const std::string v = rawField(data, field);
 	if (v.empty())
 	{
-		return 0;
+		return def;
 	}
 	unsigned ms = 0;
 	if (std::sscanf(v.c_str(), "%u", &ms) != 1)
@@ -434,11 +434,12 @@ WorkerAIUpdate::WorkerAIUpdate(Thing *thing, const ModuleData *data)
 	m_maxBoxes = parseIntField(data, "MaxBoxes", 0);
 	m_centerDelay = parseDurationField(data, "SupplyCenterActionDelay");
 	m_warehouseDelay = parseDurationField(data, "SupplyWarehouseActionDelay");
-	m_warehouseScanDistance = parseRealField(data, "SupplyWarehouseScanDistance", 0.0f);
+	// the defaults are the 1.06 data constructor's
+	m_warehouseScanDistance = parseRealField(data, "SupplyWarehouseScanDistance", 100.0f);
 	m_harvestTrees = parseBoolField(data, "HarvestTrees", false);
-	m_harvestActivationRange = parseRealField(data, "HarvestActivationRange", 0.0f);
-	m_harvestPreparationTime = parseDurationField(data, "HarvestPreparationTime");
-	m_harvestActionTime = parseDurationField(data, "HarvestActionTime");
+	m_harvestActivationRange = parseRealField(data, "HarvestActivationRange", 50.0f);
+	m_harvestPreparationTime = parseDurationField(data, "HarvestPreparationTime", 1);
+	m_harvestActionTime = parseDurationField(data, "HarvestActionTime", 1);
 	if (Object *obj = getObject())
 	{
 		obj->logic().noteStop(stopLine());

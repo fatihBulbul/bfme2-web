@@ -335,7 +335,7 @@ private:
 class SymbioticStructuresBodyModuleData : public ActiveBodyModuleData
 {
 public:
-	std::string m_symbiote; ///< +0x64
+	std::string m_symbiote = "Not likely to duplicate this name, is he, Fred?"; ///< +0x64 (the constructor's default, 1.06)
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 

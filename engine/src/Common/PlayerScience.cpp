@@ -57,6 +57,7 @@ void PlayerScience::bind(const PlayerTemplate *pt, const SpellGameMode &mode, Sc
 	++m_noticeGeneration;
 	m_spellBookId = 0;          // RW 0x6B0455
 	m_rechargeDiscount = 0.0f;  // RW 0x6B045B
+	m_rechargeModifierCount = 0;
 	m_sharedReadyFrames.clear(); // (INFERENCE: a new game's player has no shared timer)
 }
 
@@ -408,6 +409,10 @@ void PlayerScience::crc(StateHasher &h) const
 {
 	h.addU32(m_spellBookId);
 	h.addFloat(m_rechargeDiscount);
+	if (m_rechargeModifierCount != 0) // hashed only when a Signal Fire stands: the state hash of every other game stays what it was
+	{
+		h.addI32(m_rechargeModifierCount);
+	}
 	h.addU32((std::uint32_t)m_sharedReadyFrames.size());
 	for (const auto &e : m_sharedReadyFrames)
 	{
@@ -555,10 +560,18 @@ void AcquiredScienceQueue::xfer(Xfer &x, const PlayerScience *player)
 // their name keys, as the state hash has them (identical for an identical install).
 void PlayerScience::xfer(Xfer &x)
 {
-	XferVersion v{ 1, 1 };
+	XferVersion v{ 1, 2 }; // 2: the recharge modifier's count
 	x.xferVersion(v);
 	x.xferUnsignedInt(&m_spellBookId);
 	x.xferReal(&m_rechargeDiscount);
+	if (v.current >= 2)
+	{
+		x.xferInt(&m_rechargeModifierCount);
+	}
+	else
+	{
+		m_rechargeModifierCount = 0;
+	}
 	x.xferVectorSize(m_sharedReadyFrames, 8);
 	for (auto &e : m_sharedReadyFrames)
 	{

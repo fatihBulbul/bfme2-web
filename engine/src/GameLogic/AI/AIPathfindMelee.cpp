@@ -217,6 +217,59 @@ bool Pathfinder::adjustToMeleeDestination(const PathfindObject &obj, const Pathf
 	return false;
 }
 
+// 1.06 0x2EDDA9 with the predicate 0x2E7440 and the search 0x2EB11B: rings of legs +x n, +y n, -x n + 1, -y n + 1 (n = 1, 3, 5, ...) from the point's cell. In a ring a
+// later cell replaces the kept one only when it is strictly nearer to the start; the search ends after the first ring that found any. A ring costs the budget its
+// visited cells (6, 14, 22, ...)
+bool Pathfinder::adjustToNearestValidCell(Coord3D &pos) const
+{
+	const ICoord2D start = worldToCellUnclamped(&pos, true);
+	if (start.x < m_extent.lo.x || start.y < m_extent.lo.y || start.x > m_extent.hi.x || start.y > m_extent.hi.y)
+	{
+		return false; // 0x2E7964
+	}
+	auto valid = [&](int x, int y) {
+		const PathfindCell *c = cellAt(x, y);
+		if (c == nullptr)
+		{
+			return true; // 0x2E7451
+		}
+		const PathfindCell::CellType t = c->getType();
+		return !c->getImpassableToPlayers() && t != PathfindCell::CELL_CLIFF && t != PathfindCell::CELL_BRIDGE_IMPASSABLE && t != PathfindCell::CELL_OBSTACLE &&
+			t != PathfindCell::CELL_WATER;
+	};
+	ICoord2D found = start;
+	if (!valid(start.x, start.y))
+	{
+		int best = 0, dx = 0, dy = 0;
+		auto visit = [&]() {
+			const int d = dx * dx + dy * dy;
+			if ((best == 0 || d < best) && valid(start.x + dx, start.y + dy))
+			{
+				best = d;
+				found.x = start.x + dx;
+				found.y = start.y + dy;
+			}
+		};
+		int budget = m_config.adjustToNearestValidLimit;
+		for (int n = 1; budget > 0 && best == 0; n += 2)
+		{
+			budget -= 4 * n + 2;
+			for (int k = 0; k < n; ++k) { ++dx; visit(); }
+			for (int k = 0; k < n; ++k) { ++dy; visit(); }
+			for (int k = 0; k <= n; ++k) { --dx; visit(); }
+			for (int k = 0; k <= n; ++k) { --dy; visit(); }
+		}
+		if (best == 0)
+		{
+			return false;
+		}
+	}
+	pos.x = SimMath::addf32((float)(found.x * 10), 1.0f);
+	pos.y = SimMath::addf32((float)(found.y * 10), 1.0f);
+	pos.z = m_terrain ? m_terrain->getGroundHeight(pos.x, pos.y) : 0.0f;
+	return true;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // Lane PHYS-1 round 6: the melee engage state's destination (RW 0x6F37B3) and the contact back-off (RW 0x7463E8).
 //

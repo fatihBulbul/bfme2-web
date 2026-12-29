@@ -145,6 +145,8 @@ public:
 	// lane GARRISON-3: HordeContain::onContaining (RW 0x872D0A) assigns and places only a member memberIndex does not hold (RW 0x872D87: the map's find
 	// against its end); a member that kept its slot rejoins the contain list as it is. True when the member held a slot (and rejoined), false otherwise.
 	bool rejoinMember(ObjectId id, const std::string &templateName);
+	// AODHordeContain's module slot 0x94 (BFME2 1.06 0x470B21: `xor al, al; ret`): no survivor moves up into a free slot
+	void setFillInDisabled(bool off) { m_fillInDisabled = off; }
 	// RW 0x873D48: one fill-in step.
 	bool fillInLowestFreeSlot();
 	// the `while (fillIn());` loop; returns the number of steps taken
@@ -205,4 +207,5 @@ private:
 	bool m_dirty = false;                      // H+0x120
 	bool m_flag174 = false;                    // H+0x174
 	bool m_built = false;                      // H+0x198
+	bool m_fillInDisabled = false;             // the class of the contain (AODHordeContain), configuration: not hashed
 };

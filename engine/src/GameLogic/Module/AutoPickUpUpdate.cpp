@@ -213,7 +213,7 @@ void AutoPickUpUpdate::registerModule(ModuleFactory &modules)
 		auto data = std::make_shared<Data>();
 		if (ini) ini->initFromINIMultiProc(data.get(), &Data::buildFieldParse);
 		return data;
-	});
+	}, &Data::buildFieldParse);
 	modules.bindModuleProc(kName, MODULETYPE_BEHAVIOR, [](Thing *thing, const ModuleData *data, const ModuleFactory::ModuleTemplate &) -> std::unique_ptr<Module> {
 		if (const auto *legacy = dynamic_cast<const Bfme1Data *>(data))
 		{

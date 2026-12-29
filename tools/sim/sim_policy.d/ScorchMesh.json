@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GameClient/ScorchMesh.cpp",
+  "reason": "the mesh of the terrain scorch marks (BFME2 1.06 updateScorches 0x678BB): visual only, reads the height map and the map lighting, never read back by the logic"
+ }
+]

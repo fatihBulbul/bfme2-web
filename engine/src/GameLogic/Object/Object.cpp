@@ -5,6 +5,7 @@
 #include "Common/Upgrade.h"
 #include "Common/ModEngineFeatures.h"
 #include "GameClient/ControlBarCommands.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/Module/StructureToppleUpdate.h"
 #include "GameLogic/ScriptEngine/AttackPriority.h"
@@ -427,7 +428,7 @@ void Object::buildModules()
 	}
 }
 
-void Object::reactToTransformChange(const Coord3D *oldPos, float)
+void Object::reactToTransformChange(const Coord3D *oldPos, float oldAngle)
 {
 	bool pathCellChanged = false;
 	if (m_ai)
@@ -441,6 +442,10 @@ void Object::reactToTransformChange(const Coord3D *oldPos, float)
 	if (ShroudManager *shroud = m_logic.shroud())
 	{
 		shroud->markDirty(*this, false); // RW 0x68B862 -> 0xB4E290 (VIS-1): the shroud record re-covers and re-looks in the next shroud update
+	}
+	{
+		const Coord3D &p = *getPosition();
+		m_logic.fire().objectMoved(*this, !oldPos || oldPos->x != p.x || oldPos->y != p.y || oldPos->z != p.z || oldAngle != getOrientation()); // BFME2 1.06 0x292D49
 	}
 	m_logic.partition().markDirty(*this); // RW 0x68B862 / 0x68B244 -> 0xA39570 (lane MODULES-2): re-linked in the next partition update
 	if (oldPos && (oldPos->x != getPosition()->x || oldPos->y != getPosition()->y || oldPos->z != getPosition()->z))
@@ -770,7 +775,7 @@ void Object::geometryChanged(bool pathfind)
 			ai->addObjectToPathfindMap(*this);      // RW 0x6E85E9
 		}
 	}
-	// + 0x4BC >= 0: RW 0x68836C / 0x688354 (not ported, S-142)
+	m_logic.fire().objectMoved(*this, true); // + 0x4BC >= 0: RW 0x68836C / 0x688354 (BFME2 1.06 0x28AB75)
 }
 
 void Object::joinTeam(Team *team)

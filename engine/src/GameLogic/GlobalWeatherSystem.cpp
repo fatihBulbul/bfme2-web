@@ -3,6 +3,7 @@
 // TheGlobalWeatherSystem. See GameLogic/GlobalWeatherSystem.h for the target facts. Lane SPELL-2.
 
 #include "GameLogic/GlobalWeatherSystem.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -169,8 +170,8 @@ void GlobalWeatherSystem::crc(StateHasher &h) const
 // a 4-byte AttributeModifierCategory that saving always writes as 0 (a local zeroed at RW 0x71A340: the version 1 field, which version 1 loads turn into
 // the anti mask's one bit); version >= 2: + 0x24 the player mask; version >= 3: + 0x28 the weather frames, + 0x2C the modifier frames (u32); version
 // >= 4: + 0x58 the AntiCategory mask as BitFlags<15>::xfer (RW 0x71A1A7: version (1, 1), the count of set bits, each set bit's name in bit order).
-// OpenBFME (S-4251): the filter is the port's own ObjectFilter layout (ObjectFilterMatch::xfer, S-4121), and the burn decay (RW 0xDE46A8 + 0x98, another
-// subsystem's field in retail, kept here and hashed) follows with its own version (1, 2): version 2 adds TheTaintManager's grid (lane TAINTAREA-1).
+// OpenBFME (S-4251): the filter is the port's own ObjectFilter layout (ObjectFilterMatch::xfer, S-4121), and the burn decay (RW 0xDE46A8 + 0x98, TheFireLogicSystem's
+// field in retail, kept here and hashed) follows with its own version (1, 2): version 2 adds TheTaintManager's grid (lane TAINTAREA-1).
 // The weather change count is the client's (not saved).
 // The load (SAVE-4a review r1 rules, SAVES.md section 8): every field goes into a temporary, the closed sets are checked (the weather 0 .. 4: NONE ..
 // SUNNY, RW 0xDB0074, MOUNTED = "no change" is never stored; the affect kind 0 .. 3; the player mask 0 or the one bit of a player of this game; the
@@ -212,7 +213,8 @@ void GlobalWeatherSystem::xfer(Xfer &x)
 		}
 		antiMask = oldCategory != 0 ? 1u << (std::uint32_t)oldCategory : 0u; // RW 0x71A38E .. 0x71A3B5
 	}
-	XferVersion own{ 1, 2 };
+	// a game without a map has no fire grid and writes version 2
+	XferVersion own{ 1, (std::uint8_t)(loading || m_logic.fire().hasGrid() ? 3 : 2) };
 	x.xferVersion(own);
 	std::uint32_t burnDecay = loading ? 0 : m_burnDecay;
 	x.xferUnsignedInt(&burnDecay);
@@ -223,6 +225,13 @@ void GlobalWeatherSystem::xfer(Xfer &x)
 	if (haveTaint)
 	{
 		m_logic.taint().xfer(x, loading ? &taint : nullptr);
+	}
+	// version 3 adds TheFireLogicSystem's grid (S-7777); it is given back in finishLoad, after the objects and the trees
+	std::unique_ptr<FireLogicSystem::Staged> fire;
+	if (own.current >= 3)
+	{
+		fire = loading ? std::make_unique<FireLogicSystem::Staged>() : nullptr;
+		m_logic.fire().xfer(x, fire.get());
 	}
 	if (!loading)
 	{
@@ -271,12 +280,26 @@ void GlobalWeatherSystem::xfer(Xfer &x)
 	{
 		m_logic.taint().neutralize(); // the map's grid stays, every cell as the constructor makes it
 	}
+	m_fireLoad = std::move(fire);
+}
+
+void GlobalWeatherSystem::finishLoad()
+{
+	if (m_fireLoad)
+	{
+		m_logic.fire().commit(std::move(*m_fireLoad));
+		m_fireLoad.reset();
+	}
+	else
+	{
+		m_logic.fire().rebuild(); // a snapshot from before the grid was saved
+	}
 }
 
 std::vector<std::string> GlobalWeatherSystem::stopLines()
 {
 	return { "[S-922] GlobalWeatherSystem (RW 0xDE772C): the weather state, the weather-based attribute modifier and their countdowns run; the burn "
-			 "decay value goes to an unidentified subsystem (RW 0xDE46A8 + 0x98, kept here); lane WEATHER-1 resolved the rest: RW 0x719DEE is the "
+			 "decay value is TheFireLogicSystem's in retail (RW 0xDE46A8 + 0x98; kept here, the fire reads it); lane WEATHER-1 resolved the rest: RW 0x719DEE is the "
 			 "weather sound (played by the client from the presented weather, S-4892) and the weather at game start is NONE (ctor RW 0x719EBE, reset "
 			 "RW 0x719FDB; setWeather is called only by the power trigger and the update)" };
 }

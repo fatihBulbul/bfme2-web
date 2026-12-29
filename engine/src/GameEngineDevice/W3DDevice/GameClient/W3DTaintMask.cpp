@@ -117,4 +117,15 @@ void build(const TaintView &view, const FireSetting &fire, std::uint8_t borderLe
 		}
 	}
 }
+
+void toRgba(const std::vector<std::uint32_t> &texels, std::uint8_t *rgba)
+{
+	for (const std::uint32_t t : texels)
+	{
+		*rgba++ = (std::uint8_t)(t >> 16);
+		*rgba++ = (std::uint8_t)(t >> 8);
+		*rgba++ = (std::uint8_t)t;
+		*rgba++ = (std::uint8_t)(t >> 24);
+	}
+}
 } // namespace W3DTaintMask

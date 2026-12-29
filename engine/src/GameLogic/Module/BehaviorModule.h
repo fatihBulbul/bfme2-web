@@ -227,6 +227,13 @@ public:
 class UpgradeMux;
 class ProjectileUpdateInterface;
 
+class RunOffMapInterface
+{
+public:
+	virtual ~RunOffMapInterface() = default;
+	virtual void triggerFlee() = 0;
+};
+
 // RW 0x794F69: behavior slot 0x2C returns this interface; its first slot
 // returns SpawnUnitBehavior's UnitName (RW 0x8BC992).
 class SpawnUnitBehaviorInterface
@@ -254,6 +261,8 @@ public:
 	virtual SpecialPowerModuleInterface *getSpecialPower() { return nullptr; }
 	virtual UpdateModuleInterface *getUpdate() { return nullptr; }
 	virtual SpawnUnitBehaviorInterface *getSpawnUnitBehaviorInterface() { return nullptr; }
+	// BFME2 1.06 vslot 0x8C: the run off the map (Object::runOffMapOrDie 0x298893; RunOffMapBehavior)
+	virtual RunOffMapInterface *getRunOffMapInterface() { return nullptr; }
 	// RW slot 0x50 / 4 = 20 of the +0xC interface: the exit interface of a production exit module (Object::getObjectExitInterface, RW 0x68BB14)
 	virtual ExitInterface *getExitInterface() { return nullptr; }
 	// lane LUMBER1: slot 0x58 of the +0xC interface: the dock interface of a DockUpdate (Object::getDockUpdateInterface, RW 0x68C383)

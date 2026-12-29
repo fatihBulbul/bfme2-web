@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "Common/StateHash.h"
 
 #include <memory>
@@ -78,6 +79,7 @@ public:
 	// lane SAVE-4d: the block obfme:Weather: retail's GlobalWeatherSystem xfer (RW 0x71A2E3, window (1, 4)) in its field order, then the port's burn decay
 	// (see GlobalWeatherSystem.cpp and S-4251)
 	void xfer(class Xfer &x);
+	void finishLoad(); ///< after every block of a load: TheFireLogicSystem's grid (S-7777)
 	static std::vector<std::string> stopLines();
 
 private:
@@ -92,5 +94,6 @@ private:
 	unsigned m_modifierFrames = 0;                ///< + 0x2C
 	unsigned m_antiMask = 0;                      ///< + 0x58
 	unsigned m_burnDecay = 0;                     ///< RW 0xDE46A8 + 0x98
+	std::unique_ptr<FireLogicSystem::Staged> m_fireLoad; ///< between the block's load and finishLoad
 	unsigned long long m_weatherChanges = 0;      ///< RW 0x719DEE calls (the weather sound, played by the client: WeatherClient)
 };

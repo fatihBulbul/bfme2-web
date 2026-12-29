@@ -116,6 +116,7 @@ ws.on('message', (m) => {
 		const t = d.params.args.map((a) => a.value ?? a.description ?? '').join(' ');
 		log.push(((Date.now() - t00) / 1000).toFixed(1) + ' ' + t);
 		if (!inGameAt && t.includes('GAME screen: Palantir.apt')) inGameAt = Date.now();
+		const sm = A.shoton && t.match(A.shoton); if (sm) shot('-' + (sm[1] || log.length)); // --shoton <regex>: eslesen satirda ekran goruntusu (ad: 1. grup)
 		if (/GAME FAIL/.test(t)) fatal = t;
 	} else if (d.method === 'Runtime.exceptionThrown') log.push('[exception] ' + (d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text));
 });

@@ -29,6 +29,7 @@
 #include "GameClient/ControlBarCommands.h"
 #include "GameClient/ControlBarScheme.h"
 #include "GameClient/LinearCampaign.h"
+#include "GameClient/FireSetting.h"
 #include "GameEngineDevice/W3DDevice/GameClient/GlowEffect.h"
 #include "GameLogic/AttributeModifiers.h"
 #include "GameLogic/CreateAHeroSystem.h"
@@ -77,6 +78,8 @@ public:
 	// lane GLOW-1: the GlowEffect block (environment.ini, and a map.ini's override while its map is the loaded one) - the device's glow pass reads active()
 	GlowEffectStore &glowEffect() { return m_s->m_glow; }
 	const GlowEffectStore &glowEffect() const { return m_s->m_glow; }
+	// FIRELOGIC-106: the Fire block (Data\\INI\\Fire.ini): the client's flames and smoke over the burning ground (TerrainFireClient)
+	const FireSettingStore &fireSetting() const { return m_s->m_fire; }
 	// SPELL-1: the Science, Rank and SpecialPower blocks are parsed for real into these stores
 	SpellStores &spellStores() { return *m_s->m_spellStores; }
 	const SpellStores &spellStores() const { return *m_s->m_spellStores; }
@@ -254,6 +257,7 @@ private:
 		WeaponStores m_weaponStores; // WEAPON-1: the Weapon, Armor and DamageFX blocks have real parsers
 		std::unique_ptr<SpellStores> m_spellStores; // SPELL-1
 		std::shared_ptr<LivingWorld::LivingWorldStores> m_livingWorld; // WOTR-1 (shared: livingWorldShared)
+		FireSettingStore m_fire;                   // FIRELOGIC-106: RW 0xDE4F40 / 0xDE4F00
 		GlowEffectStore m_glow;                     // GLOW-1: RW 0xDA28C0 / 0xDA28E4
 		SubsystemLoadReport m_report;
 		double m_seconds = 0.0;

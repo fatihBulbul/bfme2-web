@@ -184,6 +184,9 @@ public:
 		float holdGroundCloseRangeDistance = 0.0f; ///< lane TARGET-1: HoldGroundCloseRangeDistance (RW field table 0xC0F530, + 0x28, parseReal)
 		std::vector<std::string> specialContactPoints;
 		unsigned burningDeathTime = 0; // RW 0xC0F530 +0x40 (ms -> ceil(ms * 0.005f)) ///< lane BUILD-3: SpecialContactPoints (RW field table 0xC0F640, + 0x58, RW 0x42E59E: every token appended)
+		unsigned rampageTime = 0;                   ///< BFME2 1.06: RampageTime (frames)
+		bool rampageRequiresAflame = false;         ///< RampageRequiresAflame
+		unsigned timeToEjectPassengersOnRampage = 0; ///< TimeToEjectPassengersOnRampage (frames; S-7776)
 	};
 	const CombatSettings &combatSettings() const { return m_combat; }
 	// lane BUILD-3, RW 0x667C76 AIUpdateInterface::findNearestLabeledContactPointOnTarget(target, out, callerPos, preferred): the SpecialContactPoints labels in order;
@@ -212,6 +215,10 @@ public:
 	// TOP20 #21: AI command 0x53 (RW 0x8C3EC3, made only by ActiveBody::attemptDamage's burning death): aiDoCommand's gate, then privateBurningDeath (AI vslot
 	// 0x134, RW 0x6648B6: an immobile object nothing, else the machine cleared, the source kept, state 0x4A); false when nothing changed (AIBurningDeathState.cpp)
 	bool aiBurningDeath(CommandSourceType source);
+	// GameLogic/AI/AIRampageStates.cpp: AI commands 0x3A, 0x38 and 0x41 (BFME2 1.06)
+	bool aiRampage(CommandSourceType source);
+	bool aiMoveToAndDelete(const Coord3D &pos, CommandSourceType source);
+	bool aiMoveToAndDie(const Coord3D &pos, CommandSourceType source);
 	// lane BFME2CAMP1: AI command 0x23 (RW 0x77145C aiAttackArea) -> aiDoCommand's gate, then privateAttackArea RW 0x66C24E (AIHunt.cpp): attack the enemies inside
 	// `area` (the state 0x1F, AIAttackAreaState); false when nothing changed
 	bool aiAttackArea(const TriggerArea &area, CommandSourceType source);
@@ -528,6 +535,7 @@ public:
 	// RW 0x663053 (the nugget update once AILockDuration ran out): a locked temporary state is re-entered until replaced (-2)
 	void emotionLockElapsed();
 	// RW 0x66309C (the nugget stop): the temporary state leaves (RW 0x751DA9)
+	bool temporaryStateLocked() const { return m_machine && m_machine->temporaryStateLocked(); } // BFME2 1.06 0x2632C7
 	void emotionLeaveAIState();
 	// RW 0x667174 (aiDoCommand's gate): `command` is the AICommandType number (0 move to position, 1 move to object, ...; -1 unknown); false when the object is dead,
 	// a PLAYER order meets PreventPlayerCommands (+ 0x3C5) or the model condition 206, a SCRIPT order meets + 0x3C6, the temporary state is locked, or a PLAYER
@@ -579,6 +587,8 @@ public:
 	void setCompletedWaypoint(int waypointId) { m_completedWaypoint = waypointId; }
 	void setPreventPlayerCommands(bool on) { m_preventPlayerCommands = on; } // RW + 0x3C5 (the nugget start / stop with PreventPlayerCommands)
 	bool preventPlayerCommands() const { return m_preventPlayerCommands; }
+	void setScriptLock(bool on) { m_scriptLock = on; } // + 0x3C6 (AIRampageState): script orders are refused
+	bool scriptLock() const { return m_scriptLock; }
 	// RW + 0x3C4: the panic cower's short cower (MinCowerTime / 4); its writer is not identified (S-1027), only state 21's exit clears it
 	bool fastCower() const { return m_fastCower; }
 	void setFastCower(bool on) { m_fastCower = on; }
@@ -655,6 +665,7 @@ private:
 	void goalPositionClipped(const Coord3D &pos, CommandSourceType source, Coord3D &out) const;
 	void doMovementCompleteBookkeeping();
 	void readCombatSettings(const ModuleData *data);
+	bool moveOff(const Coord3D &pos, CommandSourceType source, int command, unsigned state);
 
 	AIWorld *m_world = nullptr;
 	PathfindObjectID m_id = PATHFIND_INVALID_ID; // the object id, kept for the destructor (the adapter leaves with the object)
@@ -725,6 +736,7 @@ private:
 	std::vector<std::string> m_locomotorNotes;
 	// lane MODULES-3
 	bool m_preventPlayerCommands = false; // RW + 0x3C5
+	bool m_scriptLock = false;            // + 0x3C6
 	bool m_victimAutoAcquired = false;    // RW + 0x3C7 (lane APPROACHGIVEUP-1)
 	int m_completedWaypoint = -1;         // RW + 0x13C (completedWaypoint above)
 	bool m_fastCower = false;             // RW + 0x3C4

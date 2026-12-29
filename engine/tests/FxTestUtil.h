@@ -52,7 +52,8 @@ public:
 	W3DDrawRandom &clientRandom() override { return rng; }
 	std::uint32_t clientFrame() const override { return frame; }
 	float groundHeight(float, float) override { return ground; }
-	int shroudStatusAt(const Coord3D &) override { return 0; }
+	int shroudStatusAt(const Coord3D &p) override { return p.x >= shroudedFromX ? 1 : 0; }
+	const std::vector<std::pair<int, int>> &burningPoints() override { return burning; }
 	ParticleAttachInfo attachedDrawable(std::uint32_t, const std::string &) override { return ParticleAttachInfo(); }
 	ParticleAttachInfo attachedObject(std::uint32_t id, const std::string &, int) override
 	{
@@ -71,6 +72,8 @@ public:
 	std::uint32_t frame = 0;
 	std::uint32_t objectId = 0;
 	float ground = 0.0f;
+	float shroudedFromX = 1.0e9f;             ///< points at or past this x are shrouded
+	std::vector<std::pair<int, int>> burning; ///< the burning ground cells' centres
 	std::set<std::string> fxLists;
 	std::vector<std::pair<std::string, Coord3D>> plays;
 };

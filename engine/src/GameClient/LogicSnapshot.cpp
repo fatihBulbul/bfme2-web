@@ -14,6 +14,9 @@
 #include "Common/Player.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GlobalWeatherSystem.h"
+#include "GameLogic/Map/FireLogicSystem.h"
+#include "GameLogic/System/TaintManager.h"
+#include "GameEngineDevice/W3DDevice/GameClient/W3DTaintMask.h"
 #include "GameClient/HudObjects.h"
 #include "GameClient/Radar.h"
 #include "GameClient/RTS3DSceneOcclusion.h"
@@ -34,6 +37,37 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+
+// S-5261: retail writes the changed cells from the two grids' callbacks (BFME2 0x73CC0); the fire type of a cell is the one at its centre (RW 0x473905)
+std::shared_ptr<const TaintView> Build_Taint_View(const TaintManager &taint, const FireLogicSystem &fire, const std::shared_ptr<const TaintView> &previous)
+{
+	if (previous && previous->taintVersion == taint.revision() && previous->fireVersion == fire.revision())
+	{
+		return previous;
+	}
+	auto v = std::make_shared<TaintView>();
+	v->taintVersion = taint.revision();
+	v->fireVersion = fire.revision();
+	v->countX = taint.width();
+	v->countY = taint.height();
+	v->cellSize = taint.cellSize();
+	v->originX = taint.region().loX;
+	v->originY = taint.region().loY;
+	const size_t n = (size_t)v->countX * (size_t)v->countY;
+	v->values.resize(n);
+	v->fireTypes.resize(n);
+	size_t i = 0;
+	for (int y = 0; y < v->countY; ++y)
+	{
+		const int cy = W3DTaintMask::cellCentre(y, v->cellSize);
+		for (int x = 0; x < v->countX; ++x, ++i)
+		{
+			v->values[i] = taint.cellAt(x, y)->kind;
+			v->fireTypes[i] = (std::uint8_t)fire.stateAt(W3DTaintMask::cellCentre(x, v->cellSize), cy);
+		}
+	}
+	return v;
+}
 
 CellShroudStatus ShroudView::cellStatus(int cx, int cy) const
 {
@@ -168,6 +202,7 @@ std::shared_ptr<const LogicSnapshot> LogicSnapshot::build(GameLogic &logic, cons
 			}
 		}
 	}
+	snap->taint = Build_Taint_View(logic.taint(), logic.fire(), previous ? previous->taint : nullptr);
 	int shroudLocal = -1;
 	if (sm)
 	{

@@ -647,6 +647,11 @@ float HordeContain::worstMemberSlotError() const
 	return worst;
 }
 
+Coord3D HordeContain::passSlotPosition(const Object &member, const HordeContainCore::Placement &owner, float &slotAngle)
+{
+	return m_core->getSlotWorldPos(member.getID(), owner, &slotAngle);
+}
+
 // the member pass: B1 FormationRefresh0023FA80 slot080 over the contained list in list order (spec 2.2: "nothing sorts members by rank")
 bool HordeContain::runMemberPass()
 {
@@ -695,7 +700,7 @@ bool HordeContain::runMemberPass()
 		float slotAngle = 0.0f;
 		// lane BACKLOG-8 r2: the slot keeps the horde's height (RW 0x877D89 -> RW 0x875847: x / y the horde's position plus the turned offset, z the horde's
 		// position + 0x40); the port put it on the ground, so the near arm's FLOATING_Z rule (RW 0x874F30: the slot as it is) never showed
-		Coord3D slot = m_core->getSlotWorldPos(m->getID(), owner, &slotAngle);
+		Coord3D slot = passSlotPosition(*m, owner, slotAngle);
 		// lane MOVE-2 r3: the pass's slot is the contain's slot 0x1C (RW 0x874080 -> 0x877D89): in a melee the member's melee destination (RW 0x98F819)
 		if (meleeHai)
 		{

@@ -148,6 +148,12 @@ struct PlayerView
 	}
 };
 
+struct TaintView;
+class TaintManager;
+class FireLogicSystem;
+// The ground the taint mask is made from: `previous` itself while neither grid changed, else a new copy
+std::shared_ptr<const TaintView> Build_Taint_View(const TaintManager &taint, const FireLogicSystem &fire, const std::shared_ptr<const TaintView> &previous);
+
 struct LogicSnapshot
 {
 	UnsignedInt frame = 0;          ///< the completed logic frame
@@ -166,6 +172,7 @@ struct LogicSnapshot
 	// find checks the stored id, so a stale slot cannot return another object's pose.
 	std::vector<int> idToIndex;
 	std::shared_ptr<const ShroudView> shroud;   ///< null without a shroud manager
+	std::shared_ptr<const TaintView> taint;     ///< the ground's taint and fire cells (W3DTaintMask.h, stop S-5261)
 	std::shared_ptr<const PlayerView> players;
 	std::shared_ptr<const EndGameView> endGame; ///< lane END-1: the victory state the end sequence reads (GameClient/EndGame.h)
 	std::vector<ObjectID> observedSelection; ///< CASTER-1: recorded command selection, never a new selection command

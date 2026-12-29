@@ -27,11 +27,12 @@
 //     clearing diameter 4 (RW 0x6EF387).
 //   * isLineBlocked RW 0x6F2F8F (decomp tier B): along the cell line, checkForMovement with radius 0, centred, flags 0x0C (terrain failures and layer
 //     mismatches counted, units ignored); a refusal, a counted failure or a cell the movement may not enter (RW 0x6E8200) blocks.
-// INFERENCE / NOT PORTED (stop S-4462): the terrain fire system's burning cells (RotWK adds 10 to a burning neighbour and stops the line at one: grid
-// RW 0xDE46A8, S-191) are never marked; the mineshaft fields (+ 0x1C1D8 ..) and the layer changes (RW 0x6F6286) are not modelled (S-161).
+// The terrain fire system's burning cells (RW 0xDE46A8, FireLogicSystem) add 10 to a neighbour and stop the line to the goal (BFME2 1.06 0x2F9D0D, 0x2F4562).
+// INFERENCE / NOT PORTED (stop S-4462): the mineshaft fields (+ 0x1C1D8 ..) and the layer changes (RW 0x6F6286) are not modelled (S-161).
 
 #include "GameLogic/AI/AIPathfind.h"
 #include "GameLogic/AI/AIPathfindLine.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "Common/NumericState.h"
 #include "GameLogic/SimMath.h"
 
@@ -137,6 +138,11 @@ int Pathfinder::clearCellForDiameter(unsigned crusher, int x, int y, PathfindLay
 		}
 	}
 	return radius == 0 ? 1 : radius * 2;
+}
+
+bool Pathfinder::cellBurning(int x, int y) const
+{
+	return m_fire && m_fire->anyBurning() && m_fire->isBurning(x, y);
 }
 
 bool Pathfinder::isGroundPathPassable(const Coord3D &start, PathfindLayerEnum layer, const Coord3D &end, int diameter)
@@ -495,6 +501,10 @@ Path *Pathfinder::findGroundPath(PathfindObject *obj, const Coord3D *from, const
 				{
 					return true;
 				}
+				if (cellBurning(x, y)) // BFME2 1.06 0x2F4535 .. 0x2F4562
+				{
+					return true;
+				}
 				if (clearCellForDiameter(0, x, y, to->getLayer(), diameter, true) != diameter)
 				{
 					return true;
@@ -559,6 +569,10 @@ Path *Pathfinder::findGroundPath(PathfindObject *obj, const Coord3D *from, const
 				// RW 0x6FB0C0 .. 0x6FB0E6 (x87, PC24): fild((diameter - clear) * 10) * 0.6f + the cost as unsigned, truncated
 				const float add = NumericState::pc24MulD((double)((diameter - clear) * 10), 0.6f);
 				cost = (unsigned)SimMath::truncToInt32(NumericState::pc24AddD((double)cost, add));
+			}
+			if (cellBurning(next.x, next.y)) // BFME2 1.06 0x2F9D09 .. 0x2F9D0D
+			{
+				cost += 10;
 			}
 			n->setBlockedByAlly(false);
 			const unsigned rem = n->costToGoal(goal);

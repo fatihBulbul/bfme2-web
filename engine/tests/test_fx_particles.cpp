@@ -419,17 +419,8 @@ TEST_CASE("lifetime keyframes: Particle::isInvisible kills a faded additive part
 	CHECK(sim.particles(id).empty());
 }
 
-TEST_CASE("stops S-191 / S-192: behaviour RW has that the port does not reproduce is reported, not hidden")
+TEST_CASE("stop S-192: behaviour RW has that the port does not reproduce is reported, not hidden")
 {
-	{
-		Sim sim("FXParticleSystem Fire\n  System\n    Type = GPU_TERRAINFIRE\n    Priority = ALWAYS_RENDER\n    BurstCount = 1 1\n  End\n  EmissionVolume = TerrainFireEmission\n  End\n  Draw = GpuDraw\n  End\nEnd\n");
-		sim.spawn("Fire");
-		sim.step();
-		const std::vector<std::string> u = sim.mgr->unverified();
-		REQUIRE(u.size() == 1u);
-		CHECK(u[0].find("S-191") == 0u);
-		CHECK(sim.mgr->particleCount() == 0u);
-	}
 	{
 		Sim sim(std::string("FXParticleSystem Bolt\n  System\n    Priority = ALWAYS_RENDER\n    BurstCount = 40 40\n    BurstDelay = 100 100\n    Lifetime = 10 10\n  End\n"
 			"  EmissionVolume = LightningEmission\n    EndPoint = X:10 Y:0 Z:0\n  End\n  EmissionVelocity = OrthoEmissionVelocity\n  End\n  Draw = LightningDraw\n  End\nEnd\n"));

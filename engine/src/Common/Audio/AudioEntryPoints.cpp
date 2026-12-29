@@ -311,6 +311,12 @@ std::uint64_t callsWithoutEva()
 	return g_withoutEva.load(std::memory_order_relaxed);
 }
 
+unsigned enemyCampDestroyedDamageTimeoutFrames()
+{
+	std::lock_guard<std::mutex> lock(g_bindMutex);
+	return g_eva ? g_eva->miscEvaData().enemyCampDestroyedDamageTimeoutFrames : 0; // Eva.ini's data: written by the load only
+}
+
 bool reportEva(const std::string &n, const Coord3D *position)
 {
 	// lane CAMP-1H: a report from the logic worker (AttachUpdate's cues, RW 0x8952BD / 0x895448) is queued for the audio owner like the other S-814

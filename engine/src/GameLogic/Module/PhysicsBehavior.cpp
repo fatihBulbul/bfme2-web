@@ -798,7 +798,8 @@ float ObjectKnockback::shockwaveResistance(const Object &obj)
 //   * then: STUNNED_FLAILING (obj + 0x118 bit 31, RW 0x68B53C) when not set; stun(1) (RW 0x792A69); with an AI whose state (RW 0x662D70: the temporary state's id, else
 //     the current one's) is 0x2D (RW AIRampageState, vtable 0xC28068): the body's last damager (body slot 0x40 = body + 0x30, its + 8) scores the kill unless the object
 //     is dead (RW 0x6955BC(obj, 1)), and Object::kill(UNRESISTABLE, NORMAL) twice (RW 0x698EC3); AI slot 0x264 (wake up); RW 0x67B4B7 on the drawable (client).
-// INFERENCE: the port's AI machine has no temporary state id apart from its current state (AIUpdateInterface::currentStateId); no ported state has id 0x2D.
+// INFERENCE: the port's AI machine has no temporary state id apart from its current state (AIUpdateInterface::currentStateId); state 0x2D is AIRampageState
+//     (AI/AIRampageStates.h).
 bool ObjectKnockback::shockWave(Object &obj, const DamageInfo &info)
 {
 	const DamageInfoInput &d = info.m_input;

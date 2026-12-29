@@ -59,6 +59,7 @@ public:
 		bool portedModule = false; ///< a runtime class is bound (bindModuleProc); otherwise the default unported module is made
 		NewModuleDataProc newModuleData;
 		NewModuleProc newModule;
+		BuildMultiIniFieldProc buildFieldParse = nullptr; ///< the typed data's tables (bindTypedData); newModuleData(nullptr) gives the constructor's defaults
 		MultiIniFieldParse rawFieldParse; ///< the binary's tables for this class (used while raw)
 	};
 
@@ -81,16 +82,18 @@ public:
 	template <class T>
 	void bindTypedData(const std::string &name, ModuleType type)
 	{
-		bindDataProc(name, type, [](INI *ini) -> std::shared_ptr<ModuleData> {
+		const NewModuleDataProc proc = [](INI *ini) -> std::shared_ptr<ModuleData> {
 			std::shared_ptr<T> data = std::make_shared<T>();
 			if (ini)
 			{
 				ini->initFromINIMultiProc(data.get(), &T::buildFieldParse);
 			}
 			return data;
-		});
+		};
+		bindDataProc(name, type, proc, &T::buildFieldParse);
 	}
-	void bindDataProc(const std::string &name, ModuleType type, NewModuleDataProc proc);
+	// `fields`: the tables of the data `proc` makes for RotWK / BFME2 data (newModuleData(nullptr) is that data as its constructor leaves it)
+	void bindDataProc(const std::string &name, ModuleType type, NewModuleDataProc proc, BuildMultiIniFieldProc fields = nullptr);
 	// Binds the runtime class of a registered class (the class must be in the registry).
 	void bindModuleProc(const std::string &name, ModuleType type, NewModuleProc proc);
 

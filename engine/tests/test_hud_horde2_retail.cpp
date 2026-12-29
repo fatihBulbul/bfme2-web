@@ -961,14 +961,12 @@ TEST_CASE("backlog8 retail: a goblin horde that keeps a wall to scale (RW 0x86C6
 }
 
 TEST_CASE("backlog8 retail: the FLOATING_Z horde members of the retail data: the Mumakil's Haradrim archers (speed 0) never reach the hub's near arm; the "
-		  "Oathbreakers' AODHordeContain is unbound, so their horde has no contain and no members")
+		  "Oathbreakers are placed by their AODHordeContain")
 {
 	if (!haveWorld())
 	{
 		return;
 	}
-	const std::map<std::string, size_t> &unported = shared().world->modules().unportedCreated();
-	const size_t aodBefore = unported.count("AODHordeContain") ? unported.at("AODHordeContain") : 0;
 	Arena a(shared(), "FactionMordor", "FactionMen");
 	Object *mumak = a.place("MordorMumakil", 0, 600.0f, 600.0f, 0.0f);
 	Object *dead = a.place("RohanOathbreakerHorde", 1, 900.0f, 600.0f, 0.0f);
@@ -976,18 +974,19 @@ TEST_CASE("backlog8 retail: the FLOATING_Z horde members of the retail data: the
 	{
 		a.logic.runLogicFrame();
 	}
-	// AODHordeContain (ArmyOfTheDeadLocomotor members, FLOATING_Z) has no port: the factory counts it (S-140) and the object gets no contain module, so the
-	// Oathbreakers are a horde object without members: the member pass, and with it the height rule, never runs for them
-	CHECK(unported.at("AODHordeContain") == aodBefore + 1);
-	CHECK(dead->getContain() == nullptr);
-	CHECK(hordeContainOf(dead) == nullptr);
+	// AODHordeContain (ArmyOfTheDeadLocomotor members, FLOATING_Z) puts its members on their positions itself (BFME2 1.06 0x47A895): no hub, no near arm
+	REQUIRE(dynamic_cast<HordeContain *>(dead->getContain()) != nullptr);
+	CHECK(dead->findModule("AODHordeContain") != nullptr);
+	CHECK(dynamic_cast<HordeContain *>(dead->getContain())->getContainCount() == 40u); // OATHBREAKER_HORDE_SIZE
 	// the archers on the Mumakil: a HordeContain inside the Mumakil's HordeTransportContain; FloatingCatapultLocomotor (FLOATING_Z) with speed 0, so the
 	// snap threshold min(acceleration, 0.2 * speed) is 0 and no distance is below it: the near arm (where the FLOATING_Z rule lives) is never taken
 	const ContainModuleInterface *howdah = mumak->getContain();
 	REQUIRE(howdah != nullptr);
 	REQUIRE(howdah->getContainCount() == 1);
 	Object *archers = const_cast<Object *>(howdah->getContainedItemsList()->front());
-	CHECK(archers->getTemplate()->getName() == "MordorHaradrimArcherHordeOnMumakil");
+	// BFME2 1.06's Mumakil carries a lancer horde (mumakil.ini:1730) of walking men, RotWK's the archers with the FLOATING_Z locomotor of speed 0
+	const bool lancers = retailtest::bfme2Only();
+	CHECK(archers->getTemplate()->getName() == (lancers ? "MordorHaradrimLancerHorde" : "MordorHaradrimArcherHordeOnMumakil"));
 	HordeContain *hc = hordeContainOf(archers);
 	REQUIRE(hc != nullptr);
 	REQUIRE(a.memberIds(archers).size() == 6);
@@ -996,6 +995,10 @@ TEST_CASE("backlog8 retail: the FLOATING_Z horde members of the retail data: the
 		const Object *m = a.logic.findObjectByID(id);
 		AIUpdateInterface *ai = const_cast<Object *>(m)->getAIUpdateInterface();
 		REQUIRE(ai->curLocomotor() != nullptr);
+		if (lancers)
+		{
+			continue;
+		}
 		CHECK(ai->curLocomotor()->getTemplate().m_zAxisBehavior == Z_FLOATING_Z);
 		CHECK(ai->curLocomotor()->getMaxSpeedForCondition(ai->locomotorHost()) == 0.0f);
 	}

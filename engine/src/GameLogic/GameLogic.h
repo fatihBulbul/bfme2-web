@@ -101,6 +101,7 @@ class Economy;
 class CombatState;
 class ExperienceWorld;
 class CreateAHeroGame;
+class FireLogicSystem;
 class GlobalWeatherSystem;
 class VictoryConditions;
 class BuildAssistantSell;
@@ -494,6 +495,9 @@ public:
 	const CreateAHeroGame &createAHeroes() const { return *m_createAHeroes; }
 	GlobalWeatherSystem &weather() { return *m_weather; } // lane SPELL-2: TheGlobalWeatherSystem (RW 0xDE772C)
 	const GlobalWeatherSystem &weather() const { return *m_weather; }
+	FireLogicSystem &fire() { return *m_fire; } ///< TheFireLogicSystem (BFME2 1.06; RW 0xDE46A8): the burning ground
+	const FireLogicSystem &fire() const { return *m_fire; }
+	bool hasPartitionEntry(const Object &obj) const; ///< RW 0x68E3B6: neither INERT nor PROJECTILE
 	// lane SCRIPT-1: TheScriptEngine (RW 0xDE3BAC), the map script engine: idle until a game loads its scripts (ScriptEngine::newGame); its update runs
 	// first in phase 1's subsystem row (RW 0x62E6AF); hashed (section "script engine") once loaded
 	ScriptEngine &scriptEngine() { return *m_scriptEngine; }
@@ -1131,6 +1135,7 @@ private:
 	std::unique_ptr<ExperienceWorld> m_experience; // lane XP-1
 	std::unique_ptr<CreateAHeroGame> m_createAHeroes; // lane HERO-2
 	std::unique_ptr<GlobalWeatherSystem> m_weather; // lane SPELL-2
+	std::unique_ptr<FireLogicSystem> m_fire;
 	std::unique_ptr<InvisibilityManager> m_invisibility; // lane STEALTH-1
 	std::unique_ptr<DOTManager> m_dot;                   // lane DECOMP-1
 	std::unique_ptr<TerrainTrees> m_trees;               // lane SPELL-3

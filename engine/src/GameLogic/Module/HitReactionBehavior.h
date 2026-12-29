@@ -31,6 +31,7 @@
 #include "Common/INI.h"
 #include "GameLogic/Module/UpdateModule.h"
 
+#include <cfloat>
 #include <string>
 #include <vector>
 
@@ -41,7 +42,8 @@ class HitReactionBehaviorModuleData : public ModuleData
 {
 public:
 	unsigned m_lifeTimer[3] = { 0, 0, 0 };     ///< + 8 / + 0xC / + 0x10 (frames)
-	float m_threshold[3] = { 0.0f, 0.0f, 0.0f }; ///< + 0x14 / + 0x18 / + 0x1C
+	// the constructor writes FLT_MAX: a level whose row is not given is never reached
+	float m_threshold[3] = { FLT_MAX, FLT_MAX, FLT_MAX }; ///< + 0x14 / + 0x18 / + 0x1C
 	bool m_fastHitsResetReaction = false;      ///< + 0x20
 	bool m_hitsParalyze = false;               ///< + 0x21
 	static void buildFieldParse(MultiIniFieldParse &p);

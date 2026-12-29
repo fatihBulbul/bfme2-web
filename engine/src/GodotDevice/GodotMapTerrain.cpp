@@ -29,6 +29,7 @@
 #include "GodotDevice/GodotRetailFileSystem.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
 #include "GameEngineDevice/W3DDevice/GameClient/W3DHardwareFog.h"
+#include "GameEngineDevice/W3DDevice/GameClient/W3DTaintMask.h"
 #include "GameEngineDevice/W3DDevice/GameClient/W3DLookupTablePostEffect.h"
 #include "GodotDevice/GodotPostEffects.h"
 #include "GodotDevice/GodotW3DMaterial.h"
@@ -46,6 +47,7 @@
 #include <godot_cpp/classes/shader_material.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
+#include <godot_cpp/classes/texture2d_array.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/aabb.hpp>
@@ -58,6 +60,7 @@
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
@@ -270,6 +273,33 @@ void MapTerrainBuilder::_bind_methods()
 	ClassDB::bind_method(D_METHOD("build_map", "fs", "map_name", "options"), &MapTerrainBuilder::build_map, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("get_report"), &MapTerrainBuilder::get_report);
 	ClassDB::bind_method(D_METHOD("build_test_patch", "spec"), &MapTerrainBuilder::build_test_patch);
+}
+
+// S-5261: TaintLow and TaintHigh (RW 0x46C5DB / 0x46C5FC) as one array of two layers. A BFME1 install has no taint: nothing is asked of it
+Ref<Texture2DArray> MapTerrainBuilder::taintTextures(RetailFileSystem &fs, Array &errors)
+{
+	if (fs.archive_fs() && isBfme1Data(*fs.archive_fs()))
+	{
+		return Ref<Texture2DArray>();
+	}
+	TypedArray<Image> layers;
+	for (const char *name : { W3DTaintMask::kTaintLowTexture, W3DTaintMask::kTaintHighTexture })
+	{
+		const Ref<Texture2D> texture = loadTexture(fs, name, errors);
+		if (texture.is_null())
+		{
+			return Ref<Texture2DArray>(); // loadTexture reported it
+		}
+		layers.push_back(texture->get_image());
+	}
+	Ref<Texture2DArray> array;
+	array.instantiate();
+	if (array->create_from_images(layers) != OK)
+	{
+		errors.push_back(String("the taint textures ") + W3DTaintMask::kTaintLowTexture + " and " + W3DTaintMask::kTaintHighTexture + " do not make one array");
+		return Ref<Texture2DArray>();
+	}
+	return array;
 }
 
 Ref<Texture2D> MapTerrainBuilder::loadTexture(RetailFileSystem &fs, const std::string &name, Array &errors, bool mipmaps)
@@ -962,6 +992,7 @@ Node3D *MapTerrainBuilder::build_map(const Ref<RetailFileSystem> &fsRef, const S
 		};
 		Ref<ShaderMaterial> terrainMat = makeMat(terrainShader, TERRAIN_RENDER_PRIORITY);
 		terrainMat->set_shader_parameter("records", recordsTex);
+		terrainMat->set_shader_parameter("taint_textures", taintTextures(rfs, errors));
 
 		Node3D *terrainRoot = memnew(Node3D);
 		terrainRoot->set_name("Terrain");

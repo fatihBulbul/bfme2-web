@@ -60,6 +60,9 @@ namespace W3DTaintMask
 {
 // RW 0x4E14A1: FlatHeightMapRenderObjClass::initHeightData partitions the terrain into 16x16-cell W3DTerrainBackground tiles
 inline constexpr int kBackgroundTileCells = 16;
+// RW 0x46C5DB / 0x46C5FC: BaseHeightMap's TaintLow and TaintHigh textures
+inline constexpr const char *kTaintLowTexture = "TSTaintMed.tga";
+inline constexpr const char *kTaintHighTexture = "TSElvenMed.tga";
 
 // RW 0x497F60
 RGBColor fireColour(const FireSetting &fire, int type);
@@ -80,4 +83,6 @@ void tileVertexUv(int cellX, int cellY, int tileOriginX, int tileOriginY, float 
 void terrainUv(float worldX, float worldY, float borderWidth, float cellSize, float &outU, float &outV);
 // the texture: (countX + 2) x (countY + 2) ARGB texels, the border `borderLevel` (TaintAlpha) in every byte
 void build(const TaintView &view, const FireSetting &fire, std::uint8_t borderLevel, std::vector<std::uint32_t> &texels, int &width, int &height);
+// one ARGB texel as the R, G, B, A bytes of the renderer's image
+void toRgba(const std::vector<std::uint32_t> &texels, std::uint8_t *rgba);
 } // namespace W3DTaintMask

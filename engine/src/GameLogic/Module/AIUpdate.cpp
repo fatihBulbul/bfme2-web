@@ -24,6 +24,7 @@
 #include "Common/Thing/ThingTemplate.h"
 #include "GameLogic/AI/AIEmotionStates.h"
 #include "GameLogic/AI/AIBurningDeathState.h"
+#include "GameLogic/AI/AIRampageStates.h"
 #include "GameLogic/Module/SiegeModules.h"
 #include "GameLogic/Module/SquishCollide.h"
 #include "GameLogic/AI/AIAttackMelee.h"
@@ -684,6 +685,9 @@ std::unique_ptr<AIStateMachine> AIUpdateInterface::makeStateMachine()
 	m->defineState(AI_BACK_AWAY, std::make_unique<AIBackAwayState>(*m), AI_IDLE, AI_IDLE);
 	m->defineState(AI_QUARREL, std::make_unique<AIQuarrelState>(*m), AI_IDLE, AI_IDLE);
 	m->defineState(AI_BURNING_DEATH, std::make_unique<AIBurningDeathState>(*m), AI_IDLE, AI_IDLE); // TOP20 #21: RW 0x75393A (AIBurningDeathState.cpp)
+	m->defineState(AI_MOVE_AND_DELETE, std::make_unique<AIMoveOffState>(*m, false), AI_IDLE, AI_IDLE); // BFME2 1.06 0x35211B .. (AIRampageStates.h)
+	m->defineState(AI_MOVE_TO_POSITION_AND_DIE, std::make_unique<AIMoveOffState>(*m, true), AI_IDLE, AI_IDLE);
+	m->defineState(AI_RAMPAGE, std::make_unique<AIRampageState>(*m), AI_IDLE, AI_IDLE);
 	m->defineState(AI_FACE_OBJECT_IDLE, std::make_unique<AIFaceObjectIdleState>(*m), AI_IDLE, AI_IDLE);
 	m->defineState(AI_FACE_POSITION, std::make_unique<AIFacePositionState>(*m), AI_IDLE, AI_IDLE); // lane SIEGE-1: RW 0x753755 state 0x25 (RW 0x7449D4 mode 0)
 	m->defineState(AI_FACE_OBJECT, std::make_unique<AIFaceState>(*m, true), AI_IDLE, AI_IDLE);
@@ -2404,6 +2408,10 @@ void AIUpdateInterface::crc(StateHasher &h) const
 		h.addI32(0x218 + m_attitude);
 	}
 	h.addBool(m_preventPlayerCommands); // lane MODULES-3
+	if (m_scriptLock)
+	{
+		h.addU32(0x3C6u); // hashed while set (a rampage)
+	}
 	h.addBool(m_fastCower);
 	h.addU32(m_minCowerTime);
 	h.addU32(m_maxCowerTime);

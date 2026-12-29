@@ -7,6 +7,7 @@
 #endif
 
 #include "GameLogic/Combat/ObjectWeapons.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/SnapshotXfer.h"
 #include "GameLogic/Module/SpellBookPowers.h"
 #include "GameLogic/Module/SpellEffectModules.h"
@@ -336,7 +337,7 @@ void FreezingRainSpecialPower::doSpecialPowerAtLocation(const Coord3D &loc, unsi
 	{
 		emitCentreFX(m_data->m_fx, &loc);
 	}
-	++m_unported; // RW 0x687C4C: every fire grid cell's burn rate = BurnRateModifier (the fire logic is not ported): S-921
+	getObject()->logic().fire().changeBurnRateEverywhere(m_data->m_burnRateModifier); // RW 0x687C4C (BFME2 1.06 0x287519)
 }
 
 void CloudBreakSpecialPower::doSpecialPowerAtLocation(const Coord3D &loc, unsigned options)
@@ -611,7 +612,7 @@ std::vector<std::string> SpellBookPowers::stopLines()
 		"Scavenger, UntamedAllegiance and Devastate run their logic do* paths, with the map-centre FX (TerrainLogic vslot 0x20 = RW 0x462637, the "
 		"active boundary, switched by MAP_SWITCH_BORDER) and CloudBreak's SunbeamObject grid (RW 0x8C8B57: every created sunbeam draws what its "
 		"constructor and sendObjectCreated draw, TWO logic random draws each for the retail CloudBreakSunbeam (LifetimeUpdate's lifetime and the seed), "
-		"2 * N per cast for N grid points); not ported (counted per cast): the fire grid burn rate (RW 0x687C4C), CloudBreak's fire put-out (RW 0x68F383) "
+		"2 * N per cast for N grid points); FreezingRain sets the burn rate of the fire grid (RW 0x687C4C); not ported (counted per cast): CloudBreak's fire put-out (RW 0x68F383) "
 		"and the sunbeams' Lua terror (their panic gameplay), the production speed bonus consumer (RW 0x6AF3C8 is stored only), the defect side effects "
 		"(RW 0x699368 / 0x6938BD); the client's taint tree tint and ground decal (RW 0x67F6F0, 0x67D4CE: TheTerrainVisual) are not sent; lane TAINTAREA-1 "
 		"ported Taint / ElvenWood's area object on the caster's team (RW 0x69954A) and its circle in TheTaintManager (RW 0xAD4C10, GameLogic/System/"
@@ -634,6 +635,7 @@ std::vector<std::string> SpellBookPowers::stopLines()
 	out.push_back(SpellEffectModules::stopLine());
 	out.push_back(TerrainTrees::stopLine()); // lane SPELL-3: S-930
 	out.push_back(TerrainTrees::trees1StopLine()); // lane TREES1: S-5260
+	out.push_back(FireLogicSystem::stopLine()); // FIRELOGIC-106: S-7777
 	return out;
 }
 

@@ -53,6 +53,7 @@ public:
 	bool playedRecently(int index, double withinMs, double nowMs) const;
 	// where `index` last played (false: never played, or it had no position)
 	bool lastPlayedPosition(int index, Coord3D *position) const;
+	const MiscEvaData &miscEvaData() const { return m_ini.eva.miscEvaData(); }
 	int findEvent(const std::string &name) const { return m_ini.eva.findIndex(name, false); }
 	// RW 0x5DCC88 (BFME2 decomp Eva::isEventBlockedByTimeout, Eva.cpp:522): an unknown event counts as blocked; RW's status timer is not decoded (S-247):
 	// INFERENCE, blocked = a report now would be dropped as identical (it played, or another event blocked it, within its TimeBetweenEventsMS)

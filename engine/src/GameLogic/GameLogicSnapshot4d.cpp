@@ -73,8 +73,8 @@ void GameLogic::registerSave4dBlocks(GameState &gs)
 		"script engine");
 	add("obfme:Victory", saveLoad, [this](Xfer &x) { m_victory->xfer(x); }, nullptr, "victory");
 	// lane TAINTAREA-1: the weather block's OpenBFME trailer (version 2) also carries TheTaintManager's grid (retail's CHUNK_TaintManager)
-	gs.addOwnedSnapshotBlock("obfme:Weather", std::make_unique<Save4dSnapshot>(gs, [this](Xfer &x) { m_weather->xfer(x); }, nullptr), saveLoad, "SAVE-4d",
-		{ "weather", "taint manager" });
+	gs.addOwnedSnapshotBlock("obfme:Weather", std::make_unique<Save4dSnapshot>(gs, [this](Xfer &x) { m_weather->xfer(x); }, [this]() { m_weather->finishLoad(); }), saveLoad,
+		"SAVE-4d", { "weather", "taint manager", "fire logic" });
 	add("obfme:Economy", saveLoad, [this](Xfer &x) { m_economy->xfer(x); }, [this]() { m_economy->finishLoad(); }, "economy");
 	add("obfme:CreateAHero", saveLoad, [this](Xfer &x) { m_createAHeroes->xfer(x); }, [this]() { m_createAHeroes->finishLoad(); }, "create-a-hero");
 	gs.setLoadPreparation("obfme:CreateAHero", [this](Xfer &x) { m_createAHeroes->prepareLoad(x); },

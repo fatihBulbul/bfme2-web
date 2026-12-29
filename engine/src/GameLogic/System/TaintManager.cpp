@@ -84,6 +84,7 @@ void TaintManager::reallocCells(Region region, float cellSize)
 	m_width = width;
 	m_height = height;
 	m_cellSize = cellSize;
+	++m_revision;
 	recount();
 }
 
@@ -157,6 +158,7 @@ void TaintManager::updateRange(int firstX, int lastX, int y, int amount, bool ab
 	const size_t row = (size_t)y * (size_t)m_width;
 	const size_t first = row + (size_t)std::max(firstX, 0); // RW 0xAD4E00: x1 > 0 moves the first cell
 	const size_t last = row + (size_t)(lastX < m_width ? lastX + 1 : m_width);
+	++m_revision;
 	int cellX = firstX; // RW 0xAD5040: the visitor's x starts at the span's first x (not the clamped cell's: a retail quirk, client only)
 	for (size_t i = first; i < last; ++i)
 	{
@@ -371,6 +373,7 @@ void TaintManager::commit(Staged &&staged)
 	m_width = staged.width;
 	m_height = staged.height;
 	m_cells = std::move(staged.cells);
+	++m_revision;
 	recount();
 	refreshVisitor(); // RW 0xAD5292: a load refreshes the visitor
 }
@@ -382,5 +385,6 @@ void TaintManager::neutralize()
 		c = Cell{};
 	}
 	m_nonDefault = 0;
+	++m_revision;
 	refreshVisitor();
 }

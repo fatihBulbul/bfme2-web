@@ -133,7 +133,7 @@ TEST_CASE("mp2 net retail: a player whose process stops at frame 300 is dropped 
 {
 	OPENBFME_REQUIRE_START(s);
 	const int kFrames = 800;
-	const std::string common = "--map \"maps/map mp fall back 4p/map mp fall back 4p.map\" --seed 41 --script --crc-interval 100 --run-ahead 2 --drop 30 "
+	const std::string common = std::string("--map \"") + retailtest::peerFourPlayerMap() + "\" --seed 41 --script --crc-interval 100 --run-ahead 2 --drop 30 "
 							   "--jitter 10 --disconnect-ms 3000 --player-timeout-ms 8000 --frames " + std::to_string(kFrames);
 	// the joiners take the human slots 1 and 2 in the order they join (they load at their own pace); either way the leaver has an ally: slot 1 (Mordor,
 	// team 1) the Medium AI, slot 2 (Elves, team 0) the host

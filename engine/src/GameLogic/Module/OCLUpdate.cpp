@@ -13,10 +13,11 @@
 #include "Common/Thing/ModuleFactory.h"
 #include "Common/Thing/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Map/MapEdge.h"
+#include "GameLogic/SimMath.h"
 #include "GameLogic/Map/TerrainLogic.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/ObjectCreationList.h"
-#include "GameLogic/SimMath.h"
 
 #include <cstddef>
 #include <stdexcept>
@@ -42,36 +43,14 @@ const FieldParse kOCLUpdateFieldParse[] = {
 };
 #undef OU_OFF
 
+// RW 0x67D949 through MapEdge
 Coord3D findClosestEdgePoint(GameLogic &logic, const Coord3D &pos, const std::string &owner)
 {
-	// RW 0x67D949: nearest map edge in order low y, high x, high y, low x.
-	float hiX = 0.0f, hiY = 0.0f;
-	if (!logic.getActiveExtent(hiX, hiY)) // RW 0x67D95B: vslot 0x20, the active boundary
+	Coord3D out;
+	if (!MapEdge::findClosestEdgePoint(logic, pos, out))
 	{
 		// no fallback is silent: a map without boundaries has no edge to find (the edge is taken as (0, 0))
 		logic.reportError("OCLUpdate of " + owner + ": CreateAtEdge on a map without boundaries (no extent): the edge point is taken as (0, 0)");
-		hiX = hiY = 0.0f;
-	}
-	const float loX = 0.0f, loY = 0.0f;
-	auto dist = [](float a, float b) { return SimMath::fstpDword(SimMath::absD(SimMath::pc24SubW((double)a, (double)b))); };
-	const float d[4] = { dist(pos.y, loY), dist(pos.x, hiX), dist(pos.y, hiY), dist(pos.x, loX) };
-	int best = 0;
-	float bestD = d[0];
-	for (int i = 1; i < 4; ++i)
-	{
-		if (d[i] < bestD)
-		{
-			bestD = d[i];
-			best = i;
-		}
-	}
-	Coord3D out = pos;
-	switch (best)
-	{
-	case 0: out.y = loY; break;
-	case 1: out.x = hiX; break;
-	case 2: out.y = hiY; break;
-	case 3: out.x = loX; break;
 	}
 	return out;
 }

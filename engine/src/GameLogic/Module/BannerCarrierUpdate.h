@@ -39,10 +39,10 @@ class ModuleFactory;
 class BannerCarrierUpdateModuleData : public ModuleData
 {
 public:
-	unsigned m_idleSpawnRate = 0;              ///< +8 (frames)
-	unsigned m_meleeFreeUnitSpawnTime = 0;     ///< +0xC
-	unsigned m_diedRespawnTime = 0;            ///< +0x10
-	unsigned m_meleeFreeBannerReSpawnTime = 0; ///< +0x14
+	unsigned m_idleSpawnRate = 75;             ///< +8 (frames; the defaults are the 1.06 constructor's)
+	unsigned m_meleeFreeUnitSpawnTime = 50;    ///< +0xC
+	unsigned m_diedRespawnTime = 50;           ///< +0x10
+	unsigned m_meleeFreeBannerReSpawnTime = 50; ///< +0x14
 	std::vector<std::string> m_morphConditions; ///< +0x18 raw lines
 	std::vector<std::string> m_expLevelDraws;   ///< +0x24 raw lines
 	std::string m_bannerMorphFX;               ///< +0x30

@@ -7,7 +7,6 @@
 #include "Common/StateHash.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI/AIGarrisonStates.h"
-#include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/AI/AIXfer.h"
 #include "GameLogic/Combat/CombatNames.h"
 #include "GameLogic/Damage.h"
@@ -29,19 +28,6 @@ const float kCellsPerUnit = 0.1f;                // RW 0xBD83D4
 const float kHalf = 0.5f;                        // RW 0xBD869C
 const int kCellSize = 10;                        // RW 0x74853F / 0x748567: imul eax, eax, 0xA
 const int kNoLocomotorCells = 3;                 // RW 0x748436 push 3
-
-void burningDeathFinish(Object &obj)
-{
-	// RW 0x6992AF .. 0x6992E3: the body's last damage record scores the kill (RW 0x6955BC(obj, 1))
-	if (ActiveBody *ab = dynamic_cast<ActiveBody *>(obj.getBodyModule()))
-	{
-		if (Object *killer = obj.logic().findObjectByID(ab->lastDamager()))
-		{
-			killer->scoreTheKill(obj, 1);
-		}
-	}
-	obj.kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL); // RW 0x69931F .. 0x699325: RW 0x698EC3(8, 0)
-}
 } // namespace
 
 bool AIUpdateInterface::aiBurningDeath(CommandSourceType source)
@@ -144,7 +130,7 @@ StateReturnType AIBurningDeathState::update()
 	Object &obj = owner();
 	if (m_deathFrame <= obj.logic().getFrame())
 	{
-		burningDeathFinish(obj); // RW 0x699282
+		obj.runOffMapOrDie(); // RW 0x699282
 		return STATE_SUCCESS;
 	}
 	if (!m_move)

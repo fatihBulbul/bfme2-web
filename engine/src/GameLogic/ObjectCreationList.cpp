@@ -26,6 +26,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Map/TerrainTrees.h"
+#include "GameLogic/Module/StrafeAreaUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/PhysicsBehavior.h"
@@ -836,9 +837,13 @@ std::vector<Object *> ObjectCreationList::createObjectNugget(GameLogic &logic, c
 			{
 				continue;
 			}
-			if (n.moveUsesStrafeUpdate)
+			if (n.moveUsesStrafeUpdate) // + 0x103: the object's StrafeAreaUpdate takes the run (RW 0x7A82AF, 1.06 0x1F3016 .. 0x1F3034); refused: the plain move
 			{
-				unported(logic, m_unportedUses, "MoveUsesStrafeUpdate (RW 0x7A82AF)");
+				StrafeAreaUpdate *strafe = dynamic_cast<StrafeAreaUpdate *>(o->findModule("StrafeAreaUpdate"));
+				if (strafe && strafe->beginStrafe(where, *secondary))
+				{
+					continue;
+				}
 			}
 			ai->aiMoveToPosition(*secondary, CMD_FROM_PLAYER); // RW 0x5F28A7: AI command 0 from source 0 (RW 0x7536DD(0, 0)) through the AI's vslot 0x20
 		}
@@ -851,9 +856,9 @@ std::vector<Object *> ObjectCreationList::createObjectNugget(GameLogic &logic, c
 			{
 				continue;
 			}
-			// RW 0x5F28F8: atan2(secondary.y - y, secondary.x - x) on doubles, RW 0x644FD0, setOrientation
+			// RW 0x5F28F8: atan2(secondary.y - y, secondary.x - x) on doubles, + OrientationOffset (1.06 0x1F30D5: + 0x104), RW 0x644FD0, setOrientation
 			const float dy = SimMath::subf32(secondary->y, o->getPosition()->y), dx = SimMath::subf32(secondary->x, o->getPosition()->x);
-			o->setOrientation(normalizeAngle(SimMath::fstpDword(SimMath::atan2d(dy, dx))));
+			o->setOrientation(normalizeAngle(SimMath::fstpDword(SimMath::pc24AddW(SimMath::atan2d(dy, dx), (double)n.orientationOffset))));
 		}
 	}
 	return made;

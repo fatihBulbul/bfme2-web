@@ -29,6 +29,7 @@
 
 #include "Common/INIDataTypes.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Object/Contain/HordeContainCore.h"
 
 #include <array>
 #include <cstdint>
@@ -170,6 +171,9 @@ public:
 	virtual float getVisionSideOverride() const = 0;
 	virtual bool affectedByUpgrade(const UpgradeTemplate *upgrade) const = 0; // RW 0x86ECAB (slot 0xAC)
 	virtual void giveUpgrade(const UpgradeTemplate *upgrade, bool allMembers) = 0; // RW 0x871A90 (slot 0xB8)
+	// slot 76 (offset 0x130), called by AODCrushCollide::onCollide (BFME2 1.06 0x4BC0B8): a member touched `other`. Empty (`ret 8`) in HordeContain and
+	// HorseHordeContain; AODHordeContain (0x47B625) remembers a large unit and its members climb over it. Declared last: no earlier slot moves
+	virtual void trackLargeUnit(Object *member, Object *other) { (void)member; (void)other; }
 };
 
 class HordeContain : public UpdateModule, public ContainModuleInterface, public CreateModuleInterface, public HordeContainInterface
@@ -357,7 +361,7 @@ public:
 	// lane HORDE-2: the stop line of the re-forming after a melee (S-584)
 	static const char *reformStopLine();
 	// the member pass of one update (RW 0x875DC3-class slot, B1 HordeMemberOrder00245420 per member); true when members still have work
-	bool runMemberPass();
+	virtual bool runMemberPass();
 	// the model condition mirror of TransportContain::update (BFME: the owner's MOVING becomes the passengers' TRANSPORT_MOVING)
 	void mirrorMovingCondition();
 	bool movementEnabled() const { return m_movementEnabled; }
@@ -459,15 +463,18 @@ public:
 
 	friend struct Horde2HashAccess; // the HORDE-2 hash mutation tests (test_horde2_hash.cpp)
 
-private:
+protected: // AODHordeContain (Object/Contain/AODHordeContain.h) overrides the member's position, order and pass
 	void createPayload();
-	void placeMember(Object *member);
+	virtual void placeMember(Object *member);
+	// the contain's slot 7 (the member's position in the formation) as the member pass asks it: `slotAngle` is added to the horde's angle. Not const: the
+	// AOD override may mark the pass's work as not done
+	virtual Coord3D passSlotPosition(const Object &member, const HordeContainCore::Placement &owner, float &slotAngle);
 	// the removal of removeFromContain; `keepSlot`: the release of slot 0xA8 (RW 0x86EBF4), the member keeps its slot (lane GARRISON-3)
 	void removeMember(Object *obj, bool keepSlot);
 	// lane GARRISON-3: a member on the way that is gone or dead gives its kept slot back (S-1620 inference)
 	void forgetMemberOnTheWay(ObjectID id);
 	// the member pass pieces (HordeMemberPass.cpp)
-	void memberOrder(Object &member, const Coord3D &slotPos, float orientation, bool force);
+	virtual void memberOrder(Object &member, const Coord3D &slotPos, float orientation, bool force);
 	void moveHub(Object &member, const Coord3D &dest, float orientation);
 	void reassignMembersToNearestSlots();
 	bool slotCellClear(Object &member) const;

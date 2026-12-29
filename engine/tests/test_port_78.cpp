@@ -41,6 +41,15 @@ Object Port78Projectile
   MaxHealth = 100
  End
 End
+Object EntThrownBuildingRock
+ KindOf = PROJECTILE
+ Geometry = CYLINDER
+ GeometryMajorRadius = 2
+ GeometryHeight = 2
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+ End
+End
 Object Port78Vendor
  KindOf = CHUNK_VENDOR STRUCTURE IMMOBILE
  Geometry = BOX
@@ -55,7 +64,7 @@ Object Port78Vendor
   GrabOffset = X:7 Y:3
  End
 End
-Object Port78EmptyVendor
+Object Port78DefaultVendor
  KindOf = CHUNK_VENDOR STRUCTURE IMMOBILE
  Geometry = BOX
  GeometryMajorRadius = 10
@@ -159,16 +168,20 @@ TEST_CASE("PORT-78 vendor creates contained object, structural damage and rotate
  CHECK(events[0].position.y == doctest::Approx(207).epsilon(0.0001)); // tolerance: pi/2 is represented as float32, and CRT trigonometry is approximate
  CHECK(events[0].position.z == actor->getPosition()->z);
 }
-TEST_CASE("PORT-78 empty vendor still takes default damage; ordinary passenger keeps contain path")
+TEST_CASE("PORT-78 a vendor without GrabObject gives the default EntThrownBuildingRock and takes the default damage; ordinary passenger keeps contain path")
 {
  World f;
  Object *actor = f.unit("Port78Actor", 'A', 100, 200);
- Object *vendor = f.unit("Port78EmptyVendor", 'B', 300, 400);
+ Object *vendor = f.unit("Port78DefaultVendor", 'B', 300, 400);
  fire(actor, vendor);
+ REQUIRE(actor->getContain()->getContainCount() == 1);
+ Object *rock = actor->getContain()->getContainedItemsList()->front();
+ CHECK(rock->getTemplate() == f.logic->things().findTemplate("EntThrownBuildingRock")); // the ActiveBody data constructor's GrabObject (1.06)
  CHECK(vendor->getBodyModule()->getHealth() == 800.0f); // ctor RW 0x8C37D4 default 200
- CHECK(actor->getContain()->getContainCount() == 0);
  CHECK(f.logic->fxEvents().frameEvents().empty());
  Object *passenger = f.unit("Port78Passenger", 'B', 120, 200);
+ actor->getContain()->removeFromContain(rock); // one slot
+ REQUIRE(actor->getContain()->getContainCount() == 0);
  fire(actor, passenger);
  CHECK(passenger->getBodyModule()->getHealth() == 1000.0f);
  CHECK(passenger->getContainedBy() == actor); // RW 0x854353..0x854397

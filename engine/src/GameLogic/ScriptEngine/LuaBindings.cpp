@@ -631,14 +631,13 @@ int luaObjectEnterCowerState(lua_State *L) { return enterEmotion(L, 4, true); }
 int luaObjectEnterUncontrollableCowerState(lua_State *L) { return enterEmotion(L, 5, true); }
 int luaObjectEnterAlertState(lua_State *L) { return enterEmotion(L, 9, false); }
 
-// RW 0x738A24
+// RW 0x738A24, BFME2 1.06 0x33712B: LiveScripting::enterRampageState has the body
 int luaObjectEnterRampageState(lua_State *L)
 {
 	int id;
 	LuaObjectInfo o;
 	if (objectArg(L, 1, 1, &id) && findObject(L, id, &o))
 	{
-		inferred(L, "ObjectEnterRampageState: the module at Object+0x25C vtable +0x98 and the AI command 0x3A are not identified (spec G9)");
 		hostOf(L).enterRampageState(id);
 	}
 	return 0;

@@ -201,7 +201,10 @@ ParticleSystem::ParticleSystem(ParticleSystemManager &manager, const ParticleSys
 
 	if (m_info.m_particleType == PARTICLE_TYPE_GPU_TERRAINFIRE)
 	{
-		manager.noteUnverified("S-191", "GPU_TERRAINFIRE systems emit nothing: RW walks the terrain fire cell list (RW 0x7b13a5, global 0xde46a8), which the terrain lane has not ported");
+		// FIRELOGIC-106: the storage's slots are sized when the system is made (BFME2 1.06 0x3B04A8 -> 0x1F3C6B): 3 per burning point, at most 0x800, and
+		// 0x80 while nothing burns (a new game's systems are made before the first fire, so they keep 0x80)
+		const size_t burning = manager.environment().burningPoints().size();
+		m_terrainFireSlots = burning == 0 ? 0x80u : (std::uint32_t)std::min<size_t>(burning * 3, 0x800);
 	}
 	// step 10: system-level module state. Only Wind and the Event modules consume randomness.
 	if (m_wind)
@@ -548,7 +551,10 @@ void ParticleSystem::updateStorage()
 	}
 	if (m_info.m_particleType == PARTICLE_TYPE_GPU_TERRAINFIRE)
 	{
-		return; // needs the terrain fire cell list (stop S-191)
+		// FIRELOGIC-106: BFME2 1.06 0x3B07B8, as above
+		const float now = gpuNowFrames();
+		m_terrainFire.erase(std::remove_if(m_terrainFire.begin(), m_terrainFire.end(), [now](const TerrainFireParticle &p) { return p.expiry < now; }), m_terrainFire.end());
+		return;
 	}
 	// CPU storage: oldest first; particles created earlier in this system update are included
 	for (int p = m_firstParticle; p >= 0;)
@@ -619,16 +625,17 @@ void ParticleSystem::createParticles(int priority, int count)
 		attached = m_manager.templates().findTemplate(m_info.m_attachedSystemName);
 	}
 	ParticleEnvironment &env = m_manager.environment();
+	if (m_info.m_particleType == PARTICLE_TYPE_GPU_TERRAINFIRE)
+	{
+		emitTerrainFire(count);
+		return;
+	}
 	const bool gpu = m_info.m_particleType == PARTICLE_TYPE_GPU_PARTICLE;
 	for (int i = 0; i < count; ++i)
 	{
 		if (gpu && m_particleCount >= (std::uint32_t)GPU_SLOT_COUNT)
 		{
 			break; // canCreate: a free slot (RW 0x7b0f2f)
-		}
-		if (m_info.m_particleType == PARTICLE_TYPE_GPU_TERRAINFIRE)
-		{
-			break; // RW 0x7b13a5 walks the terrain fire cells (stop S-191)
 		}
 		ParticleInfo info;
 		generateParticleInfo(info, i, count);
@@ -641,6 +648,49 @@ void ParticleSystem::createParticles(int priority, int count)
 			}
 		}
 		createParticle(info, priority, attached, false);
+	}
+}
+
+// FIRELOGIC-106: BFME2 1.06 0x3B0869 (TerrainFireSystemStorageModule; RW 0x7B13A5): `count` passes over the burning points while a slot is free. Per point:
+// a draw in 0 .. 1 above CellEmissionChance (0x1F5445) passes on; the emission volume's position is relative to the point on the ground; a point the
+// local player does not see clearly emits nothing (its draws stay consumed); the velocity is asked at the world position (0x1F54C5).
+void ParticleSystem::emitTerrainFire(int count)
+{
+	ParticleEnvironment &env = m_manager.environment();
+	W3DDrawRandom &rng = env.clientRandom();
+	const std::vector<std::pair<int, int>> &points = env.burningPoints();
+	// INFERENCE: a system without a TerrainFireEmission volume is not in the data; its chance is taken as the block's default 0.7
+	const float chance = m_volume && m_volume->classId == MODULE_TERRAIN_FIRE_EMISSION
+			? static_cast<const TerrainFireEmissionModuleData *>(m_volume)->m_cellEmissionChance : 0.7f;
+	const float now = gpuNowFrames();
+	for (int i = 0; i < count && m_terrainFire.size() < m_terrainFireSlots; ++i)
+	{
+		for (const std::pair<int, int> &point : points)
+		{
+			if (m_terrainFire.size() >= m_terrainFireSlots)
+			{
+				break;
+			}
+			if (realDraw(rng, 0.0f, 1.0f) > chance)
+			{
+				continue;
+			}
+			TerrainFireParticle p;
+			const float x = (float)point.first, y = (float)point.second;
+			const float ground = env.groundHeight(x, y);
+			const Coord3D offset = computeParticlePosition(0, 1);
+			p.pos = Coord3D{ x + offset.x, y + offset.y, ground + offset.z };
+			if (env.shroudStatusAt(p.pos) != 0)
+			{
+				continue;
+			}
+			p.vel = computeParticleVelocity(p.pos);
+			p.lifetime = (float)(std::uint32_t)ftol(m_info.m_lifetime.getValue(rng));
+			p.birth = now;
+			p.expiry = p.lifetime + now;
+			p.random = realDraw(rng, 0.0f, 15.0f);
+			m_terrainFire.push_back(p);
+		}
 	}
 }
 

@@ -687,21 +687,26 @@ TEST_CASE("SPELLAUDIT-1 retail: every spell book summon makes the INI's count of
 
 // The BROKEN rows of logs/spellaudit1-matrix.md: each test pins what the port does TODAY next to retail's value (a gate fails on any failed assertion, so
 // no should_fail). The fix that makes a power work changes the pinned line to retail's value (named in the comment beside it).
-TEST_CASE("SPELLAUDIT-1 broken (pinned as it is today): Army of the Dead's six hordes are empty; retail fills each with 16 Oathbreakers (AODHordeContain)")
+TEST_CASE("SPELLAUDIT-1 retail: Army of the Dead makes six hordes of 16 Oathbreakers (AODHordeContain)")
 {
 	OPENBFME_REQUIRE_START(shared);
 	auto ctx = shared->world->enterContext();
 	OneCast c(*shared, 0, "SpellBookArmyoftheDead", 60);
 	CHECK(c.made("RohanOathbreakerHordeSmall").size() == 6u);
-	CHECK(c.made("RohanOathbreaker").size() == 0u); // BROKEN: retail 96 (OATHBREAKER_SMALL_HORDE_SIZE 16 x 6); AODHordeContain is not bound
+	size_t soldiers = 0; // OATHBREAKER_SMALL_HORDE_SIZE 16 x 6; the member template is a set of variants
+	for (Object *h : c.made("RohanOathbreakerHordeSmall"))
+	{
+		soldiers += h->getContain() ? h->getContain()->getContainCount() : 0u;
+	}
+	CHECK(soldiers == 96u);
 }
 
-TEST_CASE("SPELLAUDIT-1 broken (pinned as it is today): Dragon Strike makes no dragon; retail's comes in from the map edge (OCL_SpellBookDragonStrike, S-931)")
+TEST_CASE("SPELLAUDIT-1 retail: Dragon Strike makes one dragon (OCL_SpellBookDragonStrike, CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION)")
 {
 	OPENBFME_REQUIRE_START(shared);
 	auto ctx = shared->world->enterContext();
 	OneCast c(*shared, 3, "SpellBookDragonStrike", 10);
-	CHECK(c.made("SpellBookDragonStrikeDragon").size() == 0u); // BROKEN: retail 1 (CREATE_AT_EDGE_NEAR_TARGET_AND_MOVE_TO_LOCATION, S-931)
+	CHECK(c.made("SpellBookDragonStrikeDragon").size() == 1u);
 }
 
 TEST_CASE("SPELLFIX-1 retail: a vision ping without ShroudClearingRange clears its VisionRange (RW 0x73FB7A default -1, RW 0x69990F)")

@@ -3056,8 +3056,8 @@ TEST_CASE("factb spell book: every Isengard spell book power cast through the HU
 	// lane TAINTAREA-1: Taint has an effect of its own now (TheTaintManager's ground and its area object's GenericBuff aura on the caster's units, asserted
 	// as the TaintLand aura's modifier): its line passes by that, not by the heuristic, and its pin goes. The Devastation scene misses the 500 heuristic
 	// again (1869 lost with the cast, 1935 without, measured on the lane's tree): a KNOWN line once more (S-921: no effect of its own is asserted)
-	r.check({ { "spell SpellBookIndustry", "S-1997" }, { "spell SpellBookFueltheFires", "S-1997" }, { "spell SpellBookDragonStrike", "S-1997" },
-		{ "spell SpellBookDevastation", "S-921|no effect of DevastateSpecialPower" } });
+	// Dragon Strike runs now (StrafeAreaUpdate and the map edge OCLs, S-931): 2299 more health lost with the cast on the 1.06 data, its pin goes
+	r.check({ { "spell SpellBookIndustry", "S-1997" }, { "spell SpellBookFueltheFires", "S-1997" }, { "spell SpellBookDevastation", "S-921|no effect of DevastateSpecialPower" } });
 }
 
 TEST_CASE("factb spell book: every Mordor spell book power cast through the HUD's spell bar shows its effect")

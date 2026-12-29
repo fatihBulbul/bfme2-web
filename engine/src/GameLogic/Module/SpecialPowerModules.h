@@ -77,7 +77,7 @@ public:
 	bool m_reEnableAntiCategory = false;                       // +0x42
 	std::string m_initiateFX, m_triggerFX, m_antiFX;           // +0x44 / +0x48 / +0x4C (FXList names)
 	std::string m_setModelCondition;                           // +0x50 (the line, S-529)
-	float m_setModelConditionTime = 0.0f;                      // +0x54
+	float m_setModelConditionTime = 1.0f;                      // +0x54
 	int m_giveLevels = 0;                                      // +0x58
 	bool m_disableDuringAnimDuration = false;                  // +0x5C
 	bool m_idleWhenStartingPower = false;                      // +0x5D
@@ -262,7 +262,7 @@ private:
 // object as the source at the location (RW 0x8C7690 -> OCL::create RW 0x5F00CA); then every UpgradeName the player lacks is granted (RW
 // 0x8C76A5 .. 0x8C770A). Lane SPELL-2: doSpecialPower RW 0x8C73EF / AtObject RW 0x8C73D7, CREATE_AT_LOCATION, USE_OWNER_OBJECT (4), CREATE_ABOVE_LOCATION
 // (5: z + 300.0f, RW 0xBD9E90) and USE_SECONDARY_OBJECT_LOCATION (8: the closest object the NearestSecondaryObjectFilter allows, RW 0xA39090) run; the map edge
-// cases (0, 1, 2, 6) and the army spawn points (7) are counted (S-530).
+// cases 0, 1 and 2 run (GameLogic/Map/MapEdge.h); 6 and the army spawn points (7), which no 1.06 object uses, are counted (S-530).
 class OCLSpecialPowerModuleData : public SpecialPowerModuleData
 {
 public:
@@ -289,7 +289,7 @@ public:
 
 private:
 	const ObjectCreationList *pickOCL() const; // RW 0x8C7393
-	void createOCL(const ObjectCreationList *ocl, const Coord3D &where, bool hasSecondary);
+	void createOCL(const ObjectCreationList *ocl, const Coord3D &where, const Coord3D *secondary);
 	const OCLSpecialPowerModuleData *m_data;
 	std::vector<ObjectID> m_created; // the objects of the last cast (tests, the HUD)
 	ObjectID m_secondaryUsed = INVALID_ID; // USE_SECONDARY_OBJECT_LOCATION: the object found by the last cast (tests)

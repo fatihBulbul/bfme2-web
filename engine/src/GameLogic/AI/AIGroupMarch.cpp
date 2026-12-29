@@ -30,8 +30,7 @@
 //   * RW 0x77348C moveFormationToPos (decomp AIGroupMoveFormation.cpp): see the comments in the body.
 // INFERENCE / NOT PORTED (stop S-4462): the closest enemy of RW 0x701443 is the port's partition scan (alive ENEMIES within the range in 2D; the
 // qualifiers 0xE4 are not read: S-1227 / S-326); the group's dirty recompute (RW 0x76F037: the speed, no reader here) is not ported; a horde's damage
-// record (H + 0x298, HordeContain slot 36 RW 0x86EE52) is read from its members' bodies; the terrain fire system's burning cells are never marked
-// (S-191); the ground layer only (S-161); the tighten move itself (groupTightenToPosition) is not ported: a tighten makes the port's ZH group move.
+// record (H + 0x298, HordeContain slot 36 RW 0x86EE52) is read from its members' bodies; the ground layer only (S-161); the tighten move itself (groupTightenToPosition) is not ported: a tighten makes the port's ZH group move.
 
 #include "GameLogic/AI/AIGroup.h"
 #include "GameLogic/AI/AIGarrisonStates.h"
@@ -115,7 +114,7 @@ const char *AIGroup::marchStopLine()
 	return "[S-4462] the formation march (lanes BACKLOG-8 / PORT-13: RW 0x774897's head, 0x774E2F, 0x7747DE, 0x76F115, 0x6FAA6D, 0x77348C modes 0 and 1) runs for a "
 		   "player's group of more than one unit with AIData UseFormations (and AttackMoveUsesFormations for an attack-move); INFERENCE: the closest enemy (RW 0x701443, "
 		   "qualifiers 0xE4) is the alive ENEMIES partition scan, a horde's damage record is its members' bodies; NOT ported: the group's speed recompute (RW 0x76F037), "
-		   "the tighten move (a tighten makes the ZH group move), the burning cells of the ground search (S-191), the bridge / wall layers (S-161)";
+		   "the tighten move (a tighten makes the ZH group move), the bridge / wall layers (S-161)";
 }
 
 bool AIGroup::getCenter(Coord3D &center) const

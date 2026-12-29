@@ -219,9 +219,10 @@ class AttributeModifierAuraUpdateModuleData : public UpgradeModuleData
 {
 public:
 	std::string m_bonusName;                          ///< +0x08
-	unsigned m_refreshDelay = 0;                      ///< +0x18 (frames)
+	unsigned m_refreshDelay = 1;                      ///< +0x18 (frames; the constructor writes 1, 1.06 0x49BBD5)
 	float m_range = 0.0f;                             ///< +0x1C
-	bool m_allowPowerWhenAttacking = false;           ///< +0x20
+	// The constructor writes true (1.06 0x49BBD5: mov byte [esi + 0x20], 1) and no 1.06 aura gives the row: a leader's aura does not stop while it attacks
+	bool m_allowPowerWhenAttacking = true;            ///< +0x20
 	bool m_targetEnemy = false;                       ///< +0x21
 	std::shared_ptr<const ObjectFilter> m_objectFilter; ///< +0x24 (null: not given)
 	bool m_startsActive = false;                      ///< +0x158
@@ -274,7 +275,7 @@ public:
 	bool m_buttonTriggered = false;         ///< +0x139
 	bool m_singleBurst = false;             ///< +0x13A
 	int m_healingAmount = 0;                ///< +0x13C
-	unsigned m_healingDelay = 0;            ///< +0x140 (frames)
+	unsigned m_healingDelay = 0xFFFFFFFFu;  ///< +0x140 (frames; the constructor writes -1: a module without the row does not pulse by itself)
 	unsigned m_startHealingDelay = 0;       ///< +0x144
 	int m_radius = 0;                       ///< +0x148
 	bool m_affectsWholePlayer = false;      ///< +0x14C

@@ -64,7 +64,7 @@ class KeepObjectDieModuleData : public ModuleData
 {
 public:
 	DieMuxData m_dieMux;
-	unsigned m_collapsingTime = 0; ///< frames (RW +0x38)
+	unsigned m_collapsingTime = 25; ///< frames (RW +0x38; the constructor writes 25, 1.06)
 	bool m_stayOnRadar = false;    ///< RW +0x3C
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -75,7 +75,12 @@ public:
 	OBFME_MODULE_XFER(KeepObjectDie) // lane SAVE-4b: BehaviorModule's (no state)
 	KeepObjectDie(Thing *thing, const KeepObjectDieModuleData *data) : BehaviorModule(thing, data), m_data(data) {}
 	DieModuleInterface *getDie() override { return this; }
-	void onDie(const DieModuleInterface::Event &) override {}
+	// 1.06 0x486CF6: a dead player's object is destroyed; another one is COLLAPSING for CollapsingTime frames (whatever the death mux says) and, with
+	// StayOnRadar and the mux's yes, goes back on the radar Object::onDie took it off (0x486D69)
+	void onDie(const DieModuleInterface::Event &event) override;
+	// the client's radar capture asks (it lists live objects from their state): a dead object of this module stays listed. No 1.06 object gives StayOnRadar
+	// together with a mux row, so the data alone answers
+	bool staysOnRadar() const { return m_data->m_stayOnRadar; }
 
 private:
 	const KeepObjectDieModuleData *m_data;

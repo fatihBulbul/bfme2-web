@@ -31,7 +31,8 @@ struct State
 	float cellSize = 0.0f;
 	unsigned unlook = 30;
 	RGBColor color{ 0.0f, 0.0f, 0.0f };
-	std::uint8_t clearAlpha = 255, fogAlpha = 127, shroudAlpha = 0;
+	std::uint8_t clearAlpha = 255, fogAlpha = 127, shroudAlpha = 0, taintAlpha = 0;
+	bool taintOn = false;
 	float stealth = 0.0f;
 	bool useShroud = false;
 	bool showRandomPlayerTemplate = true, showRandomStartPos = true, showRandomColor = true; // lane HUD-5 (RW 0x7836C0 defaults)
@@ -112,6 +113,8 @@ FieldParse kGameData[] = {
 	{ "ClearAlpha", INI::parseUnsignedByte, nullptr, VS_OFF(clearAlpha) },
 	{ "FogAlpha", parseNoting<INI::parseUnsignedByte>, SEEN_DATA(SEEN_FOG), VS_OFF(fogAlpha) },
 	{ "ShroudAlpha", parseNoting<INI::parseUnsignedByte>, SEEN_DATA(SEEN_SHROUD), VS_OFF(shroudAlpha) },
+	{ "TaintOn", INI::parseBool, nullptr, VS_OFF(taintOn) },
+	{ "TaintAlpha", INI::parseUnsignedByte, nullptr, VS_OFF(taintAlpha) },
 	{ "StealthFriendlyOpacity", parseNoting<INI::parsePercentToReal>, SEEN_DATA(SEEN_STEALTH), VS_OFF(stealth) },
 	{ nullptr, skipField, nullptr, 0 }
 };
@@ -207,6 +210,8 @@ bool finish(const State &s, VisionSettings &out, std::string *error)
 	out.clearAlpha = s.clearAlpha;
 	out.fogAlpha = s.fogAlpha;
 	out.shroudAlpha = s.shroudAlpha;
+	out.taintOn = s.taintOn;
+	out.taintAlpha = s.taintAlpha;
 	out.stealthFriendlyOpacity = s.stealth;
 	out.useShroud = s.useShroud;
 	out.showRandomPlayerTemplate = s.showRandomPlayerTemplate;

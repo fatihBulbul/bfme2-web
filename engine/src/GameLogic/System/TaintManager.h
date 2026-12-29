@@ -94,6 +94,8 @@ public:
 	const Region &region() const { return m_region; }
 	bool anyNonDefault() const { return m_nonDefault > 0; } ///< the state hash's section exists only then (a game without a cast keeps its hash)
 
+	std::uint64_t revision() const { return m_revision; } ///< OpenBFME, client only: it grows with every change of the cells (not hashed, not saved)
+
 	void crc(StateHasher &h) const;
 	// RW 0xAD4B80 -> 0xAD50B0 -> 0xAD57E0 in retail's layout. Loading reads into `staged` (validated, nothing of this manager touched); commit() takes it.
 	// A load needs this manager's grid (the same map and GameData: extent, cell size, inverse and dimensions), as the game it loads into has
@@ -125,4 +127,5 @@ private:
 	std::vector<Cell> m_cells;      ///< + 0x28
 	Visitor m_visitor;              ///< + 0x2C (client)
 	int m_nonDefault = 0;           ///< OpenBFME: cells not in the constructor's state
+	std::uint64_t m_revision = 0;   ///< OpenBFME: see revision()
 };

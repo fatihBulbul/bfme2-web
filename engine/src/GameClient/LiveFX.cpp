@@ -11,10 +11,12 @@
 #include "Common/Thing/ThingFactory.h"
 #include "Common/Thing/ThingTemplate.h"
 #include "GameClient/LiveGame.h"
+#include "GameClient/ScorchMesh.h"
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DModelDrawBones.h"
 #include "GameLogic/System/InvisibilityManager.h"
 #include "GameLogic/Combat/CombatQueries.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/ObjectFilterMatch.h"
 #include "GameLogic/ObjectTemplateInfo.h"
@@ -302,6 +304,21 @@ std::uint32_t LiveFX::logicFrame() const
 float LiveFX::groundHeight(float x, float y)
 {
 	return m_game.logic().getGroundHeight(x, y);
+}
+
+const WorldHeightMap *LiveFX::scorchMap() const
+{
+	return m_game.map().hasHeightMap ? &m_game.map().heightMap : nullptr;
+}
+
+void LiveFX::scorchShade(std::uint8_t out[3]) const
+{
+	if (!m_game.map().chunks.hasGlobalLighting)
+	{
+		out[0] = out[1] = out[2] = 255;
+		return;
+	}
+	ScorchMesh::shade(m_game.map().chunks.lighting, out);
 }
 
 bool LiveFX::viewShake(const Coord3D &epicenter, int type, float angle)
@@ -1218,6 +1235,18 @@ void LiveFX::frameEvents(Drawable &d, size_t entryIndex, const DrawEntry &e, Fra
 void LiveFX::updateAttachedSystems()
 {
 	DrawableManager &dm = m_game.drawables();
+	// FIRELOGIC-106: the burning points are copied while the logic is held; W3DFire's update follows (BFME2 1.06 0x98894)
+	const FireLogicSystem &fire = m_game.logic().fire();
+	if (fire.revision() != m_fireRevision || (int)m_burningPoints.size() != fire.burningCells())
+	{
+		m_fireRevision = fire.revision();
+		m_burningPoints.clear();
+		for (const std::pair<int, int> &cell : fire.burningPoints())
+		{
+			m_burningPoints.emplace_back(FireLogicSystem::worldCentre(cell.first), FireLogicSystem::worldCentre(cell.second));
+		}
+	}
+	m_terrainFire.update(m_playback, m_burningPoints, m_mapWeather == 1);
 	// drawables that are gone
 	for (auto it = m_attached.begin(); it != m_attached.end();)
 	{

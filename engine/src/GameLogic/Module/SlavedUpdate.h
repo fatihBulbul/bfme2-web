@@ -94,6 +94,8 @@ public:
 	virtual void onSlaverDie(const DieModuleInterface::Event *info) = 0;   // slot 2
 	virtual void onSlaverDamage(const DamageInfo &info) = 0;               // slot 3
 	virtual bool isSelfTasking() const { return false; }                  // slot 4 (RW 0x9188EB)
+	virtual void unleash() {}                                               // slot 6 (BFME2 1.06 0x4A18C0: the byte + 0x44 = 1)
+	virtual bool isUnleashed() const { return false; }                      // slot 7 (+ 0x44)
 	virtual bool dieOnMastersDeath() const = 0;                             // slot 8 (+ 0x55)
 	// the slaved interface of `obj`'s first module that has one (the loop of RW 0x862865 / 0x862B07 over the behaviour interface's slot 0x68)
 	static SlavedUpdateInterface *of(Object &obj);
@@ -140,6 +142,8 @@ public:
 	void onEnslave(const Object *slaver) override;                  // RW 0x8A510B
 	void onSlaverDie(const DieModuleInterface::Event *info) override; // RW 0x8A51B9
 	void onSlaverDamage(const DamageInfo &info) override;           // RW 0x8A52FB
+	void unleash() override { m_selfTaskFlag = true; }
+	bool isUnleashed() const override { return m_selfTaskFlag; }
 	bool dieOnMastersDeath() const override { return m_data->m_dieOnMastersDeath; }
 
 	const SlavedUpdateModuleData *data() const { return m_data; }

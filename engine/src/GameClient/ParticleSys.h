@@ -84,6 +84,12 @@ public:
 	virtual ParticleAttachInfo swirlInfluence(std::uint32_t objectId, const Coord3D &pos) { (void)objectId; (void)pos; return ParticleAttachInfo(); }
 	// Event modules fire an FXList by name at a position (RW FXList::doFXPos static wrapper 0x494615)
 	virtual void playFXList(const std::string &fxListName, const Coord3D &pos, const Matrix3D *mtx) = 0;
+	// FIRELOGIC-106: the centres of the burning ground cells, the world's integers in x then y order (BFME2 1.06 TheFireLogicSystem + 0x84)
+	virtual const std::vector<std::pair<int, int>> &burningPoints()
+	{
+		static const std::vector<std::pair<int, int>> none;
+		return none;
+	}
 	virtual bool hasFXList(const std::string &fxListName) = 0;           ///< RW 0x5e20a2 found a list (an event whose list is unknown never fires)
 };
 
@@ -248,6 +254,14 @@ public:
 	const RenderObjectUpdateModuleData *renderObjectUpdateModule() const { return m_updateRenderObject; }
 	const DefaultPhysicsModuleData *physicsModule() const { return m_physics; }
 	float gpuNow() const { return gpuNowFrames(); }
+	// FIRELOGIC-106: a GPU_TERRAINFIRE system has no particle objects (they count in no particle total): its vertex buffer's used slots, oldest first
+	struct TerrainFireParticle
+	{
+		Coord3D pos, vel;
+		float lifetime = 0.0f, birth = 0.0f, random = 0.0f, expiry = 0.0f;
+	};
+	const std::vector<TerrainFireParticle> &terrainFire() const { return m_terrainFire; }
+	std::uint32_t terrainFireSlots() const { return m_terrainFireSlots; }
 
 private:
 	friend class ParticleSystemManager;
@@ -267,6 +281,7 @@ private:
 	// RW 0x5f332e
 	bool finish();
 	void updateStorage();
+	void emitTerrainFire(int count); ///< BFME2 1.06 0x3B0869
 	bool updateParticle(int index);
 	void initParticleModules(Particle &p);
 	void updateColor(Particle &p);
@@ -346,6 +361,8 @@ private:
 	// storage module (CPU): the system's particle list, oldest first
 	int m_firstParticle = -1, m_lastParticle = -1;
 	std::uint32_t m_particleCount = 0;
+	std::vector<TerrainFireParticle> m_terrainFire;
+	std::uint32_t m_terrainFireSlots = 0;
 };
 
 // RW ParticleSystemManager (vtable 0xbf7a00; update = slot 10 0x5f5123).
@@ -391,7 +408,7 @@ public:
 	}
 	const Particle &particle(int index) const { return m_pool[(size_t)index]; }
 
-	// Acceptance-stop lines for behaviour RW has that this port does not reproduce, raised the first time a system hits them (S-191, S-192).
+	// Acceptance-stop lines for behaviour RW has that this port does not reproduce, raised the first time a system hits them (S-192, S-193).
 	std::vector<std::string> unverified() const;
 	void noteUnverified(const char *code, const char *text);
 

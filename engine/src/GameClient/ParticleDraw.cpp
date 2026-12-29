@@ -195,6 +195,10 @@ void ParticleDrawBuilder::buildGpu(const ParticleSystem &s, const ParticleSystem
 		g.random = pp.random;
 		b.gpu.push_back(g);
 	}
+	for (const ParticleSystem::TerrainFireParticle &p : s.terrainFire()) // FIRELOGIC-106: the same vertex (BFME2 1.06 0x3B0AEC)
+	{
+		b.gpu.push_back(GpuInstance{ p.pos.x, p.pos.y, p.pos.z, p.lifetime, p.vel.x, p.vel.y, p.vel.z, p.birth, p.random });
+	}
 	// the SAS callbacks (RW 0x5f61b1 / 0x5f6bd5 / 0x5f6f40) bind the module values of the system being drawn
 	GpuDrawParams &gp = b.gpuParams;
 	gp.now = s.gpuNow();
@@ -575,7 +579,7 @@ std::vector<DrawBatch> ParticleDrawBuilder::build(const ParticleSystemManager &m
 		switch (draw->classId)
 		{
 		case MODULE_GPU_DRAW:
-			if (type != PARTICLE_TYPE_GPU_PARTICLE)
+			if (!gpuType)
 			{
 				return;
 			}
