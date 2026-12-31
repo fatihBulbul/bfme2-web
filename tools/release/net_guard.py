@@ -72,6 +72,10 @@ ALLOWED_LAUNCHER = {"launcher/scripts/net/http_fetch.gd": {"HTTPClient"},
                     "launcher/scripts/net/social_client.gd": {"HTTPRequest", "HTTPClient"},
                     # lane CRASHACT-1: the launcher's crash reports (the game's crash client, the same file): crash_client_problems
                     "launcher/scripts/net/crash_client.gd": {"HTTPRequest", "HTTPClient"}}
+# BFME2-WEB: game.gd's wrappers of JavaScriptBridge.eval, and what their bodies hand to it
+WEB_BRIDGE_CALLS = {"_web_mp_js_eval", "_web_report"}
+WEB_WRAPPER_BODIES = {"_web_mp_js_eval": [("ident", "code")],
+                      "_web_report": [("string", "if (window.BFME2Report) window.BFME2Report."), ("punct", "+"), ("ident", "call_text")]}
 # lane ONLINE-2: game file -> the findings it may have: the online lobby client (its requests: online_lobby_problems)
 # lane ONLINE-4: the online screens' transport (scripts/online_http.gd: the requests OnlineShell.apt's lobby client queues), the same rule
 # lane ONEZIP-1: a game started directly runs the OpenBFME Launcher beside it once (the one updater; the game itself still opens no
@@ -84,7 +88,7 @@ ALLOWED_GAME = {"godot/scripts/online_lobby.gd": {"HTTPRequest", "HTTPClient"}, 
                 "godot/scripts/crash/crash_client.gd": {"HTTPRequest", "HTTPClient"},
                 # BFME2-WEB: the browser build's calls into its own page (godot/web/shell.html: graphics profile, language, downloads the page
                 # runs, shader wait); web_bridge_problems: the called code opens no connection itself
-                "godot/scripts/game.gd": {"JavaScriptBridge"}, "godot/scripts/game_options.gd": {"JavaScriptBridge"},
+                "godot/scripts/game.gd": {"JavaScriptBridge", *WEB_BRIDGE_CALLS}, "godot/scripts/game_options.gd": {"JavaScriptBridge"},
                 "godot/scripts/release/first_run.gd": {"JavaScriptBridge"}, "godot/scripts/release/release.gd": {"JavaScriptBridge"}}
 ONLINE_LOBBY = "godot/scripts/online_lobby.gd"
 CRASH_CLIENT_FILES = ("godot/scripts/crash/crash_client.gd", "launcher/scripts/net/crash_client.gd")
@@ -372,11 +376,15 @@ def gdscript_findings(text: str, path: str | None = None) -> list[str]:
         if kind == "string":
             if GODOT_NET.match(value):
                 found.append(f"line {line}: string \"{value}\"")
+            if value in WEB_BRIDGE_CALLS:
+                found.append(f"line {line}: string \"{value}\"")
             if value in FILE_MANAGER_METHODS or value in GODOT_OS_CALLS:
                 found.append(f"line {line}: string \"{value}\" names an OS process / file-manager method")
             continue
         if kind != "ident":
             continue
+        if value in WEB_BRIDGE_CALLS:
+            found.append(f"line {line}: {value}")
         if GODOT_NET.match(value) and not (k and stream[k - 1][1] == "."):
             found.append(f"line {line}: {value}")
         if value in GODOT_OS_CALLS and k >= 2 and stream[k - 1][1] == "." and stream[k - 2][1] == "OS":
@@ -443,16 +451,78 @@ def game_finding_allowed(path: str, finding: str) -> bool:
 WEB_NETWORK = re.compile(r"\bfetch\s*\(|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|RTCPeerConnection|importScripts|wss?://|\.src\s*=")
 
 
-WEB_BRIDGE_CALLS = {"_web_mp_js_eval", "_web_report"}  # game.gd's wrappers of JavaScriptBridge.eval
+# one literal of page code, whole: the page's own window.BFME2* members and calls, placeholders, words in quotes, numbers and the operators between
+# them. No escape, no computed member, no second statement, no other name (import, location, eval, constructor ...)
+WEB_CODE = re.compile(r"(?:window\.BFME2\w*(?:\.(?!constructor\b|prototype\b|__)\w+)*|%s|%d|'\w*'|\d+|true\b|false\b|if \(|===|&&|[?:(),= ])*;?")
+WEB_REPORT_CODE = re.compile(r"\w+\((?:%s|%d|'\w*')?\)")
+
+
+def _split_operands(toks: list[tuple[str, str, int, int]]) -> list[list[tuple[str, str]]]:
+    """the operands of a `%`: the elements of its [ ... ], or the one operand"""
+    items = [(kind, value) for kind, value, _, _ in toks]
+    if not items or items[0] != ("punct", "["):
+        return [items]
+    out, depth = [[]], 0
+    for item in items[1:-1]:
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(item[1], 0) if item[0] == "punct" else 0
+        if item == ("punct", ",") and depth == 0:
+            out.append([])
+        else:
+            out[-1].append(item)
+    return out if items[-1] == ("punct", "]") else [[]]
+
+
+def _is_json(operand: list[tuple[str, str]]) -> bool:
+    """the operand is one JSON.stringify( ... ) call and nothing after it"""
+    if operand[:4] != [("ident", "JSON"), ("punct", "."), ("ident", "stringify"), ("punct", "(")]:
+        return False
+    depth = 0
+    for k, (kind, value) in enumerate(operand):
+        if kind == "punct" and value in "()":
+            depth += 1 if value == "(" else -1
+            if depth == 0:
+                return k == len(operand) - 1
+    return False
+
+
+def _is_word_choice(operand: list[tuple[str, str]]) -> bool:
+    """`"true" if <condition> else "false"`, in parentheses or not"""
+    if len(operand) > 2 and operand[0] == ("punct", "(") and operand[-1] == ("punct", ")"):
+        operand = operand[1:-1]
+    return (len(operand) >= 5 and operand[0][0] == operand[-1][0] == "string" and operand[1] == ("ident", "if") and operand[-2] == ("ident", "else")
+            and [v for _, v in operand].count("else") == 1 and all(re.fullmatch(r"\w+", operand[k][1]) for k in (0, -1)))
+
+
+def _page_code_ok(arg: list[tuple[str, str, int, int]], first: re.Pattern) -> bool:
+    """the argument of a page call: one literal; or a literal % operands (a %s takes JSON.stringify(...) or a choice of two words, a %d a number);
+    or literals and JSON.stringify(...) calls joined by +"""
+    if not arg or arg[0][0] != "string" or not first.fullmatch(arg[0][1]):
+        return False
+    rest = arg[1:]
+    if not rest:
+        return True
+    if rest[0][:2] == ("punct", "%"):
+        places = re.findall(r"%[sd]", arg[0][1])
+        operands = _split_operands(rest[1:])
+        return len(places) == len(operands) and all(o and (p == "%d" or _is_json(o) or _is_word_choice(o)) for p, o in zip(places, operands))
+    parts, depth = [[]], 0
+    for kind, value, _, _ in rest:
+        depth += {"(": 1, ")": -1}.get(value, 0) if kind == "punct" else 0
+        if (kind, value) == ("punct", "+") and depth == 0:
+            parts.append([])
+        else:
+            parts[-1].append((kind, value))
+    return not parts[0] and all(_is_json(p) or (len(p) == 1 and p[0][0] == "string" and "%" not in p[0][1] and WEB_CODE.fullmatch(p[0][1]) is not None)
+                                for p in parts[1:])
 
 
 def web_bridge_problems(text: str) -> list[str]:
     """BFME2-WEB: a script that may call the page (JavaScriptBridge) hands it no code that opens a connection. JavaScriptBridge is used only as
-    .eval(...) and .force_fs_sync(); each eval, direct or through a wrapper, starts with a literal that names the page's own window.BFME2* functions (the
-    report wrapper: a method call of window.BFME2Report); the one non-literal is each wrapper's own body; no string literal of the script names a
-    network API or an address"""
+    .eval(...) and .force_fs_sync(); the code of each eval, direct or through a wrapper, is literals that name nothing but the page's own
+    window.BFME2* functions (WEB_CODE) with JSON or numbers put in (_page_code_ok); the only other code is each wrapper's own body; no string literal
+    of the script names a network API"""
     toks = lex_gd_stream(text)
-    out = [f"line {line}: a network API or an address in a string of a script that calls the page" for kind, value, line, _ in toks
+    out = [f"line {line}: a network API in a string of a script that calls the page" for kind, value, line, _ in toks
            if kind == "string" and WEB_NETWORK.search(value)]
     func = ""
     for k, (kind, value, line, _) in enumerate(toks):
@@ -468,20 +538,23 @@ def web_bridge_problems(text: str) -> list[str]:
             if nxt[:3] != [".", "eval", "("]:
                 out.append(f"line {line}: JavaScriptBridge used for something else than eval / force_fs_sync")
                 continue
-            arg = k + 4
+            start = k + 4
         elif value in WEB_BRIDGE_CALLS and toks[k - 1][1] != "func":
             if nxt[:1] != ["("]:
                 out.append(f"line {line}: {value} is not called directly")
                 continue
-            arg = k + 2
+            start = k + 2
         else:
             continue
-        first = toks[arg] if arg < len(toks) else ("", "", 0, 0)
-        if value == "JavaScriptBridge" and func == "_web_mp_js_eval" and first[:2] == ("ident", "code"):
+        depth, end = 0, start
+        while end < len(toks) and not (toks[end][0] == "punct" and depth == 0 and toks[end][1] in ",)"):
+            depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(toks[end][1], 0) if toks[end][0] == "punct" else 0
+            end += 1
+        arg = toks[start:end]
+        if value == "JavaScriptBridge" and [t[:2] for t in arg] == WEB_WRAPPER_BODIES.get(func):
             continue
-        wanted = r"\w+\(" if value == "_web_report" else r"(?:if \()?window\.BFME2\w+"
-        if first[0] != "string" or not re.match(wanted, first[1]):
-            out.append(f"line {line}: page code that does not start with a literal call of the page's own functions")
+        if not _page_code_ok(arg, WEB_REPORT_CODE if value == "_web_report" else WEB_CODE):
+            out.append(f"line {line}: page code that is not a literal call of the page's own functions")
     return out
 
 

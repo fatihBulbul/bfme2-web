@@ -217,6 +217,10 @@ def main() -> int:
     project_dir = Path(args.project).resolve()
 
     if not args.skip_export:
+        # yerel denemelerin ekran goruntuleri (--screens goreli yolla verilince) export'a kaynak diye girer: oyun resmi canliya cikmaz
+        if (project_dir / "shots").exists():
+            print(f"{project_dir / 'shots'} var: deneme ekran goruntuleri pakete girerdi; once baska yere tasi", file=sys.stderr)
+            return 1
         if out_dir.exists():
             shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)

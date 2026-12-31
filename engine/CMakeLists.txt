@@ -766,6 +766,9 @@ get_filename_component(OPENBFME_X87_ORACLE_BAT "${CMAKE_CURRENT_SOURCE_DIR}/../t
 target_compile_definitions(openbfme_tests PRIVATE OPENBFME_X87_ORACLE_SOURCES="${OPENBFME_X87_ORACLE_CPP}|${OPENBFME_X87_ORACLE_BAT}")
 openbfme_apt_configure_tests(openbfme_tests)
 target_include_directories(openbfme_tests PRIVATE thirdparty/doctest)
+# doctest forward-declares std::ostream outside MSVC and libc++; a CHECK on a std::shared_ptr then needs <ostream> (libstdc++'s shared_ptr.h
+# only includes <iosfwd>), which a test file has only by luck
+target_compile_definitions(openbfme_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
 target_compile_definitions(openbfme_tests PRIVATE
     OPENBFME_LUA_PRISTINE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/lua-4.0.1"
     OPENBFME_LUA_PATCH_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/Libraries/Lua")

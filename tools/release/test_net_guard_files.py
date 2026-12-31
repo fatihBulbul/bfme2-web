@@ -159,8 +159,26 @@ def test_the_browser_bridge_opens_no_connection():
     for bad in ('JavaScriptBridge.eval("window.BFME2X(fetch(\'/x\'))")', 'var u := "wss://a.example"', 'JavaScriptBridge.eval(code)',
                 'func other(code):\n\tJavaScriptBridge.eval(code)', '_web_mp_js_eval(\n\tbuild())', '_web_mp_js_eval("new WebSocket(u)")',
                 '_web_report(text)', 'JavaScriptBridge.get_interface("window")', 'var f := _web_mp_js_eval', 'JavaScriptBridge.eval("alert(1)")',
-                'var c := "new XMLHttpRequest()"\n_web_mp_js_eval("window.BFME2X(%s)" % c)'):
+                'var c := "new XMLHttpRequest()"\n_web_mp_js_eval("window.BFME2X(%s)" % c)',
+                # an address, a navigation, a second statement, a computed member, an escape, another object behind the page's own name
+                '_web_mp_js_eval("window.BFME2X(\'https://a.example/x\')")', '_web_mp_js_eval("window.BFME2X(); location = \'x\'")',
+                '_web_mp_js_eval("window.BFME2X && import(\'x\')")', '_web_mp_js_eval("window.BFME2X[\'a\'](1)")',
+                '_web_mp_js_eval("window.BFME2X.constructor(\'x\')")', r'_web_mp_js_eval("window.BFME2X(\u0066etch(1))")',
+                '_web_mp_js_eval("window.BFME2X || window.open(1)")',
+                # what is put into the code: JSON or a number, nothing else
+                '_web_mp_js_eval("window.BFME2X(%s)" % url)', '_web_mp_js_eval("window.BFME2X(" + url + ")")',
+                '_web_mp_js_eval("window.BFME2X(%s)" % (JSON.stringify(a) + b))', '_web_mp_js_eval("window.BFME2X(%d, %s)" % [n, s])',
+                '_web_report("fail(%s)" % message)', '_web_report("x(1);y(2)")', 'func _web_report(t):\n\tJavaScriptBridge.eval(t)'):
         assert net_guard.web_bridge_problems(bad), bad
+    for good in ('_web_mp_js_eval("window.BFME2X(%s, %d)" % [JSON.stringify({"a": [1, "https://x"]}), int(n)])',
+                 'JavaScriptBridge.eval("window.BFME2X(" + JSON.stringify(str(d.get("a", ""))) + ") : false")',
+                 '_web_mp_js_eval("window.BFME2X(%s)" % ("true" if a == "b" else "false"))'):
+        assert net_guard.web_bridge_problems(good) == [], good
+    # the wrappers are game.gd's own: another script may not name them, as a call or as a string
+    for use in ("func f():\n\tgame._web_mp_js_eval(code)\n", 'func f():\n\tgame.call("_web_report", code)\n'):
+        found = net_guard.gdscript_findings(use, "godot/scripts/hud.gd")
+        assert len(found) == 1 and not net_guard.game_finding_allowed("godot/scripts/hud.gd", found[0]), use
+    assert not net_guard.game_finding_allowed("godot/scripts/game.gd", 'line 1: string "_web_report"')
 
 
 def test_ui3_the_launcher_has_one_file_manager_owner_too():
