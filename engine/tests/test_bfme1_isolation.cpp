@@ -660,21 +660,30 @@ TEST_CASE("bfme1 isolation: unavailable Living World campaigns do not abort the 
 	CHECK(std::count(worldStops.begin(), worldStops.end(), stops[0]) == 1);
 }
 
-TEST_CASE("bfme1 isolation: BFME2 and RotWK still validate Living World fields")
+TEST_CASE("bfme1 isolation: RotWK still validates Living World fields")
 {
-	for (const auto &files : { kRotwkLegends, initest::FileList{
-		{ "Data\\INI\\Default\\SubsystemLegend.ini", "; BFME2\n" }, { "Data\\INI\\AwardSystem.ini", "; BFME2 marker\n" } } })
-	{
-		initest::Fixture fixture(files);
-		RetailObjectWorld world(fixture.fsys);
-		CHECK(world.livingWorld().acceptanceStops().empty());
-		CHECK(initest::loadError(world.iniEnvironment(), "map.ini", "LivingWorldMapInfo\n  GondorBanner = Test\nEnd\n")
-			.find("Unknown field 'GondorBanner'") != std::string::npos);
-		CHECK(initest::loadError(world.iniEnvironment(), "map.ini", "LivingWorldMapInfo\n  MenBanner = Test\nEnd\n").empty());
-		CHECK(world.livingWorld().mapInfo.banners[0] == "Test");
-		CHECK(initest::loadError(world.iniEnvironment(), "campaign.ini", "LivingWorldCampaign Test\n  Act = 1\n    WorldText = Test:Text\n  End\nEnd\n")
-			.find("[S-1321] Living World field 'WorldText' is not ported") != std::string::npos);
-	}
+	initest::Fixture fixture(kRotwkLegends);
+	RetailObjectWorld world(fixture.fsys);
+	CHECK(world.livingWorld().acceptanceStops().empty());
+	CHECK(initest::loadError(world.iniEnvironment(), "map.ini", "LivingWorldMapInfo\n  GondorBanner = Test\nEnd\n")
+		.find("Unknown field 'GondorBanner'") != std::string::npos);
+	CHECK(initest::loadError(world.iniEnvironment(), "map.ini", "LivingWorldMapInfo\n  MenBanner = Test\nEnd\n").empty());
+	CHECK(world.livingWorld().mapInfo.banners[0] == "Test");
+	CHECK(initest::loadError(world.iniEnvironment(), "campaign.ini", "LivingWorldCampaign Test\n  Act = 1\n    WorldText = Test:Text\n  End\nEnd\n")
+		.find("[S-1321] Living World field 'WorldText' is not ported") != std::string::npos);
+}
+
+TEST_CASE("bfme1 isolation: BFME2 1.06 records the Living World blocks (War of the Ring is out of the browser port's scope)")
+{
+	// RetailObjectWorld's constructor: isBfme1Data || isBfme2Data keeps the recording handlers
+	initest::Fixture fixture(initest::FileList{
+		{ "Data\\INI\\Default\\SubsystemLegend.ini", "; BFME2\n" }, { "Data\\INI\\AwardSystem.ini", "; BFME2 marker\n" } });
+	RetailObjectWorld world(fixture.fsys);
+	CHECK(world.livingWorld().acceptanceStops().size() == 1);
+	CHECK(initest::loadError(world.iniEnvironment(), "map.ini", "LivingWorldMapInfo\n  MenBanner = Test\nEnd\n").empty());
+	CHECK(world.livingWorld().mapInfo.banners[0].empty());
+	CHECK(initest::loadError(world.iniEnvironment(), "campaign.ini", "LivingWorldCampaign Test\n  Act = 1\n    WorldText = Test:Text\n  End\nEnd\n").empty());
+	CHECK(world.livingWorld().campaigns.empty());
 }
 
 TEST_CASE("bfme1 isolation retail: installed BFME1 object world loads without aborted files")

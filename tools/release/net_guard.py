@@ -440,14 +440,49 @@ def game_finding_allowed(path: str, finding: str) -> bool:
     return finding.split(": ", 1)[-1] in ALLOWED_GAME.get(path.replace("\\", "/"), set())
 
 
-WEB_NETWORK = re.compile(r"\bfetch\s*\(|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|RTCPeerConnection|importScripts|https?://|\.src\s*=")
+WEB_NETWORK = re.compile(r"\bfetch\s*\(|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|RTCPeerConnection|importScripts|wss?://|\.src\s*=")
+
+
+WEB_BRIDGE_CALLS = {"_web_mp_js_eval", "_web_report"}  # game.gd's wrappers of JavaScriptBridge.eval
 
 
 def web_bridge_problems(text: str) -> list[str]:
-    """BFME2-WEB: a script that may call the page (JavaScriptBridge) hands it no code that opens a connection: no line with a bridge call names a
+    """BFME2-WEB: a script that may call the page (JavaScriptBridge) hands it no code that opens a connection. JavaScriptBridge is used only as
+    .eval(...) and .force_fs_sync(); each eval, direct or through a wrapper, starts with a literal that names the page's own window.BFME2* functions (the
+    report wrapper: a method call of window.BFME2Report); the one non-literal is each wrapper's own body; no string literal of the script names a
     network API or an address"""
-    return [f"line {n}: a network API in a JavaScriptBridge call" for n, line in enumerate(text.splitlines(), 1)
-            if "JavaScriptBridge" in line and WEB_NETWORK.search(line)]
+    toks = lex_gd_stream(text)
+    out = [f"line {line}: a network API or an address in a string of a script that calls the page" for kind, value, line, _ in toks
+           if kind == "string" and WEB_NETWORK.search(value)]
+    func = ""
+    for k, (kind, value, line, _) in enumerate(toks):
+        nxt = [t[1] for t in toks[k + 1:k + 4]]
+        if kind != "ident":
+            continue
+        if value == "func":
+            func = nxt[0] if nxt else ""
+            continue
+        if value == "JavaScriptBridge":
+            if nxt[:3] == [".", "force_fs_sync", "("]:
+                continue
+            if nxt[:3] != [".", "eval", "("]:
+                out.append(f"line {line}: JavaScriptBridge used for something else than eval / force_fs_sync")
+                continue
+            arg = k + 4
+        elif value in WEB_BRIDGE_CALLS and toks[k - 1][1] != "func":
+            if nxt[:1] != ["("]:
+                out.append(f"line {line}: {value} is not called directly")
+                continue
+            arg = k + 2
+        else:
+            continue
+        first = toks[arg] if arg < len(toks) else ("", "", 0, 0)
+        if value == "JavaScriptBridge" and func == "_web_mp_js_eval" and first[:2] == ("ident", "code"):
+            continue
+        wanted = r"\w+\(" if value == "_web_report" else r"(?:if \()?window\.BFME2\w+"
+        if first[0] != "string" or not re.match(wanted, first[1]):
+            out.append(f"line {line}: page code that does not start with a literal call of the page's own functions")
+    return out
 
 
 def online_lobby_problems(text: str) -> list[str]:
@@ -501,6 +536,10 @@ def main() -> int:
         for p in crash_client_problems((REPO / crash_file).read_text(encoding="utf-8")):
             bad += 1
             print(f"FINDING {crash_file}: {p}")
+    for bridge_file in sorted(p for p, f in ALLOWED_GAME.items() if "JavaScriptBridge" in f):
+        for p in web_bridge_problems((REPO / bridge_file).read_text(encoding="utf-8")):
+            bad += 1
+            print(f"FINDING {bridge_file}: {p}")
     for path, findings in scan_launcher().items():
         for f in findings:
             allowed = launcher_finding_allowed(path, f)

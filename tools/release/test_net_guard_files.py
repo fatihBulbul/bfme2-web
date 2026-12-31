@@ -153,8 +153,14 @@ def test_the_browser_bridge_opens_no_connection():
                               "godot/scripts/release/release.gd"]
     for p in bridge:
         assert net_guard.web_bridge_problems((REPO / p).read_text(encoding="utf-8")) == [], p
-    assert net_guard.web_bridge_problems('\nJavaScriptBridge.eval("fetch(\'/x\')")') == ["line 2: a network API in a JavaScriptBridge call"]
-    assert net_guard.web_bridge_problems('JavaScriptBridge.eval("new WebSocket(u)")') == ["line 1: a network API in a JavaScriptBridge call"]
+    ok = 'JavaScriptBridge.eval("window.BFME2Gfx.getProfile()", true)\nJavaScriptBridge.force_fs_sync()\n_web_report("desync(%d)" % 3)\n'
+    assert net_guard.web_bridge_problems(ok) == []
+    assert net_guard.web_bridge_problems('func _web_mp_js_eval(code: String):\n\treturn JavaScriptBridge.eval(code, true)\n') == []
+    for bad in ('JavaScriptBridge.eval("window.BFME2X(fetch(\'/x\'))")', 'var u := "wss://a.example"', 'JavaScriptBridge.eval(code)',
+                'func other(code):\n\tJavaScriptBridge.eval(code)', '_web_mp_js_eval(\n\tbuild())', '_web_mp_js_eval("new WebSocket(u)")',
+                '_web_report(text)', 'JavaScriptBridge.get_interface("window")', 'var f := _web_mp_js_eval', 'JavaScriptBridge.eval("alert(1)")',
+                'var c := "new XMLHttpRequest()"\n_web_mp_js_eval("window.BFME2X(%s)" % c)'):
+        assert net_guard.web_bridge_problems(bad), bad
 
 
 def test_ui3_the_launcher_has_one_file_manager_owner_too():

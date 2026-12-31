@@ -595,7 +595,14 @@ std::string Generate_W3D_Shader_Code(const W3DShaderKey &k, W3DSamplerPolicy sam
 		}
 		else
 		{
-			line("\t\tv_lit0 = clamp(vec4((dsum * w3d_diffuse.rgb + amb * w3d_ambient_mat + w3d_emissive) * vc.rgb * 0.5, vc.a * w3d_diffuse.a), 0.0, 1.0);");
+			// Primary gradient MODULATE2X (only a fixed-function surface has it: the conversion refuses it, w3dfxconvert.cpp): stage 0 is D3DTOP_MODULATE2X(TEXTURE,
+			// DIFFUSE) whatever the overbright byte says (BFME2 1.06 ShaderClass::Apply 0x537590: jump table 0x5380B8, case 5 at 0x537904 -> 5; case 1 at 0x53784C
+			// takes 5 only with the byte 0xDB5F84). The D3D vertex colour there is min(1, light + emissive) with the light NOT scaled by the effects' 2.0
+			// (0x54D5B0 / 0x54D66F scale only the SAS parameters), so the emissive must not take the effect convention's 0.5: the pixel stage's x2 is the
+			// MODULATE2X. ElrondWhirlwind's cones, fire cards, torch and staff glows (498 shaders of 327 models)
+			const bool modulate2x = !k.ConvertedFx && k.PriGradient == W3D_GRADIENT_MODULATE2X;
+			line(std::string("\t\tv_lit0 = clamp(vec4((dsum * w3d_diffuse.rgb + amb * w3d_ambient_mat + w3d_emissive") + (modulate2x ? " * 2.0" : "") +
+				") * vc.rgb * 0.5, vc.a * w3d_diffuse.a), 0.0, 1.0);");
 			line("\t\tv_lit1 = clamp(ssum * w3d_spec_color * 0.5, 0.0, 1.0);");
 		}
 		line("\t}");

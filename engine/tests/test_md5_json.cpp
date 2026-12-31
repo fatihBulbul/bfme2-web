@@ -44,7 +44,8 @@ TEST_CASE("built-in policies: RotWK 2.01 and BFME2 1.06 English")
 	CHECK(rotwk.archives.size() == 106);
 	CHECK(bfme2.archives.size() == 107);
 	CHECK(rotwk.excluded.size() == 5);
-	CHECK(bfme2.excluded.empty());
+	// the two superseded string archives EA's cumulative 1.06 patcher leaves on a disc install (data/retail-archives/bfme2-106-excluded-archives.json)
+	CHECK(bfme2.excluded == std::vector<std::string>{ "lang/englishpatch102.big", "lang/englishpatch103.big" });
 	bool hasPatch = false;
 	for (const RetailArchiveEntry &e : rotwk.archives)
 	{
