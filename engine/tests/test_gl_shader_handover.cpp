@@ -8,6 +8,7 @@
 
 #include "Libraries/WWVegas/WW3D2/w3dshadergen.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -19,7 +20,9 @@ std::string shaderText(const std::string &name)
 {
 	std::ifstream file(std::string(OPENBFME_DOCS_DIR) + "/../godot/shaders/" + name, std::ios::binary);
 	REQUIRE_MESSAGE(file.good(), name);
-	return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+	std::string text{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+	text.erase(std::remove(text.begin(), text.end(), '\r'), text.end()); // a Windows checkout has CRLF line ends
+	return text;
 }
 
 int countOf(const std::string &text, const std::string &part)
