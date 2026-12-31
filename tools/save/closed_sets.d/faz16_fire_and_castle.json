@@ -1,0 +1,9 @@
+{
+ "GameLogic/Map/FireLogicSystem.cpp::FireLogicSystem::xfer::burnt#1": "open: a counter (cells burnt out so far), kept only for the state hash, never an index",
+ "GameLogic/Map/FireLogicSystem.cpp::FireLogicSystem::xfer::consumed#1": "open: a counter (fuel burnt so far), kept only for the state hash, never an index",
+ "GameLogic/Map/FireLogicSystem.cpp::FireLogicSystem::xfer::fuel#1": "open: a cell's fuel, a quantity up to kMaxFuel = 0xFFFF: every value its 16 bits hold",
+ "GameLogic/Map/FireLogicSystem.cpp::FireLogicSystem::xfer::rate#1": "open: a cell's burn rate, a quantity; adding to it is capped at 0xFFFF, every value its 16 bits hold",
+ "GameLogic/Map/FireLogicSystem.cpp::FireLogicSystem::xfer::resistance#1": "open: a cell's ignition resistance, a quantity up to kMaxResistance = 0xFF: every value its 8 bits hold",
+ "GameLogic/Map/FireLogicSystem.cpp::FireLogicSystem::xfer::second#1": "open: a stale tree node's client id, only compared with the trees' records: an id no tree has is what makes the node stale",
+ "GameLogic/Module/CastleModules.cpp::CastleBehavior::xfer::second#1": "open: the logic frame of an attacker's last hit; the attacker itself (first) is range checked"
+}

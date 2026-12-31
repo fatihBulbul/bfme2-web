@@ -102,8 +102,9 @@ GHPR_TOP = frozenset({".github", "CONTRIBUTING.md"})
 # (the online relay and lobby service source) is public by the owner's decision of 2026-10-11; its secrets come from the environment at deploy time.
 # BFME2MODE-0: AGENTS.md (the game-editions contributor rules) is public by the owner's decision of 2026-10-29
 # REVIEW.md and .cirdan/ (Cirdan's review policy replacing Greptile/Macroscope) are public by the owner's decision of 2026-12-19
+# BFME2-WEB: deploy/ (the Cloudflare Worker configuration, no account ids or secrets) and README.tr.md (the Turkish README) belong to this public repository
 PUBLIC_TOP = frozenset({".cirdan", ".gitattributes", ".gitignore", ".gitmodules", "AGENTS.md", "CLAUDE.md", "LICENSE",
-                        "NOTICE", "README.md", "REVIEW.md", "build.bat", "docs", "engine", "godot", "launcher", "pytest.ini",
+                        "NOTICE", "README.md", "README.tr.md", "REVIEW.md", "build.bat", "deploy", "docs", "engine", "godot", "launcher", "pytest.ini",
                         "run_tests.bat", "services", "tools"} | GHPR_TOP)
 PRIVATE_DIRS = frozenset({"workspace", "archive", "reference", "references"})
 URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S*|\bwww\.\S+|\bmailto:\S+")

@@ -94,7 +94,7 @@ TEST_CASE("S-5261: the snapshot's taint view is shared while neither grid change
 	region.hiY = 200.0f;
 	t.setExtents(region, 0.0f);
 	const auto first = Build_Taint_View(t, fire, nullptr);
-	REQUIRE(first);
+	REQUIRE(first != nullptr);
 	CHECK(first->countX == 10);
 	CHECK(first->countY == 5);
 	CHECK(first->cellSize == 40.0f);

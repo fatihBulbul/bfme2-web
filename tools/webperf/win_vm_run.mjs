@@ -2,8 +2,9 @@
 // sayfa gunlugunu/karelerini/uzun gorevlerini buraya yollar. node tools/webperf/win_vm_run.mjs --name w1 [--secs 60] [--query shaders=0] [--extra ...] [--boot 300] [--window 800,600] [--inject betik.js] [--keep 8791: sabit port + kalici profil, veri ikinci kosuda inmez] [--guest betik.ps1: VM icinde yan betik, ciktisi sonda yazilir] [--out dir] [--shaders 1: program kaynaklarini kaydet, build_shader_set.py icin]
 import http from 'http'; import fs from 'fs'; import path from 'path'; import os from 'os'; import { execFileSync, spawn } from 'child_process';
 const A = {}; for (let i = 2; i < process.argv.length; i += 2) A[process.argv[i].slice(2)] = process.argv[i + 1];
-const VM = A.vm || 'Windows 11 (1)', HOST = A.host || '10.211.55.2', name = A.name || 'win', out = A.out || os.tmpdir(), secs = Number(A.secs || 60);
+const VM = A.vm || 'Windows 11 (1)', HOST = A.host || process.env.BFME2_VM_HOST, name = A.name || 'win', out = A.out || os.tmpdir(), secs = Number(A.secs || 60);
 const dir = path.resolve(A.dir || 'dist-web-release'), data = A.data || process.env.BFME2_DATA_URL;
+if (!HOST) throw new Error('--host veya BFME2_VM_HOST gerekli: bu makinenin VM agindaki adresi');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const inject = '<head><script>(' + (() => {
 	const q = [], t0 = performance.now(), T = () => +((performance.now() - t0) / 1000).toFixed(1);

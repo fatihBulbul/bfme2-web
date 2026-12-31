@@ -7982,7 +7982,7 @@ Dictionary AptMenuPlayer::create_a_hero_save_folder(const String &rotwkInstall) 
 	out["ok"] = false;
 	std::string leaf, error;
 #ifdef __EMSCRIPTEN__
-	// Faz 5 (Platform/Port layer): on Web, OS::get_data_dir() is ephemeral RAM MEMFS (/home/web_user/.local/share),
+	// Faz 5 (Platform/Port layer): on Web, OS::get_data_dir() is ephemeral RAM MEMFS (Emscripten's virtual home, .local/share),
 	// whereas OS::get_user_data_dir() lives on persistent IDBFS (/userfs/...) backed by IndexedDB.
 	const std::string dataRoot = toNative(OS::get_singleton()->get_user_data_dir());
 #else

@@ -25,7 +25,8 @@ GAME_PER_FRAME = ["_process", "_perf_frame", "_perf_log_frame", "_update_listene
 EXTERNAL_PER_FRAME = [("campaign_flow.gd", "tick", "_campaign_flow.tick()")]
 # bound methods that end or replace the game: reached from the per-frame functions once (the game's end, a mission's teardown and the next one's load),
 # never every frame; they wait for the worker by design (the game goes away under it)
-ONE_OFF = {"clear_game_data", "start_campaign_mission"}
+# is_loading_data: asked only in the loops right after begin_setup / clear_game_data (the browser's reload of the next game's data, the game is gone)
+ONE_OFF = {"clear_game_data", "start_campaign_mission", "is_loading_data"}
 # what reaches the live logic in a bound method's body (each waits for the worker outside the client window)
 WAITING = re.compile(
     r"(->|\.)(logic|players|ai|shroud|commands|dispatch|aiCommands|buildCommands|spellCommands|launchBones|createObject|waitIdle|holdLogic)\(|"

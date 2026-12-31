@@ -81,7 +81,11 @@ ALLOWED_GAME = {"godot/scripts/online_lobby.gd": {"HTTPRequest", "HTTPClient"}, 
                 "godot/scripts/online_stats.gd": {"HTTPRequest"},
                 "godot/scripts/release/update_handover.gd": {"OS.create_process"},
                 # lane CRASHACT-1: crash reports to the crash service (the player's Options toggle, on by default): crash_client_problems
-                "godot/scripts/crash/crash_client.gd": {"HTTPRequest", "HTTPClient"}}
+                "godot/scripts/crash/crash_client.gd": {"HTTPRequest", "HTTPClient"},
+                # BFME2-WEB: the browser build's calls into its own page (godot/web/shell.html: graphics profile, language, downloads the page
+                # runs, shader wait); web_bridge_problems: the called code opens no connection itself
+                "godot/scripts/game.gd": {"JavaScriptBridge"}, "godot/scripts/game_options.gd": {"JavaScriptBridge"},
+                "godot/scripts/release/first_run.gd": {"JavaScriptBridge"}, "godot/scripts/release/release.gd": {"JavaScriptBridge"}}
 ONLINE_LOBBY = "godot/scripts/online_lobby.gd"
 CRASH_CLIENT_FILES = ("godot/scripts/crash/crash_client.gd", "launcher/scripts/net/crash_client.gd")
 CRASH_ENDPOINT = 'const ENDPOINT := "https://api.openbfme.com/v1/reports"'
@@ -434,6 +438,16 @@ def launcher_finding_allowed(path: str, finding: str) -> bool:
 def game_finding_allowed(path: str, finding: str) -> bool:
     """lane ONLINE-2: a finding of the shipped game GDScript that ALLOWED_GAME names for its file"""
     return finding.split(": ", 1)[-1] in ALLOWED_GAME.get(path.replace("\\", "/"), set())
+
+
+WEB_NETWORK = re.compile(r"\bfetch\s*\(|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|RTCPeerConnection|importScripts|https?://|\.src\s*=")
+
+
+def web_bridge_problems(text: str) -> list[str]:
+    """BFME2-WEB: a script that may call the page (JavaScriptBridge) hands it no code that opens a connection: no line with a bridge call names a
+    network API or an address"""
+    return [f"line {n}: a network API in a JavaScriptBridge call" for n, line in enumerate(text.splitlines(), 1)
+            if "JavaScriptBridge" in line and WEB_NETWORK.search(line)]
 
 
 def online_lobby_problems(text: str) -> list[str]:

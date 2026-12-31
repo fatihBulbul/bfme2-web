@@ -24,3 +24,16 @@ b20b7d9626dd956b2c5e558692ad328b1f19e3275e2782db4fa07670d83f35e0  launcher/fonts
 d971adf3712e2c866c5aa4c5657ceb21ba8adf88ecc08af2c766b9eb72f6b3aa  godot/assets/app_icon/openbfme-macos.ico  MACICON-1: transparent-background cutout of the project-owned ring icon, for macOS; PNG frames generated with Godot
 05d9cd1acc3b3ee50d1003c747ea916ed9d24b72ca2958af7c271e5f200f2364  engine/tests/data/wotr/lanwar_v6_saved.bin  OpenBFME strategic save block (LivingWorldLogic version 6) of the synthetic LAN war netGame(5), written by lane/wotr2 66ef6b753 (saved), the test fixture of the version-6 load (test_wotr8_net.cpp)
 317c2e6ac1bdfaca0ef6cb103bb0191bb7fb84c2a0b5de3d75418e7ebd1779b5  engine/tests/data/wotr/lanwar_v6_pending.bin  OpenBFME strategic save block (LivingWorldLogic version 6) of the synthetic LAN war netGame(5), written by lane/wotr2 66ef6b753 (pending), the test fixture of the version-6 load (test_wotr8_net.cpp)
+# BFME2-WEB: the README's own screenshots of this browser port, and the page's icons (godot/web/pwa)
+44b56340b4d92dfa5b296d8eb24c87e6633e3c37e6802dac7687d41f5cae290e  docs/media/create-a-hero-idbfs.jpg  README picture of the browser port
+95661b4df93a7937bf3300d1396ccf2ce35ef44bf0d7d976fee2572d67edc226  docs/media/gameplay-demo.gif  README picture of the browser port
+4f79a2b1d07a63f2dfffa2e9fdeaf1ae4bde6492d9824147e8b0302f7dc66957  docs/media/hero-mainmenu.jpg  README picture of the browser port
+fde3d17ac91292deb77a66e0ff17f3659b00e7bdb51b89c2931df7221595e7f3  docs/media/ingame-elves-webgl2.jpg  README picture of the browser port
+9b64eb3757bda2c7d3d434baf7116c082af797a40fbfdd9055790bb0dec7ede0  docs/media/ipad-fast-graphics.jpg  README picture of the browser port
+83f6b6dbd8640908c561f0760d90dc701c3d2530e039a62214cf178cd7cad5a1  docs/media/ipad-touch-controls.jpg  README picture of the browser port
+1f9b317a20025f128c6faa9699cc24ff47f35bdf49fc37987d14a44b769b69bb  docs/media/multiplayer-webrtc-rejoin.jpg  README picture of the browser port
+e88ac803796227fac2265380fb65cf74594aff48f9eea7238dea08e1856a69f5  docs/media/social-preview.png  README picture of the browser port
+50f02d4f72259de82fc4a85af7854089067b1e954fdc97c2076e61a4f50de679  docs/media/tablet-virtual-keyboard.jpg  README picture of the browser port
+6127da6a39c68705aafd372e5193fec5e99fd921c15d62a7066c25dd36bfbfdb  godot/web/pwa/icon-180.png  web page icon
+3f51e98bd5cf117c0592f553585ea126a95af60e2d6552df096f56045b4220b2  godot/web/pwa/icon-192.png  web page icon
+75ed0e8aea96abadd569642f4166725886d779bfa85bab653f349050b0031de4  godot/web/pwa/icon-512.png  web page icon

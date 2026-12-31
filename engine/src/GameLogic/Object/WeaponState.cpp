@@ -1141,7 +1141,7 @@ void Weapon::xfer(Xfer &x)
 	x.xferInt(&m_preAttackJitter);
 	if (v.current >= 2)
 	{
-		x.xferUnsignedInt(&m_projectileStreamID);
+		x.xferObjectID(&m_projectileStreamID);
 	}
 }
 

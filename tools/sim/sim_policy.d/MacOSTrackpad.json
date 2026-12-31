@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GodotDevice/MacOSTrackpad.mm",
+  "reason": "client input (macOS only): an app-local monitor of AppKit's trackpad rotation events for the HUD's camera; it never reaches the logic"
+ }
+]

@@ -146,6 +146,17 @@ def test_the_game_tree_passes_and_release_gd_keeps_its_guard():
     assert "enum UserFolder { LOGS }" in release and "if not _is_session_log_name(name):" in release
 
 
+def test_the_browser_bridge_opens_no_connection():
+    """BFME2-WEB: the scripts that call the browser page's own functions pass it no network code"""
+    bridge = [p for p, f in net_guard.ALLOWED_GAME.items() if "JavaScriptBridge" in f]
+    assert sorted(bridge) == ["godot/scripts/game.gd", "godot/scripts/game_options.gd", "godot/scripts/release/first_run.gd",
+                              "godot/scripts/release/release.gd"]
+    for p in bridge:
+        assert net_guard.web_bridge_problems((REPO / p).read_text(encoding="utf-8")) == [], p
+    assert net_guard.web_bridge_problems('\nJavaScriptBridge.eval("fetch(\'/x\')")') == ["line 2: a network API in a JavaScriptBridge call"]
+    assert net_guard.web_bridge_problems('JavaScriptBridge.eval("new WebSocket(u)")') == ["line 1: a network API in a JavaScriptBridge call"]
+
+
 def test_ui3_the_launcher_has_one_file_manager_owner_too():
     """lane UI-3: the launcher's "Show folder" / "Open log folder" go through paths.gd's static show_in_file_manager alone"""
     paths = "launcher/scripts/core/external_open.gd"

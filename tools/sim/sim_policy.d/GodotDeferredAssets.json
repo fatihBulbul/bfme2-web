@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GodotDevice/GodotDeferredAssets.cpp",
+  "reason": "Platform/Port layer (WebAssembly only, empty elsewhere): asks whether a drawable's files are already downloaded and makes a read wait for its download; the logic reads the same bytes in the same frame"
+ }
+]
