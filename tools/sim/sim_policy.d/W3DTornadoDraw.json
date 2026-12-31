@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DTornadoDraw.cpp",
+  "reason": "the ground decals of the whirlwinds (BFME2 1.06 W3DTornadoDraw 0xD19F9 / 0xD17BA): visual only, reads the drawable's place and the object's player, never read back by the logic"
+ }
+]

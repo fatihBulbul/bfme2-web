@@ -30,6 +30,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponNugget.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/SiegeModules.h"
 #include "GameLogic/Module/FiringTrackerHelper.h"
 #include "GameLogic/Construction.h"
@@ -504,6 +505,7 @@ void ObjectWeapons::fireTempWeapon(const WeaponTemplate *t, Object *source, cons
 	args.target = target;
 	ObjectWeaponDelivery delivery(*source, *host, *t, w); // the temporary weapon is PRIMARY
 	w.privateFireWeapon(host->host(), delivery, args); // RW 0x6CE6E8 / 0x6CE6C5 -> RW 0x6CEF6D
+	ProjectileStream::destroyWeaponStream(source->logic(), w); // the temporary weapon's destructor
 }
 
 void ObjectWeapons::createAndFireTempWeapon(const WeaponTemplate *t, Object *source, const Coord3D &pos)
@@ -553,6 +555,17 @@ int ObjectWeapons::extraWeaponStatus(Weapon &w)
 }
 
 ObjectWeapons::~ObjectWeapons() = default;
+
+void ObjectWeapons::destroyProjectileStreams()
+{
+	for (std::unique_ptr<Weapon> &w : m_weapons)
+	{
+		if (w)
+		{
+			ProjectileStream::destroyWeaponStream(m_owner->logic(), *w);
+		}
+	}
+}
 
 WeaponHost &ObjectWeapons::host()
 {
@@ -658,6 +671,7 @@ void ObjectWeapons::rebuildWeapons(const WeaponTemplateSet *set)
 		}
 	}
 	clearSlotConditions();
+	destroyProjectileStreams(); // the old weapons' destructors
 	for (std::unique_ptr<Weapon> &w : m_weapons)
 	{
 		w.reset();

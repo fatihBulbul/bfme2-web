@@ -663,10 +663,12 @@ TEST_CASE("hud7 sell purchased: a barracks a porter built and paid for is sold b
 	const unsigned paid = beforeBuild - r.money();
 	CHECK(paid == cost);
 	const ObjectID id = barracks->getID();
-	for (int i = 0; i < 2000 && barracks->isUnderConstruction(); ++i)
+	// the site waits as PENDING_CONSTRUCTION (status 87) until the porter reaches it: only then is it UNDER_CONSTRUCTION
+	for (int i = 0; i < 2000 && (barracks->testStatus(87) || barracks->isUnderConstruction()); ++i)
 	{
 		r.frames(1);
 	}
+	REQUIRE_FALSE(barracks->testStatus(87));
 	REQUIRE_FALSE(barracks->isUnderConstruction());
 	REQUIRE(barracks->getBodyModule() != nullptr);
 	CHECK(barracks->getBodyModule()->getHealth() == barracks->getBodyModule()->getMaxHealth());

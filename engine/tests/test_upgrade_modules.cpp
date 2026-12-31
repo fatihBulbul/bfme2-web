@@ -283,3 +283,40 @@ TEST_CASE("upgrade modules: heavy armor publishes texture swaps with weapon excl
  CHECK(swaps == 1);
  f.logic->setClientHooks(nullptr);
 }
+
+// BFME2 1.06 0x4B4DBF / 0x4B4EC3: the default half second is 1 / 0.5 / 30 per client frame; an object without a producer has no fade in its first frames
+TEST_CASE("upgrade modules: SubObjectsUpgrade sends the fade rates with its sub objects")
+{
+	econtest::Fx f(kObjects);
+	ClientEventRecorder recorder(*f.logic);
+	f.logic->setClientHooks(&recorder);
+	Object *maker = f.make("Upgradable", f.teamOf("Alice"));
+	for (int produced = 0; produced < 2; ++produced)
+	{
+		Object *o = f.make("Upgradable", f.teamOf("Alice"));
+		o->setProducer(produced ? maker : nullptr);
+		recorder.take(false);
+		o->giveUpgrade(up("Upgrade_B"));
+		int shown = 0, updates = 0;
+		for (const auto &event : recorder.take(false))
+		{
+			if (event.kind == ClientEvent::SHOW_SUB_OBJECT)
+			{
+				++shown;
+				CHECK(event.name == "Banner");
+				CHECK(event.visible);
+				CHECK(event.permanent);
+				CHECK(event.fadeRate == (produced ? 1.0f / 0.5f / 30.0f : 0.0f));
+				CHECK(event.waitRate == 0.0f);
+			}
+			else if (event.kind == ClientEvent::UPDATE_SUB_OBJECTS)
+			{
+				++updates;
+				CHECK(shown == 1); // after the records
+			}
+		}
+		CHECK(shown == 1);
+		CHECK(updates == produced);
+	}
+	f.logic->setClientHooks(nullptr);
+}

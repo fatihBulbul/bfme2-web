@@ -16,6 +16,7 @@
 #include "GameLogic/Module/CastleModules.h"
 #include "GameLogic/Module/SpecialPowerModules.h"
 #include "GameLogic/Module/SpecialAbilityModules.h"
+#include "GameLogic/BuildCompleteHook.h"
 #include "GameLogic/Object/EvaDamageNotice.h"
 #include "GameLogic/Object/ObjectGeometry.h"
 #include "GameLogic/Module/CollideModule.h"
@@ -1247,6 +1248,7 @@ void Object::friend_onBuildComplete()
 			c->onBuildComplete();
 		}
 	}
+	tellClientBuildComplete(*this); // BFME2 1.06 0x28CBFD
 }
 
 void Object::friend_onMapPlacement(const Dict *properties)

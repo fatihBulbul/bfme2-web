@@ -7,9 +7,11 @@
 #include "GameClient/BlobShadow.h"
 #include "GameClient/Drawable.h"
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.h"
+#include "GameLogic/Object/Object.h"
 #include "GodotDevice/GodotRetailFileSystem.h"
 #include "GodotDevice/GodotW3DModelBuilder.h"
 
+#include <typeinfo>
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 
@@ -255,6 +257,7 @@ void GameWorld::update_decal_shadows(double deltaMs)
 	const unsigned now = (unsigned)(m_decalClockMs * 30.0 / 1000.0);
 	DrawableManager &dm = m_game->drawables();
 	m_decalFades.begin(now, s_shadowDecals);
+	m_tornadoDraws.begin(now);
 	for (size_t id = 1; id < m_views.size(); ++id)
 	{
 		const DrawableView &v = m_views[id];
@@ -262,6 +265,23 @@ void GameWorld::update_decal_shadows(double deltaMs)
 		if (!d)
 		{
 			continue;
+		}
+		for (const DrawEntry &e : d->entries())
+		{
+			// asked of every draw of every drawable each frame: a type compare, not a dynamic_cast's walk (nothing derives from this module data)
+			if (e.data && typeid(*e.data) == typeid(W3DTornadoDrawModuleData)) // BFME2 1.06 0xD19F9, then 0xD17BA each client frame
+			{
+				const W3DTornadoDrawModuleData *tornado = static_cast<const W3DTornadoDrawModuleData *>(e.data);
+				m_tornadoDraws.visit((uint32_t)id, *tornado, *d->getPosition(), [this, d]() {
+					TornadoOwner owner;
+					const ::Object *o = m_game->logic().findObjectByID(d->getObjectID());
+					const ::Player *p = o ? o->getControllingPlayer() : nullptr;
+					owner.havePlayer = p != nullptr;
+					owner.isLocal = p && p == m_game->players().getLocalPlayer();
+					owner.color = d->getHouseColor();
+					return owner;
+				});
+			}
 		}
 		const bool seen = !v.fogHidden && !v.fogLook && d->drawOpacity() > 0.0f && d->shadowsEnabled();
 		if (!seen)
@@ -333,4 +353,5 @@ void GameWorld::update_decal_shadows(double deltaMs)
 	}
 	// the decals that went: a _DYNAMIC one fades out where it was last drawn (RW 0x508B40)
 	m_decalFades.end(m_decalShadows);
+	m_tornadoDraws.end(m_decalShadows); // after the drawables' own shadows: retail's addDecal list
 }

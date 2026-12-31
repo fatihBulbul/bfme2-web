@@ -5,6 +5,7 @@
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
 #endif
 
+#include "GameLogic/BuildCompleteHook.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SlaveWatcherBehavior.h"
 #include "Common/ModEngineFeatures.h"
@@ -1397,6 +1398,7 @@ void ProductionUpdate::completeUnit(ProductionEntry *entry, Player *player, Unsi
 					create->onBuildComplete();
 				}
 			}
+			tellClientBuildComplete(*newObj); // BFME2 1.06 0x28CBFD
 			// RW 0x8A29F1 .. 0x8A2A4E: for the first unit of the entry (quantityProduced, entry + 0x24, still 0) the unit's VoiceCreated (voice event 0x7DA with
 			// the producer in the info): client audio, fire-and-forget (AUDIO-2)
 			if (entry->quantityProduced == 0)

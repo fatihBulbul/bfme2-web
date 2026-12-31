@@ -2,6 +2,7 @@
 // See GameClient/DrawableManager.h.
 
 #include "GameClient/DrawableManager.h"
+#include "GameClient/EvaAnnounceClientCreate.h"
 #include "GameClient/RenderInterpolation.h"
 #include "GameClient/ClientEvents.h"
 
@@ -357,7 +358,20 @@ void DrawableManager::applyEvents(const std::vector<ClientEvent> &events)
 		case ClientEvent::SHOW_SUB_OBJECT:
 			if (Drawable *d = findByObject(ev.object))
 			{
-				d->showSubObject(ev.name, ev.visible, ev.permanent);
+				if (ev.fadeRate != 0.0f)
+				{
+					d->fadeSubObject(ev.name, ev.visible, ev.fadeRate, ev.waitRate);
+				}
+				else
+				{
+					d->showSubObject(ev.name, ev.visible, ev.permanent);
+				}
+			}
+			break;
+		case ClientEvent::UPDATE_SUB_OBJECTS:
+			if (Drawable *d = findByObject(ev.object))
+			{
+				d->updateSubObjects();
 			}
 			break;
 		case ClientEvent::PLACEMENT:
@@ -390,6 +404,9 @@ void DrawableManager::applyEvents(const std::vector<ClientEvent> &events)
 			break;
 		case ClientEvent::EVA_DAMAGED: // lane EVADAMAGE-1 (RW 0x67B4B7's Eva half)
 			EvaDamage::apply(ev, *this, m_evaDamage);
+			break;
+		case ClientEvent::BUILD_COMPLETE:
+			EvaAnnounceClientCreate::buildComplete(*this, ev.object, ev.frame, m_evaAnnounceWaiting);
 			break;
 		case ClientEvent::DESELECT_LOCAL: // lane POSTERNPLOT-1 (RW 0x85834C)
 			if (m_deselectLocalHandler)
@@ -575,6 +592,7 @@ void DrawableManager::syncTransforms(const LogicSnapshot &snapshot, double alpha
 			}
 		}
 		m_animationSounds.update();
+		EvaAnnounceClientCreate::updateAll(*this, snapshot, m_evaAnnounceWaiting);
 		return;
 	}
 	if (m_syncScratch.size() < slots)
@@ -636,6 +654,7 @@ void DrawableManager::syncTransforms(const LogicSnapshot &snapshot, double alpha
 	}
 	// lane AUDIO-4: TheAnimationSoundModuleManager's client update (RW 0x83F321), after the animations advanced and the drawables moved
 	m_animationSounds.update();
+	EvaAnnounceClientCreate::updateAll(*this, snapshot, m_evaAnnounceWaiting);
 }
 
 void DrawableManager::applyPlacement(Object &obj, const MapObjectDrawable &placement)

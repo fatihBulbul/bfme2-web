@@ -62,6 +62,9 @@ struct RadiusDecalTemplate
 	float spiralAcceleration = 0.0f;   // + 0x30
 };
 
+// its field table (RW 0xC24278, BFME2 1.06 0x80DC20), for the module data that hold a template (W3DTornadoDraw's DecalTemplate)
+const struct FieldParse *RadiusDecalTemplateFieldParse();
+
 // lane OWNERFIX-2: InGameUI.ini's resource claim fields (rows RW 0xC12860 .. 0xC12890): TerrainResourceClaimDecal (RW 0x69C374: parseAsciiString, handed to
 // the claim feedback holder InGameUI + 0x58C, RW 0x8EC442), PlaceTerrainResourceClaimantDecal (parseAsciiString RW 0x42EE5E, + 0x574),
 // PlaceTerrainResourceClaimantFont (parseFontDesc RW 0x778C93, + 0x578: quoted name, size, bold) and PlaceTerrainResourceClaimantFontColor (parseColorInt

@@ -115,6 +115,8 @@ public:
 	// i.e. what the retail BeginScript bodies hide): a hidden sub object is not written to its MultiMesh for that instance. An empty list shows
 	// everything again. Unknown names are an error (returns false, recorded). (Added by lane MAPOBJ-1.)
 	bool set_instance_hidden_subobjects(int64_t instance, const PackedStringArray &names);
+	// The alpha factor of single sub objects while a SubObjectsUpgrade fades them (BFME2 0xB3814), by name; the sub objects not named are 1
+	bool set_instance_subobject_opacity_native(int64_t instance, const std::vector<std::pair<std::string, float>> &names);
 	int64_t get_instance_count() const { return (int64_t)Instances.size(); }
 	// Stop S-119 (lane MAPOBJ-1): team colours. After setup() and BEFORE the first add_model, enable them and every classic surface whose stage
 	// 0 texture has a housecolor.ini texture gets the HouseColor shader permutation (W3DShaderKey::HouseColor: the texture recoloured with the instance's
@@ -353,6 +355,8 @@ private:
 		int OcclusionSlot = 0;                // lane OCCLUDE-1: (INSTANCE_CUSTOM.w += slot << W3D_OCCLUSION_SLOT_SHIFT)
 		bool CastShadow = false;
 		bool CastShadowMapped = false;        // lane MAPCAST-1: casts only while RetailShadowMapping (set_instance_shadow_caster kind 2)
+		std::vector<float> SubOpacity; // by sub object index; empty = all 1 (set_instance_subobject_opacity_native)
+		float sub_opacity(int sub) const { return SubOpacity.empty() ? 1.0f : SubOpacity[(size_t)sub]; }
 		std::vector<std::uint8_t> HiddenSubs; // by sub object index; empty = none hidden (set_instance_hidden_subobjects)
 		bool Removed = false;                 // remove_instance: skipped by the pose and buffer passes
 		float Opacity = 1.0f;                 // set_instance_opacity (lane PROJ-2)

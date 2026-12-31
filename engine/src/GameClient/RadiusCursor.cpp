@@ -212,6 +212,11 @@ bool run(ArchiveFileSystem *fs, const std::string &path, const std::string *memo
 }
 } // namespace
 
+const FieldParse *RadiusDecalTemplateFieldParse()
+{
+	return kRadiusDecalFieldParse;
+}
+
 bool RadiusCursorTemplates::load(ArchiveFileSystem &fs, std::string *error)
 {
 	const char *file = "data\\ini\\ingameui.ini";

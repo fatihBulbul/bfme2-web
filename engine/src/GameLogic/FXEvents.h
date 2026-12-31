@@ -43,7 +43,9 @@ struct FXEvent
 		// system at `position` in the primary's model space (RW 0x5F2F2D) attached to the primary object (RW 0x5F32D7), kept under (primary, slot).
 		// DESTROY: the system kept under (primary, slot), if any, is destroyed (RW 0x5F5379) and forgotten
 		ATTACH_PARTICLE_SYSTEM,
-		DESTROY_PARTICLE_SYSTEM
+		DESTROY_PARTICLE_SYSTEM,
+		// the terrain's radius clear (BFME2 0x282CFB): TheTerrainVisual slot 0x5C (0x91EEC -> 0x69C5F) with `position` and `radius`: the scorch marks there go
+		CLEAR_SCORCHES
 	};
 	Kind kind = OBJECT_FX;
 	const char *site = "";          ///< the call site ("FireFX", "FXListDie", "SlowDeath INITIAL", ...)
@@ -67,6 +69,7 @@ struct FXEvent
 	bool playWhenStealthed = false; ///< WEAPON_FIRE_FX: WeaponTemplate + 0x135
 	const std::string *bone = nullptr; ///< OBJECT_FX of a LevelUpFx entry with a bone (lane INTEG-1, RW 0x8211EC): doFXPos at the bone; template data
 	std::uint32_t slot = 0;         ///< ATTACH / DESTROY_PARTICLE_SYSTEM: the key of the system among the primary's (lane FX-4)
+	float radius = 0.0f;            ///< CLEAR_SCORCHES
 };
 
 class FXEventSink

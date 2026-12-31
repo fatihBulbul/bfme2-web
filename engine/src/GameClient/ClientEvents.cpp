@@ -168,6 +168,18 @@ void ClientEventRecorder::evaDamaged(Object &obj, const EvaDamageNotice &notice)
 	e.eva = notice;
 }
 
+void ClientEventRecorder::buildComplete(Object &obj)
+{
+	for (const auto &n : obj.getTemplate()->clientUpdateModules().nuggets())
+	{
+		if (n.name == "EvaAnnounceClientCreate") // the one client module with a create interface
+		{
+			push(ClientEvent::BUILD_COMPLETE, obj);
+			return;
+		}
+	}
+}
+
 // lane POSTERNPLOT-1 (RW 0x85834C .. 0x858389): retail tests the local player at the call; the event keeps the owner of that moment for the client's test
 void ClientEventRecorder::deselectLocal(Object &obj)
 {
@@ -385,6 +397,21 @@ void ClientEventRecorder::showSubObject(Object &obj, const std::string &name, bo
 	e.name = name;
 	e.visible = visible;
 	e.permanent = permanent;
+}
+
+void ClientEventRecorder::fadeSubObject(Object &obj, const std::string &name, bool visible, float fadeRate, float waitRate)
+{
+	ClientEvent &e = push(ClientEvent::SHOW_SUB_OBJECT, obj);
+	e.name = name;
+	e.visible = visible;
+	e.permanent = true;
+	e.fadeRate = fadeRate;
+	e.waitRate = waitRate;
+}
+
+void ClientEventRecorder::updateSubObjects(Object &obj)
+{
+	push(ClientEvent::UPDATE_SUB_OBJECTS, obj);
 }
 
 void ClientEventRecorder::placement(Object &obj, const MapObjectDrawable &placement)

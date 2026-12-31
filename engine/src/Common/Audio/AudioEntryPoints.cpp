@@ -377,6 +377,35 @@ bool reportEva(int event, const Coord3D *position)
 	return eva->reportEvent(event, position, mgr->nowMs());
 }
 
+bool reportEvaAt(int event, const Coord3D *playAt, const Coord3D &jumpTo)
+{
+	const bool plays = playAt != nullptr;
+	const Coord3D at = plays ? *playAt : Coord3D{ 0.0f, 0.0f, 0.0f };
+	switch (route(Binding::Manager, [event, plays, at, jumpTo]() { reportEvaAt(event, plays ? &at : nullptr, jumpTo); }))
+	{
+	case Route::Run:
+		break;
+	case Route::Deferred:
+		return true;
+	case Route::Unbound:
+		g_withoutEva.fetch_add(1, std::memory_order_relaxed);
+		return false;
+	}
+	Eva *eva = nullptr;
+	AudioManager *mgr = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(g_bindMutex);
+		eva = g_eva;
+		mgr = g_manager;
+	}
+	if (!eva || !mgr)
+	{
+		g_withoutEva.fetch_add(1, std::memory_order_relaxed);
+		return false;
+	}
+	return eva->reportEvent(event, playAt, mgr->nowMs(), &jumpTo);
+}
+
 std::string reportEvaDamage(const std::string &event, const std::string &second, bool farFrameDue, const Coord3D &position)
 {
 	// lane EVADAMAGE-1: the TheEva half of RW 0x67B644 .. 0x67B6A4 on the Eva's thread (a report made elsewhere waits like reportEva's, S-814)

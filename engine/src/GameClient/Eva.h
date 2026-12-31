@@ -44,7 +44,8 @@ public:
 
 	// The event `index` (EvaEventStore) / `name` happened. false: the event is unknown, Eva is disabled or the event was dropped on the spot (an identical
 	// event inside its TimeBetweenEventsMS).
-	bool reportEvent(int index, const Coord3D *position, double nowMs);
+	// `jumpTo`: the position the space bar jumps to when it is not where the line plays (BFME2 1.06 0x1DE2DA takes both)
+	bool reportEvent(int index, const Coord3D *position, double nowMs, const Coord3D *jumpTo = nullptr);
 	bool reportEventByName(const std::string &name, const Coord3D *position, double nowMs);
 	void update(double nowMs);
 	void reset();

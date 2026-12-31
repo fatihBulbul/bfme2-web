@@ -1615,3 +1615,60 @@ TEST_CASE("draw runtime: heavy armor texture variants persist across poses and c
  r.draw->poseView(pose);
  CHECK(pose.textureSwaps->empty());
 }
+
+// BFME2 1.06 0xC445D / 0xBAF7B / 0xB38F9 / 0xB3814: SubObjectsUpgrade's fade; the sword is sub object 1, the arrow (2) hangs on a bone below it
+TEST_CASE("draw runtime: a sub object fades in and out by its record, the sub objects below it follow the flag at once")
+{
+	Rig r({}, std::string(kDefaultState) + "End\n");
+	r.start();
+	const double frame = 1000.0 / 30.0;
+	W3DDrawPoseView pose;
+	auto opacity = [&]() {
+		r.draw->poseView(pose);
+		return *pose.subObjectOpacity;
+	};
+	auto hidden = [&]() {
+		r.draw->poseView(pose);
+		return *pose.hiddenSubObjects;
+	};
+	r.draw->hideSubObjectPermanently("SWORD");
+	CHECK(hidden() == std::set<int>{ 1, 2 });
+	CHECK(opacity().empty());
+	CHECK_FALSE(r.draw->needsAdvance());
+
+	r.draw->fadeSubObjectPermanently("sword", true, 0.25f, 0.0f);
+	r.draw->updateSubObjects(); // the upgrade's own update is the first step
+	CHECK(hidden().empty());
+	CHECK(opacity() == std::map<int, float>{ { 1, 0.0001f + 0.25f } });
+	CHECK(r.draw->needsAdvance());
+	const std::uint32_t generation = pose.hiddenGeneration;
+	r.draw->advance(frame);
+	CHECK(opacity() == std::map<int, float>{ { 1, 0.0001f + 0.25f + 0.25f } });
+	CHECK(pose.hiddenGeneration != generation);
+	r.draw->advance(frame);
+	r.draw->advance(frame);
+	CHECK(opacity().empty()); // 1.0001 is cut to 1
+	CHECK_FALSE(r.draw->needsAdvance());
+
+	// the hide waits two client frames first; only the arrow below goes at once (0xB3A1E)
+	r.draw->fadeSubObjectPermanently("sword", false, -0.5f, 0.5f);
+	r.draw->updateSubObjects();
+	CHECK(hidden() == std::set<int>{ 2 });
+	CHECK(opacity().empty());
+	r.draw->advance(frame);
+	CHECK(opacity().empty());
+	r.draw->advance(frame);
+	CHECK(opacity() == std::map<int, float>{ { 1, 0.5f } });
+	CHECK(hidden() == std::set<int>{ 2 });
+	r.draw->advance(frame);
+	CHECK(hidden() == std::set<int>{ 1, 2 });
+	CHECK_FALSE(r.draw->needsAdvance());
+	CHECK(r.draw->errors().empty());
+
+	// without an earlier record a show ends in the first step
+	r.draw->fadeSubObjectPermanently("body", true, 0.1f, 0.0f);
+	r.draw->updateSubObjects();
+	CHECK(hidden().empty()); // the sword and the arrow hang below the body's bone and take its flag (0xB3A1E); the sword keeps its opacity
+	CHECK(opacity() == std::map<int, float>{ { 1, 0.0f } });
+	CHECK_FALSE(r.draw->needsAdvance());
+}

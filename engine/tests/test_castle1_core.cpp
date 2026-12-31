@@ -506,3 +506,31 @@ TEST_CASE("castle1: PreBuiltList builds one instant structure per entry on the p
 	CHECK(nb->ownedObjects().empty());
 	CHECK(nobody->getControllingPlayer() == f.alice());
 }
+
+TEST_CASE("castle1: giving a castle up fades out its plots and members over FadeTime * 30 client frames (1.06 0x39A654 .. 0x39A6F1)")
+{
+	struct Hooks : ObjectClientHooks
+	{
+		std::vector<std::pair<ObjectID, UnsignedInt>> out;
+		void objectCreated(Object &) override {}
+		void objectDestroyed(Object &) override {}
+		void fadeOut(Object &obj, UnsignedInt frames) override { out.emplace_back(obj.getID(), frames); }
+	} hooks;
+	CastleFx f;
+	Object *c = f.castle("COutpost", "Alice", 1000.0f, 1000.0f);
+	f.frames(1);
+	CastleBehavior *b = f.cb(c);
+	const ObjectID plotId = b->foundations()[0], wallId = b->members()[0];
+	f.frames(30);
+	f.logic->setClientHooks(&hooks);
+	CastleFx::kill(f.byId(b->keepId())); // nothing stands on the plot
+	for (int i = 0; i < 10 && b->state() != CastleBehavior::STATE_ABANDONED; ++i)
+	{
+		CHECK(hooks.out.empty());
+		f.frames(1);
+	}
+	REQUIRE(b->state() == CastleBehavior::STATE_ABANDONED);
+	// the plot's list first, then the members'; COutpost's FadeTime is 1.0. The dead keep is in none of the lists
+	CHECK(hooks.out == std::vector<std::pair<ObjectID, UnsignedInt>>{ { plotId, 30u }, { wallId, 30u } });
+	f.logic->setClientHooks(nullptr);
+}

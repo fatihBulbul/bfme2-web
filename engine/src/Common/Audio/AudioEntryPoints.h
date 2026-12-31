@@ -48,6 +48,8 @@ void stopSound(AudioHandle handle);
 void installEva(Eva *eva); // nullptr uninstalls
 Eva *currentEva();
 bool reportEva(const std::string &eventName, const Coord3D *position);
+// BFME2 1.06 0x1DE2DA with its two positions: where the line plays (null: a 2D sound) and where the space bar jumps
+bool reportEvaAt(int eventIndex, const Coord3D *playAt, const Coord3D &jumpTo);
 // Eva.ini MiscEvaData EnemyCampDestroyedDamageTimeoutMS in frames (TheEva + 0x84); 0 without an Eva
 unsigned enemyCampDestroyedDamageTimeoutFrames();
 std::uint64_t callsWithoutEva();

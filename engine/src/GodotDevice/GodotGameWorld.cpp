@@ -1010,6 +1010,7 @@ void GameWorld::clear_scene()
 	m_decalSpecs.clear(); // lane DRAWDECAL-1: the same keys
 	m_decalShadows.clear();
 	m_decalFades.clear();
+	m_tornadoDraws.clear();
 	m_clientRuntime.reset();
 	m_treeTopple.reset(); // lane SPELL-3
 	for (uint32_t id = 0; id < m_views.size(); ++id) remove_view(id);
@@ -2318,6 +2319,7 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 				ev.model = model;
 				ev.posed = false;
 				ev.hidden.clear();
+				ev.subOpacity.clear();
 				ev.hiddenModel = nullptr;
 				ev.opacity = 1.0f; // a new instance starts opaque
 				if (!model.empty())
@@ -2427,6 +2429,19 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 					{
 						dyn->set_instance_hidden_subobjects(ev.instance, toPacked(names));
 						ev.hidden = std::move(names);
+					}
+					std::vector<std::pair<std::string, float>> faded;
+					if (f.model)
+					{
+						for (const auto &o : *f.subObjectOpacity)
+						{
+							faded.emplace_back(f.model->SubObjects[(size_t)o.first].Name, o.second);
+						}
+					}
+					if (faded != ev.subOpacity)
+					{
+						dyn->set_instance_subobject_opacity_native(ev.instance, faded);
+						ev.subOpacity = std::move(faded);
 					}
 				}
 				applyTires();

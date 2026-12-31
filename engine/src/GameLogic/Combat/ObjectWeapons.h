@@ -68,6 +68,7 @@ class ObjectWeapons
 public:
 	explicit ObjectWeapons(Object &owner);
 	~ObjectWeapons();
+	void destroyProjectileStreams(); // 1.06 ~Weapon 0x2CC39E, for every weapon of the object: called where the object is deleted
 	ObjectWeapons(const ObjectWeapons &) = delete;
 	ObjectWeapons &operator=(const ObjectWeapons &) = delete;
 

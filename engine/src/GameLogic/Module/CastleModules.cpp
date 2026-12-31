@@ -1363,6 +1363,22 @@ void CastleBehavior::abandon()
 	}
 	m_state = STATE_ABANDONED;
 	pushUnitsOut();
+	// 1.06 0x39A654 .. 0x39A6F1: the drawables of the foundations (+ 0x50), the defence foundations (+ 0x74) and the members (+ 0x5C) fade out over
+	// _ftol2(FadeTime * 30) client frames (0x270756); the crew (+ 0x68) does not
+	if (ObjectClientHooks *client = castle->logic().clientHooks())
+	{
+		const UnsignedInt frames = SimMath::ftol2Low32(SimMath::pc24MulW((double)m_data->m_fadeTime, 30.0));
+		for (const std::vector<ObjectID> *list : { &m_foundations, &m_defenseFoundations, &m_members })
+		{
+			for (ObjectID id : *list)
+			{
+				if (Object *o = castle->logic().findObjectByID(id))
+				{
+					client->fadeOut(*o, frames);
+				}
+			}
+		}
+	}
 	// RW 0x79CC12 ..: the castle's model conditions and selectability
 	castle->setModelConditionState(n.justBuilt, false);
 	if (castle->testModelCondition(n.unpacking) || !castle->testModelCondition(n.packing))

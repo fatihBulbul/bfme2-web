@@ -50,6 +50,7 @@
 
 #pragma once
 #include "Common/TextureSwap.h"
+#include "GameClient/SubObjectFade.h"
 
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DDrawServices.h"
 #include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.h"
@@ -58,6 +59,7 @@
 
 #include <functional>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -118,6 +120,7 @@ struct W3DDrawPoseView
 	float frame1 = 0.0f;
 	float blendPercentage = 0.0f;
 	const std::set<int> *hiddenSubObjects = nullptr; ///< indices into model->SubObjects (frame() names them; empty without a model)
+	const std::map<int, float> *subObjectOpacity = nullptr; ///< sub objects that are fading (index -> alpha factor below 1); hiddenGeneration changes with it; never null after poseView
 	std::uint32_t hiddenGeneration = 0;             ///< changes whenever the module's hidden set may have changed (with the same model: the same set)
 	const std::vector<TextureSwap> *textureSwaps = nullptr; ///< the state's `Texture = A B` pairs (stop S-5015); never null after poseView
 	int glow = 0;                                    ///< lane GLOW-1: the module's GlowEnabled / GlowEmissive (module data + 0x128 / + 0x129): 0 none, 1 glows, 2 glows emissive only
@@ -212,6 +215,10 @@ public:
 	// still leaves out is registered in S-090 (the tracks' prevFrame / completed reset, the distance speed sync RW 0x4B67D4)
 	bool needsAdvance() const
 	{
+		if (m_fadeDirty)
+		{
+			return true; // BFME2 0xC8192: a dirty draw applies its sub object records in the next drawn frame
+		}
 		if (!m_model || !m_curAnimState)
 		{
 			return false; // RW 0x4BF56C / 0x4BF575: advance returns at once
@@ -303,6 +310,9 @@ public:
 	void showSubObject(const std::string &name) override { setSubObjectHidden(name, false, false); }
 	void hideSubObjectPermanently(const std::string &name) override { setSubObjectHidden(name, true, true); }
 	void showSubObjectPermanently(const std::string &name) override { setSubObjectHidden(name, false, true); }
+	// BFME2 0xC445D with rates (SubObjectsUpgrade): records only; updateSubObjects applies
+	void fadeSubObjectPermanently(const std::string &name, bool visible, float fadeRate, float waitRate);
+	void updateSubObjects(); ///< BFME2 0xBAF7B: one client frame of every permanent record with a rate
 	void hideModule(const std::string &name) override;
 	void showModule(const std::string &name) override;
 	void playSound(const std::string &name) override;
@@ -370,6 +380,8 @@ private:
 	// lane PROJ-2, TARGET RW 0x4BA74F (the draw's apply of its sub object records, run when either list changed): every non-permanent record (draw +0x5C,
 	// RW 0x4B3155) in list order, THEN every permanent record (+0x68, RW 0x4B31C9): a permanent hide wins over a later plain show of a parent bone
 	void applySubObjectRecords();
+	void applyPermanentRecord(const SubObjectRecord &r); ///< BFME2 0xB38F9 without its step
+	void applySubObjectOpacity(int index, float opacity); ///< BFME2 0xB3814
 	void stop(const char *id, const std::string &detail);
 	void reportRandomSource();
 	int drawValue(int lo, int hi);
@@ -421,7 +433,10 @@ private:
 	bool m_inScript = false;
 	// lane RENDER-3: RW 0x4C3B25's permanent list (draw + 0x68): one record per name (_strcmpi), kept whether or not the current render object has the
 	// sub object, applied by name to every new render object (a model without it is skipped silently)
-	std::vector<std::pair<std::string, bool>> m_permanentSubObjectOps;
+	std::vector<SubObjectRecord> m_permanentSubObjectOps;
+	std::map<int, float> m_subObjectOpacity; ///< BFME2 0xB3814: the alpha factor (RenderObjClass slot 23, index 1) of a sub object while it is below 1
+	bool m_fadeDirty = false;                ///< draw + 0x1C9: a wait or a fade goes on, the next client frame applies the records again
+	double m_fadeMs = 0.0;
 	std::vector<TextureSwap> m_upgradeTextures;
 	mutable std::vector<TextureSwap> m_effectiveTextures;
 	mutable const ModelConditionInfo *m_textureState = nullptr;

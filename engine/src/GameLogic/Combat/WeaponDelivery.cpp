@@ -23,6 +23,7 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/PhysicsBehavior.h"
 #include "GameLogic/Module/ProjectileModules.h"
+#include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Object/PartitionManager.h"
 #include "GameLogic/ObjectTemplateInfo.h"
 #include "GameLogic/Module/HordeAIUpdate.h"
@@ -2075,6 +2076,7 @@ void ObjectWeaponDelivery::fireWeaponTemplate(const WeaponBonus &bonus, int curB
 			shot.bonus = bonus;
 			shot.barrel = curBarrel;
 			shot.slot = m_firing->getSlot(); // the firing weapon's slot (lane DECOMP-1 r3); the nugget's WeaponLaunchBoneSlotOverride still wins in the launcher
+			shot.projectileStream = m_firing->projectileStreamID();
 			shot.nugget = &pn;
 			if (pn.m_useAlwaysAttackOffset)
 			{
@@ -2320,4 +2322,9 @@ void ObjectWeaponDelivery::fireProjectileDetonation(const WeaponBonus &bonus, co
 // RW 0x6CAB32 processRequestAssistance: RequestAssistRange (retail data: a few weapons) asks allies to help; the AI lane's reaction is not ported (S-325)
 void ObjectWeaponDelivery::requestAssistance(const WeaponShotTarget &)
 {
+}
+
+void ObjectWeaponDelivery::prepareProjectileStream(Weapon &weapon)
+{
+	ProjectileStream::prepareForFiring(m_source->logic(), weapon);
 }

@@ -1023,6 +1023,10 @@ void GameLogic::processDestroyList()
 				aura->onDeleteClearTaint();
 			}
 		}
+		if (ObjectWeapons *weapons = obj->getWeapons())
+		{
+			weapons->destroyProjectileStreams(); // 1.06 ~Weapon 0x2CC39E
+		}
 		// the pathfinder's map removal (RW 0x6E85FB): not ported (PATH-1 hooks in through the object's modules)
 		unlinkObject(obj);
 		if (obj->getID() < m_objectsById.size())

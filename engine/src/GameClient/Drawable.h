@@ -159,6 +159,14 @@ struct PhysicsXformInfo
 	float m_totalZ = 0.0f;
 };
 
+// a client module told of its drawable's model condition changes (BFME2 1.06: Drawable::updateDrawable 0x27566B walks the list +0x158 at a flush)
+class ModelConditionListener
+{
+public:
+	virtual ~ModelConditionListener() = default;
+	virtual void onModelConditionsChanged(const ModelConditionFlags &flags) = 0;
+};
+
 class Drawable : public Thing
 {
 public:
@@ -262,6 +270,8 @@ public:
 	// request waits until all exist
 	void scriptModuleVisible(const std::string &name, bool visible);
 	void showSubObject(const std::string &name, bool visible, bool permanent);
+	void fadeSubObject(const std::string &name, bool visible, float fadeRate, float waitRate); ///< BFME2 0x2724FD (permanent, with rates)
+	void updateSubObjects();                                                                  ///< BFME2 0x2723ED
  void upgradeTexture(const TextureSwap &swap, bool enabled);
 	// lane LOCAL-28: the world position of the bone `boneName` of the first model entry that has it (RW 0x672B5B Drawable::getBonePosition: the pose of the
 	// current animation state, scaled by the instance scale and rotated by the drawable's orientation); false when no model entry has the bone
@@ -434,6 +444,8 @@ private:
 	float m_zCachedAngle = 0.0f;
 	float m_zCachedBasis[9] = {};
 	bool m_flagsDirty = false;           ///< lane ANIM-1: RW Drawable + 0x443
+	bool m_boundToObject = false;        ///< friend_boundToObject ran: the client modules hear the model condition changes from here on
+	void notifyModelConditions();        ///< every client module that is a ModelConditionListener
 	bool m_hasWeaponTiming = false;      ///< lane ANIM-1: the last flush's weapon cycle (RW 0x4BEE31 reads the object's when the draw applies the flags)
 	int m_weaponTimingFrames = 0;
 	// LOCAL-25: presentation physics helpers and state (RW 0x67BDC0 / RW 0x67BE90)

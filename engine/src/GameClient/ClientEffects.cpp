@@ -11,7 +11,8 @@ void ScorchBuffer::add(const Coord3D &pos, float radius, int type)
 {
 	// DONOR BFME2 0x67EA3: estimate = radius * 0.25; for an entry within that box on every axis, with the same radius and type, the call clears
 	// that entry's flag (+0x18) and returns: the entry stays drawn and no new one is added (BFME2 decomp BaseHeightMapAddScorch.cpp; BFME1
-	// BaseHeightMap.cpp addScorch's `duplicate:` label). The flag is the overlap mark of RVA 0x69C5F, which this buffer does not keep.
+	// BaseHeightMap.cpp addScorch's `duplicate:` label). The flag is the one the radius clear 0x69C5F sets: the mark is drawn again, but the mesh is not
+	// asked to be built again here; updateScorches 0x678BB does so on its own while it holds at most one mark.
 	const float estimate = radius * 0.25f;
 	for (auto it = m_entries.begin(); it != m_entries.end(); ++it)
 	{
@@ -19,6 +20,12 @@ void ScorchBuffer::add(const Coord3D &pos, float radius, int type)
 			&& it->type == type)
 		{
 			++m_duplicates;
+			const bool back = it->removed;
+			it->removed = false;
+			if (back && m_inBuffer <= 1)
+			{
+				rebuild();
+			}
 			return;
 		}
 	}
@@ -34,6 +41,26 @@ void ScorchBuffer::add(const Coord3D &pos, float radius, int type)
 		m_entries.push_back(ScorchFx{ pos, radius, type });
 	}
 	++m_additions;
+	rebuild();
+}
+
+void ScorchBuffer::removeInRadius(const Coord3D &pos, float radius)
+{
+	for (ScorchFx &mark : m_entries)
+	{
+		const float x = pos.x - mark.position.x, y = pos.y - mark.position.y, z = pos.z - mark.position.z;
+		const float distance = std::sqrt(z * z + y * y + x * x);
+		if (mark.radius + radius > distance)
+		{
+			mark.removed = true;
+		}
+	}
+	rebuild(); // 0x69CDB: m_scorchesInBuffer = 0
+}
+
+void ScorchBuffer::rebuild()
+{
+	m_inBuffer = (int)std::count_if(m_entries.begin(), m_entries.end(), [](const ScorchFx &mark) { return !mark.removed; });
 	++m_version;
 }
 
@@ -41,7 +68,7 @@ void ScorchBuffer::clear()
 {
 	m_entries.clear();
 	m_ringHead = 0;
-	++m_version;
+	rebuild();
 }
 
 // ---- dynamic decals (TARGET call RW 0x5E05AB; DONOR BFME2 0x330A37 / 0x10C785) -------------------------------------------------------------------------

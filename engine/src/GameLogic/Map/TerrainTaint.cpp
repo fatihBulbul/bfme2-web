@@ -5,7 +5,7 @@
 //   * RW 0x683393 (BFME2 TerrainLogic.cpp TerrainLogic::rva00282CFB): with a position, TheTaintManager, ThePartitionManager and TheGameLogic: the paint
 //     RW 0xAD4C10(position, radius, 0x80, absolute, mode) (a neutral paint: only `mode`'s cells, every painter's for -1); every object within radius
 //     (ThePartitionManager RW 0xA39340, FROM_CENTER_2D, near to far) with KindOf TAINTEFFECT (175) is destroyed (RW 0x62BBAB); the trees within radius
-//     are retired (RW 0x67F63F); TheTerrainVisual slot 0x5C (position, radius: the client's ground decal) is not sent.
+//     are retired (RW 0x67F63F); TheTerrainVisual slot 0x5C (position, radius: BFME2 0x91EEC -> 0x69C5F, the scorch marks there) goes out as an FX event.
 //     Called by AttributeModifierAuraUpdate's destructor (RW 0x89EE67) for a TAINT object (its position, its Range, its id) and by RW 0x683955.
 //   * RW 0x683955 (BFME2 TerrainLogic::rva00283262): with a position and the same three subsystems: every object within radius (FROM_CENTER_2D, near
 //     to far) with KindOf TAINT (152): the radius clear RW 0x683393(its position, radius, -1), then it is destroyed; finally RW 0x683393(position,
@@ -45,7 +45,16 @@ void GameLogic::clearTaintArea(const Coord3D &pos, float radius, int mode)
 		destroyObject(h.object); // RW 0x68343D
 	}
 	m_trees->retireTreesInRadius(pos, radius); // RW 0x683458
-	// RW 0x683465 .. 0x683498: TheTerrainVisual slot 0x5C (position, radius) is the client's ground decal: not sent
+	// RW 0x683465 .. 0x683498 / BFME2 0x282DC5 .. 0x282E00: TheTerrainVisual slot 0x5C (position, radius): the client's scorch marks there are not drawn
+	static const std::string scorches = "TerrainScorch";
+	FXEvent clear;
+	clear.kind = FXEvent::CLEAR_SCORCHES;
+	clear.site = "TaintClear";
+	clear.frame = getFrame();
+	clear.fxList = &scorches;
+	clear.position = pos;
+	clear.radius = radius;
+	m_fxEvents.emit(clear);
 }
 
 void GameLogic::clearTaintObjects(const Coord3D &pos, float radius)

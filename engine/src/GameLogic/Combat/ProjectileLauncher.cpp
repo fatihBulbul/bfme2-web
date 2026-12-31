@@ -8,6 +8,7 @@
 #include "Common/Thing/ThingTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/ProjectileModules.h"
+#include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Object/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponNugget.h"
@@ -71,6 +72,7 @@ void ObjectProjectileLauncher::launch(GameLogic &logic, const ProjectileShot &sh
 	if (victim)
 	{
 		iface->projectileLaunchAtObjectOrPosition(victim, nullptr, source, slot, shot.barrel, shot.weapon, shot.warhead);
+		ProjectileStream::noteShot(logic, shot.projectileStream, *source, *projectile, *victim);
 	}
 	else
 	{

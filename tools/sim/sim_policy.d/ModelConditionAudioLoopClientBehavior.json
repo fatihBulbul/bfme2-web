@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GameClient/ModelConditionAudioLoopClientBehavior.cpp",
+  "reason": "a ClientBehavior module of the drawables (BFME2 1.06 0x4CBFC7): starts and stops a sound when the drawable's model conditions change, never read back by the logic"
+ }
+]

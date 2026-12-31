@@ -48,6 +48,7 @@ struct ScorchFx
 	Coord3D position;
 	float radius = 0.0f;
 	int type = 0; // Scorches: 0 .. 8 (SCORCH_1 .. SCORCH_9), 9 = SHADOW_SCORCH in some data
+	bool removed = false; // + 0x18, set by the radius clear (BFME2 0x69C5F): the mark keeps its slot and is not drawn (0x678BB)
 };
 
 class ScorchBuffer
@@ -56,6 +57,8 @@ public:
 	static constexpr int kMaxScorches = 500; // DONOR BFME2 0x67EA3: 500 entries
 	// DONOR BFME2 0x67EA3: a duplicate keeps the entry already there and adds none; the 501st add replaces the oldest
 	void add(const Coord3D &pos, float radius, int type);
+	// BFME2 1.06 0x69C5F: every mark whose circle meets the circle (distance, z included, below the sum of the radii) is not drawn any more
+	void removeInRadius(const Coord3D &pos, float radius);
 	const std::vector<ScorchFx> &entries() const { return m_entries; }
 	std::uint64_t version() const { return m_version; }
 	std::uint64_t additions() const { return m_additions; }
@@ -66,7 +69,9 @@ public:
 private:
 	std::vector<ScorchFx> m_entries; // by slot: insertion order until the buffer is full, then a ring
 	int m_ringHead = 0;              // m_scorchRingHead: the slot the next mark of a full buffer takes
+	int m_inBuffer = 0;              // m_scorchesInBuffer: the marks the last build of the mesh drew
 	std::uint64_t m_version = 0, m_additions = 0, m_duplicates = 0, m_evictions = 0;
+	void rebuild();
 };
 
 // One dynamic decal (DynamicDecalFX), with the client frame it started on. Opacity follows DONOR BFME2 0x10C785.

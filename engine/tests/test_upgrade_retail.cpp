@@ -297,7 +297,7 @@ TEST_CASE("upgrade retail: every faction's armour, blade and arrow research reac
 		}
 	}
 	const UpgradeModuleClasses::Stats &st = UpgradeModuleClasses::stats();
-	MESSAGE("S-484 counts: fades " << st.subObjectFadesNotPorted << ", texture swaps " << st.textureSwapsNotPorted << ", recolours " << st.houseRecolorsNotPorted);
+	MESSAGE("S-484 counts: fades " << st.subObjectFades << ", texture swaps " << st.textureSwapsNotPorted << ", recolours " << st.houseRecolorsNotPorted);
 }
 
 TEST_CASE("upgrade retail: a building level upgrade (OBJECT) runs the building's own upgrade modules; the logic report carries S-480 .. S-485")

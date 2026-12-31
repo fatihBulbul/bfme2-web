@@ -31,6 +31,8 @@
 #include "Common/ModelState.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ObjectTypes.h"
+#include "GameLogic/BuildCompleteHook.h"
+#include "GameLogic/Module/SubObjectsUpgradeFade.h"
 #include "GameLogic/Object/EvaDamageNotice.h"
 #include "Common/Thing/ModuleFactory.h"
 #include "GameClient/DrawableScriptTarget.h"
@@ -56,7 +58,7 @@ struct ClientEvent
 		MODEL_CONDITION, ///< bit, on
 		SHOW_MODULE,     ///< name (the module tag), visible, permanent
 		UPGRADE_TEXTURE, ///< upgrade texture and excluded subobjects
-		SHOW_SUB_OBJECT, ///< name, visible, permanent
+		SHOW_SUB_OBJECT, ///< name, visible, permanent, fadeRate / waitRate (SubObjectsUpgrade)
 		PLACEMENT,       ///< flags (when setFlags), scale (when setScale), mirror
 		REPLACED,        ///< lane STEALTH-2 (RW 0x776F03): the drawable made again as CREATED's fields say (tmpl: the look, flags: the object's conditions)
 		MODEL_FLUSH,     ///< lane ANIM-1 (RW 0x67449C / 0x6759C4): the drawable's changed flags reach its draw modules; scriptTarget, weapon timing
@@ -71,6 +73,8 @@ struct ClientEvent
 		MODEL_CONDITIONS, ///< lane SAVE-4e: flags, the object's whole set stored (Drawable::replaceModelConditionFlags RW 0x679512 takes a whole set)
 		EVA_DAMAGED,      ///< lane EVADAMAGE-1 (RW 0x67B4B7's Eva half): position (the object's, + 0x38), eva (the logic's part of the choice)
 		DESELECT_LOCAL,   ///< lane POSTERNPLOT-1 (RW 0x85834C): ownerIndex = the object's controlling player at the call (-1: none)
+		BUILD_COMPLETE,     ///< BFME2 1.06 0x28CBFD's client half: an object with an EvaAnnounceClientCreate is complete at `frame`
+		UPDATE_SUB_OBJECTS, ///< BFME2 0x2723ED: the drawable applies its sub object records (after a SubObjectsUpgrade's fades)
 	};
 	std::string heroUniqueID;
 	std::vector<std::string> heroStatistics;
@@ -102,6 +106,7 @@ struct ClientEvent
 	TextureSwap textureSwap;
 	std::string name;
 	bool visible = false, permanent = false;
+	float fadeRate = 0.0f, waitRate = 0.0f; ///< SHOW_SUB_OBJECT: SubObjectsUpgradeFade::Rates, the fade negative for a hide
 	// RW 0x4BF1DE -> 0x4BF214: CAPTUREFLAG transition-deferred OnStateEnter sub-objects and house colour.
 	struct DeferredSubObject
 	{
@@ -123,7 +128,7 @@ struct ClientEvent
 	EvaDamageNotice eva;                            ///< EVA_DAMAGED (lane EVADAMAGE-1)
 };
 
-class ClientEventRecorder : public ObjectClientHooks
+class ClientEventRecorder : public ObjectClientHooks, public SubObjectFadeHooks, public BuildCompleteHook
 {
 public:
 	explicit ClientEventRecorder(GameLogic &logic) : m_logic(logic) {}
@@ -140,6 +145,8 @@ public:
 	bool showModule(Object &obj, const std::string &tag, bool visible, bool permanent) override;
 	void upgradeTexture(Object &obj, const TextureSwap &swap, bool enabled) override;
 	void showSubObject(Object &obj, const std::string &name, bool visible, bool permanent) override;
+	void fadeSubObject(Object &obj, const std::string &name, bool visible, float fadeRate, float waitRate) override;
+	void updateSubObjects(Object &obj) override;
 	void replaceDrawable(Object &obj, const ThingTemplate *tmpl, bool hasColor, std::uint32_t color) override;
 	void fadeIn(Object &obj, UnsignedInt frames) override;
 	void fadeOut(Object &obj, UnsignedInt frames) override;
@@ -149,6 +156,7 @@ public:
 	void createAHeroKill(Object &killer, Object &victim) override;
 	void heroAttacked(Object &obj) override;
 	void evaDamaged(Object &obj, const EvaDamageNotice &notice) override; // lane EVADAMAGE-1
+	void buildComplete(Object &obj) override;
 	void flashHeroButton(const std::string &templateName, int frames) override;
 	void deselectLocal(Object &obj) override; // lane POSTERNPLOT-1 (RW 0x85834C)
 	// MapObjectLoop's afterCreate for a map object (DrawableManager::applyPlacement): the client part of the placement

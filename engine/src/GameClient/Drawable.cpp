@@ -103,6 +103,22 @@ void Drawable::friend_boundToObject()
 	{
 		m->onDrawableBoundToObject();
 	}
+	m_boundToObject = true;
+	if (m_flags.any())
+	{
+		notifyModelConditions(); // the flags the drawable was made with (retail: the first flush after its creation)
+	}
+}
+
+void Drawable::notifyModelConditions()
+{
+	for (std::unique_ptr<DrawableModule> &m : m_clientModules)
+	{
+		if (ModelConditionListener *listener = dynamic_cast<ModelConditionListener *>(m.get()))
+		{
+			listener->onModelConditionsChanged(m_flags);
+		}
+	}
 }
 
 void Drawable::addEntry(DrawServices &services, const ThingTemplate::Nugget &nugget, std::vector<std::string> &problems)
@@ -245,6 +261,10 @@ void Drawable::setModelConditionFlags(const ModelConditionFlags &flags)
 			m_waitingForAssets = m_waitingForAssets || e.draw->waitingForAssets();
 		}
 	}
+	if (m_boundToObject)
+	{
+		notifyModelConditions(); // BFME2 1.06 0x27566B: the condition listeners get the new flags with the draws
+	}
 }
 
 ModelConditionFlags Drawable::dependencySharedModelFlags() const
@@ -332,6 +352,32 @@ void Drawable::showSubObject(const std::string &name, bool visible, bool permane
 		else
 		{
 			visible ? e.draw->showSubObject(name) : e.draw->hideSubObject(name);
+		}
+	}
+	++m_changeCount;
+}
+
+void Drawable::fadeSubObject(const std::string &name, bool visible, float fadeRate, float waitRate)
+{
+	for (DrawEntry &e : m_entries)
+	{
+		if (e.draw)
+		{
+			e.draw->fadeSubObjectPermanently(name, visible, fadeRate, waitRate);
+			e.animated = e.draw->needsAdvance();
+		}
+	}
+	++m_changeCount;
+}
+
+void Drawable::updateSubObjects()
+{
+	for (DrawEntry &e : m_entries)
+	{
+		if (e.draw)
+		{
+			e.draw->updateSubObjects();
+			e.animated = e.draw->needsAdvance();
 		}
 	}
 	++m_changeCount;

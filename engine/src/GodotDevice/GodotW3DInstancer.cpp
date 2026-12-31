@@ -1968,6 +1968,26 @@ bool W3DInstancer::set_instance_hidden_subobjects(int64_t instance, const Packed
 	return true;
 }
 
+bool W3DInstancer::set_instance_subobject_opacity_native(int64_t instance, const std::vector<std::pair<std::string, float>> &names)
+{
+	if (instance < 0 || instance >= (int64_t)Instances.size()) return false;
+	Instance &inst = Instances[(size_t)instance];
+	const Model &m = *Models[(size_t)inst.Model];
+	std::vector<float> opacity;
+	if (!names.empty()) opacity.assign(m.Proto->SubObjects.size(), 1.0f);
+	for (const auto &n : names)
+	{
+		for (size_t k = 0; k < m.Proto->SubObjects.size(); ++k)
+		{
+			if (AsciiStringUtil::compareNoCase(m.Proto->SubObjects[k].Name, n.first) == 0) opacity[k] = n.second;
+		}
+	}
+	inst.SubOpacity.swap(opacity);
+	note_pose_dirty();
+	mark_model(instance);
+	return true;
+}
+
 // ---- per frame -------------------------------------------------------------------------------------------------------
 
 void W3DInstancer::rebuild_layout()
@@ -2249,7 +2269,7 @@ void W3DInstancer::write_buffers()
 				}
 				if (!inst.HiddenSubs.empty() && inst.HiddenSubs[(size_t)d.SubIndex]) continue;
 				if (!pose.IsVisible[(size_t)bone]) continue;
-				if (pose.PivotFade[(size_t)bone] * inst.Opacity <= 0.0f) continue;
+				if (pose.PivotFade[(size_t)bone] * inst.Opacity * inst.sub_opacity(d.SubIndex) <= 0.0f) continue;
 				ids.push_back(id);
 			}
 			// a batch that existed and is now gone (its last sorted instance removed or hidden) changes the S-029 count too (review r1)
@@ -2291,8 +2311,8 @@ void W3DInstancer::write_buffers()
 				// S-029 counts the members, drawn or culled. The warm-up forces an opaque fade to 1 only for an opaque mesh with
 				// full instance opacity; a normal instance's partial fade is still dithered and stays in the count. The placement
 				// ghost's AlphaOverride is an alpha blend, not a dither, so it is excluded.
-				const bool forcedOpaque = d.Mesh->HasOpaque && fade_warmup_active() && !AlphaOverride && inst.Opacity >= 0.999f;
-				if (d.Mesh->HasOpaque && !AlphaOverride && !forcedOpaque && src.Pose.PivotFade[(size_t)bone] * inst.Opacity < 0.999f) ++d.Dithered;
+				const bool forcedOpaque = d.Mesh->HasOpaque && fade_warmup_active() && !AlphaOverride && inst.Opacity * inst.sub_opacity(d.SubIndex) >= 0.999f;
+				if (d.Mesh->HasOpaque && !AlphaOverride && !forcedOpaque && src.Pose.PivotFade[(size_t)bone] * inst.Opacity * inst.sub_opacity(d.SubIndex) < 0.999f) ++d.Dithered;
 			}
 			pack_draw(m, d); // lane GPUPERF-2: the buffer, the MultiMeshes' boxes and the shadow batch
 			visible += (int)d.Packed.size();
@@ -2452,8 +2472,8 @@ void W3DInstancer::pack_draw(Model &m, DrawItem &d)
 		const Instance &src = pose_source(inst); // lane PERF-HD
 		// S-029 (1): the first milliseconds keep opaque surfaces fully opaque instead of the screen-door fade dither.
 		// The placement ghost (AlphaOverride) and the phantom structure (opacity < 1) keep their intended translucency.
-		const bool fadeWarm = fade_warmup_active() && !AlphaOverride && inst.Opacity >= 0.999f;
-		const float fade = (d.Mesh->HasOpaque && fadeWarm) ? 1.0f : src.Pose.PivotFade[(size_t)bone] * inst.Opacity; // PROJ-2: the drawable's opacity
+		const bool fadeWarm = fade_warmup_active() && !AlphaOverride && inst.Opacity * inst.sub_opacity(d.SubIndex) >= 0.999f;
+		const float fade = (d.Mesh->HasOpaque && fadeWarm) ? 1.0f : src.Pose.PivotFade[(size_t)bone] * inst.Opacity * inst.sub_opacity(d.SubIndex); // PROJ-2: the drawable's opacity
 		const Basis &b = inst.Xf.basis;
 		o[0] = b.rows[0][0]; o[1] = b.rows[0][1]; o[2] = b.rows[0][2]; o[3] = inst.Xf.origin.x;
 		o[4] = b.rows[1][0]; o[5] = b.rows[1][1]; o[6] = b.rows[1][2]; o[7] = inst.Xf.origin.y;
@@ -3053,7 +3073,7 @@ float W3DInstancer::get_instance_max_fade_native(int64_t instance) const
 		const size_t bone = (size_t)d.Sub->BoneIndex;
 		if (!inst.HiddenSubs.empty() && inst.HiddenSubs[(size_t)d.SubIndex]) continue;
 		if (bone >= pose.IsVisible.size() || !pose.IsVisible[bone]) continue;
-		best = std::max(best, pose.PivotFade[bone] * inst.Opacity);
+		best = std::max(best, pose.PivotFade[bone] * inst.Opacity * inst.sub_opacity(d.SubIndex));
 	}
 	return best;
 }

@@ -184,7 +184,7 @@ EnragedBehavior	Behavior	missing
 
 EntEnragedUpdate	Behavior	missing
 
-EvaAnnounceClientCreate	ClientUpdate	missing
+EvaAnnounceClientCreate	ClientUpdate	ported
 
 EvacuateDamage	Behavior	ported
 
@@ -328,7 +328,7 @@ MineshaftPortalBehaviour	Behavior	missing
 
 MissileUpdate	Behavior	missing
 
-ModelConditionAudioLoopClientBehavior	ClientBehavior	missing
+ModelConditionAudioLoopClientBehavior	ClientBehavior	ported
 
 ModelConditionSoundSelectorClientBehavior	ClientBehavior	ported
 
@@ -386,7 +386,7 @@ ProductionSpeedBonus	Behavior	ported
 
 ProductionUpdate	Behavior	ported
 
-ProjectileStreamUpdate	Behavior	missing
+ProjectileStreamUpdate	Behavior	ported
 
 ProneUpdate	Behavior	missing
 
@@ -626,7 +626,7 @@ W3DSupplyDraw	Draw	parsed-only
 
 W3DTankDraw	Draw	parsed-only
 
-W3DTornadoDraw	Draw	missing
+W3DTornadoDraw	Draw	parsed-only
 
 W3DTreeDraw	Draw	parsed-only
 

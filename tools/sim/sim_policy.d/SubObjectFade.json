@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GameClient/SubObjectFade.cpp",
+  "reason": "the fade of a drawable's sub objects (BFME2 1.06 W3DScriptedModelDraw 0xC445D / 0xB38F9): opacity only, stepped by client frames, never read back by the logic"
+ }
+]

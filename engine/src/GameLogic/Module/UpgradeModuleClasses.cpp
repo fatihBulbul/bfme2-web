@@ -6,6 +6,7 @@
 #endif
 
 #include "GameLogic/Module/UpgradeModuleClasses.h"
+#include "GameLogic/Module/SubObjectsUpgradeFade.h"
 #include "GameLogic/SnapshotXfer.h"
 
 #include "Common/AsciiString.h"
@@ -652,6 +653,48 @@ void DoCommandUpgrade::processUpgradeRemoval()
 // Presentation forwarding: RW 0x8B911E; BFME2 0x4B4F91 swapTextures / 0x4B5020 upgradeImplementation
 // (Open-BFME-2 SubObjectsUpgrade.cpp). Existing gameplay upgrade decisions and removal gates are unchanged.
 // Applying ExcludeSubobjects per material follows fork main's visual repair; the specialized retail recolour remains S-484.
+// BFME2 0x4B4F11 (hide) and 0x4B4EC3 (show) with the rates of 0x4B4DBF; the drawable then applies them at once (0x2723ED, from 0x4B5020 / 0x4B5101)
+void SubObjectsUpgrade::showSubObjects(ObjectClientHooks &draw, const std::vector<std::string> *hide, const std::vector<std::string> *show)
+{
+	Object *obj = getObject();
+	const SubObjectsUpgradeFade::Rates rates = SubObjectsUpgradeFade::rates(m_data->m_fadeTimeInSeconds, m_data->m_waitBeforeFadeInSeconds,
+		m_data->m_skipFadeOnCreate, obj->getProducerID() != INVALID_ID, obj->logic().getFrame(), obj->getCreationFrame());
+	SubObjectFadeHooks *fades = rates.fade != 0.0f ? dynamic_cast<SubObjectFadeHooks *>(&draw) : nullptr;
+	auto op = [&](const std::string &n, bool visible) {
+		if (fades)
+		{
+			fades->fadeSubObject(*obj, n, visible, visible ? rates.fade : -rates.fade, rates.wait);
+		}
+		else
+		{
+			draw.showSubObject(*obj, n, visible, true); // a record without a fade rate is applied whole (0xB39C3)
+		}
+	};
+	if (hide)
+	{
+		for (const std::string &n : *hide)
+		{
+			if (!draw.showModule(*obj, n, false, true))
+			{
+				op(n, false);
+			}
+		}
+	}
+	if (show)
+	{
+		for (const std::string &n : *show)
+		{
+			draw.showModule(*obj, n, true, false);
+			op(n, true);
+		}
+	}
+	if (fades)
+	{
+		++UpgradeModuleClasses::stats().subObjectFades;
+		fades->updateSubObjects(*obj);
+	}
+}
+
 void SubObjectsUpgrade::upgradeImplementation()
 {
 	Object *obj = getObject();
@@ -671,22 +714,7 @@ void SubObjectsUpgrade::upgradeImplementation()
 	if (ObjectClientHooks *draw = obj->clientHooks()) // SMOOTH-1: the client hooks (events), the module answer from the template
 	{
 		UpgradeModuleClasses::Stats &s = UpgradeModuleClasses::stats();
-		if (m_data->m_fadeTimeInSeconds != 0.0f && !m_data->m_skipFadeOnCreate)
-		{
-			++s.subObjectFadesNotPorted;
-		}
-		for (const std::string &n : m_data->m_hideSubObjects) // RW 0x8B909E
-		{
-			if (!draw->showModule(*obj, n, false, true))
-			{
-				draw->showSubObject(*obj, n, false, true);
-			}
-		}
-		for (const std::string &n : m_data->m_showSubObjects) // RW 0x8B9050
-		{
-			draw->showModule(*obj, n, true, false);
-			draw->showSubObject(*obj, n, true, true);
-		}
+		showSubObjects(*draw, &m_data->m_hideSubObjects, &m_data->m_showSubObjects); // RW 0x8B909E, 0x8B9050
 		if (!m_data->m_upgradeTexture.empty() && m_data->m_recolorHouse) ++s.houseRecolorsNotPorted;
 		for (const auto &swap : m_data->m_upgradeTexture) // RW 0x8B911E
 		{
@@ -702,29 +730,16 @@ void SubObjectsUpgrade::processUpgradeRemoval()
 	ObjectClientHooks *draw = obj->clientHooks(); // SMOOTH-1
 	if (draw && (m_data->m_hideSubObjectsOnRemove || m_data->m_unHideSubObjectsOnRemove))
 	{
+		showSubObjects(*draw, m_data->m_hideSubObjectsOnRemove ? &m_data->m_showSubObjects : nullptr,
+			m_data->m_unHideSubObjectsOnRemove ? &m_data->m_hideSubObjects : nullptr);
 		if (m_data->m_hideSubObjectsOnRemove)
 		{
-			for (const std::string &n : m_data->m_showSubObjects)
-			{
-				if (!draw->showModule(*obj, n, false, true))
-				{
-					draw->showSubObject(*obj, n, false, true);
-				}
-			}
 			if (!m_data->m_upgradeTexture.empty())
 			{
 				for (const auto &swap : m_data->m_upgradeTexture)
 				{
 					draw->upgradeTexture(*obj, TextureSwap{swap.from, swap.to, m_data->m_excludeSubobjects}, false);
 				}
-			}
-		}
-		if (m_data->m_unHideSubObjectsOnRemove)
-		{
-			for (const std::string &n : m_data->m_hideSubObjects)
-			{
-				draw->showModule(*obj, n, true, false);
-				draw->showSubObject(*obj, n, true, true);
 			}
 		}
 	}
@@ -927,8 +942,8 @@ std::vector<std::string> UpgradeModuleClasses::stopLines()
 		"[S-483] closed (lane DECOMP-2): Object::hasUpgrade asks a horde's members first (RW 0x68E040 -> contain slot 0x7C -> RW 0x86EC2D) and "
 		"Object::updateUpgradeModules adds the upgrades of a castle member's keep (RW 0x797BEF, member + 0x14 written at the unpack by RW 0x7990D9)",
 		"[S-484] SubObjectsUpgrade: UpgradeTexture pairs and ExcludeSubobjects reach drawable material variants; the existing material house-colour lookup uses the replacement texture. "
-		"FadeTimeInSeconds / WaitBeforeFadeInSeconds (RW 0x8B8F40) remain instantaneous: " + std::to_string(s.subObjectFadesNotPorted) +
-		" fades shown instantly; the specialized RecolorHouse path (RW 0x67273A) is unverified: " + std::to_string(s.houseRecolorsNotPorted) + " requests",
+		"FadeTimeInSeconds / WaitBeforeFadeInSeconds / SkipFadeOnCreate fade as BFME2 0x4B4DBF / 0xB38F9 (" + std::to_string(s.subObjectFades) +
+		" module runs with a fade; S-7782: a drawable off screen steps its fade instead of ending it at once); the specialized RecolorHouse path (RW 0x67273A) is unverified: " + std::to_string(s.houseRecolorsNotPorted) + " requests",
 		"[S-486] upgrade research details not ported: the sub upgrade cost skip of UpgradeTemplate::calcCostToBuild (RW 0x694BF8 / slot 0xAC), the castle cost "
 		"record of queueUpgrade (RW 0x8A10A0) (the completion's RW 0x79D322 / 0x79D833 are the producer's experience: PRODUCTION1, S-203), the first and third clauses of Object::affectedByUpgrade (RW 0x6939DF / "
 		"0x693A1A, RW 0x6ABDC2), HordeContain's second member list (+0x150) in the upgrade hand-down (RW 0x87566B) and in Object::hasUpgrade (RW 0x86EC2D: module + 0x170) (completion UI messages, radar event and sounds are ported: LOCAL-10)",

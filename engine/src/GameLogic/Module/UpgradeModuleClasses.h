@@ -200,6 +200,8 @@ private:
 	const DoCommandUpgradeModuleData *m_data;
 };
 
+class ObjectClientHooks;
+
 class SubObjectsUpgradeModuleData : public UpgradeModuleData
 {
 public:
@@ -234,6 +236,7 @@ protected:
 	void processUpgradeRemoval() override;
 
 private:
+	void showSubObjects(ObjectClientHooks &draw, const std::vector<std::string> *hide, const std::vector<std::string> *show); ///< BFME2 0x4B4F11 / 0x4B4EC3
 	const SubObjectsUpgradeModuleData *m_data;
 	bool m_shown = false; ///< RW module + 0x20
 };
@@ -334,7 +337,7 @@ void registerAll(ModuleFactory &modules);
 // the counts of what the runtime could not apply (stop S-484: fades, texture swaps, house recolours), reset by resetStats
 struct Stats
 {
-	unsigned subObjectFadesNotPorted = 0;
+	unsigned subObjectFades = 0; ///< SubObjectsUpgrade runs whose sub objects got a fade rate
 	unsigned textureSwapsNotPorted = 0;
 	unsigned houseRecolorsNotPorted = 0;
 	unsigned doCommandsNotPorted = 0; // lane SUMMON-1: DoCommandUpgrade buttons of a command type RW 0x696FD2 runs but the port does not (S-5145)

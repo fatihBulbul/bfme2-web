@@ -1,6 +1,7 @@
 // OpenBFME. GPL-3.0.
 // See GameLogic/CheatMode.h. Lane CHEAT-1.
 
+#include "GameLogic/BuildCompleteHook.h"
 #include "GameLogic/CheatMode.h"
 
 #include "Common/CommandPoints.h"
@@ -214,6 +215,7 @@ bool runCommand(GameLogic &logic, const GameMessage &msg, Command command, int t
 					create->onBuildComplete();
 				}
 			}
+			tellClientBuildComplete(*o); // BFME2 1.06 0x28CBFD
 			++made;
 		}
 		text = "spawned " + std::to_string(made) + " " + name + " for " + who;

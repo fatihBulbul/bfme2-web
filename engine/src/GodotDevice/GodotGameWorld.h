@@ -43,6 +43,7 @@
 #include "GodotDevice/GodotW3DMaterial.h"
 #include "GodotDevice/GodotBlobShadows.h" // lane BLOBSHADOW-1: m_blobs
 #include "GameClient/DecalShadowFades.h" // lane DRAWDECAL-1: m_decalFades
+#include "GameEngineDevice/W3DDevice/GameClient/Drawable/Draw/W3DTornadoDraw.h" // m_tornadoDraws
 #include "GameClient/SelectionDecals.h" // lane DRAWDECAL-1: m_decalShadows
 
 #include <godot_cpp/classes/immediate_mesh.hpp>
@@ -802,6 +803,7 @@ private:
 		const void *swapSource = nullptr; ///< community PR #37 (S-5015): the swap list swapSuffix was made from (a model condition state's, stable)
 		std::string swapSuffix;            ///< its W3DInstancer::Texture_Swap_Suffix, made once per change (not every frame)
 		std::vector<std::string> hidden;
+		std::vector<std::pair<std::string, float>> subOpacity; ///< the fading sub objects the instance has (SubObjectsUpgrade, BFME2 0xB3814)
 		std::uint32_t hiddenGeneration = 0; ///< lane PERF-3: the draw's hidden set generation and model `hidden` was made from (names made only when they change)
 		const void *hiddenModel = nullptr;
 		const void *streakSource = nullptr;  ///< lane PERF-3: the entry's module data the streak cast below was made from
@@ -928,6 +930,7 @@ private:
 	BlobShadow::DecalFades m_decalFades;
 	double m_decalClockMs = 0.0;
 	std::vector<SelectionDecal> m_decalShadows;
+	W3DTornadoDraws m_tornadoDraws; // the whirlwinds' ground decals (BFME2 1.06 W3DTornadoDraw 0xD17BA)
 	struct DecalSpecCache
 	{
 		bool resolved = false;

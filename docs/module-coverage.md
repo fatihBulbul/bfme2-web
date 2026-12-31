@@ -155,7 +155,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 23 | W3DTreeDraw | Draw | 271 | 271 | ported |
 | 24 | W3DFloorDraw | Draw | 267 | 201 | ported |
 | 25 | LifetimeUpdate | Behavior | 266 | 212 | ported |
-| 26 | ModelConditionAudioLoopClientBehavior | ClientBehavior | 254 | 169 | missing |
+| 26 | ModelConditionAudioLoopClientBehavior | ClientBehavior | 254 | 169 | ported |
 | 27 | AttributeModifierAuraUpdate | Behavior | 250 | 239 | ported |
 | 28 | HighlanderBody | Body | 242 | 104 | ported |
 | 29 | CastleMemberBehavior | Behavior | 212 | 177 | ported |
@@ -236,7 +236,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 104 | FakePathfindPortalBehaviour | Behavior | 21 | 18 | ported |
 | 105 | GiveUpgradeUpdate | Behavior | 21 | 39 | missing |
 | 106 | HorseHordeContain | Behavior | 21 | 21 | ported |
-| 107 | EvaAnnounceClientCreate | ClientUpdate | 20 | 10 | missing |
+| 107 | EvaAnnounceClientCreate | ClientUpdate | 20 | 10 | ported |
 | 108 | DelayedDeathBody | Body | 19 | 14 | ported |
 | 109 | RebuildHoleExposeDie | Behavior | 18 | 14 | ported |
 | 110 | StealthUpdate | Behavior | 18 | 16 | ported |
@@ -285,7 +285,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 153 | OathbreakersFadeAwayBehavior | Behavior | 6 | 4 | ported |
 | 154 | RepairSpecialPower | Behavior | 6 | 3 | ported |
 | 155 | TunnelContain | Behavior | 6 | 4 | ported |
-| 156 | W3DTornadoDraw | Draw | 6 | 6 | missing |
+| 156 | W3DTornadoDraw | Draw | 6 | 6 | parsed only; its decals are drawn by the client (S-7779) |
 | 157 | CloudBreakSpecialPower | Behavior | 5 | 1 | ported |
 | 158 | CommandPointsUpgrade | Behavior | 5 | 1 | ported |
 | 159 | DarknessSpecialPower | Behavior | 5 | 1 | ported |
@@ -364,7 +364,7 @@ The live report's `unported_modules` (objects alive at the end of the run) of ei
 | 232 | HordeSiegeEngineContain | Behavior | 1 | 1 | ported |
 | 233 | HordeWorkerAIUpdate | Behavior | 1 | 1 | base AI |
 | 234 | PartTheHeavensUpdate | Behavior | 1 | 1 | missing |
-| 235 | ProjectileStreamUpdate | Behavior | 1 | 1 | missing |
+| 235 | ProjectileStreamUpdate | Behavior | 1 | 1 | ported |
 | 236 | SalvageCrateCollide | Behavior | 1 | 1 | ported |
 | 237 | ShareExperienceBehavior | Behavior | 1 | 1 | ported |
 | 238 | SpellRechargeModifierUpgrade | Behavior | 1 | 1 | ported |

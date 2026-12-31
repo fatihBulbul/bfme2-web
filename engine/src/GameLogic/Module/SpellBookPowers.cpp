@@ -9,6 +9,7 @@
 #include "GameLogic/Combat/ObjectWeapons.h"
 #include "GameLogic/Map/FireLogicSystem.h"
 #include "GameLogic/SnapshotXfer.h"
+#include "GameLogic/Module/EmotionModules.h"
 #include "GameLogic/Module/SpellBookPowers.h"
 #include "GameLogic/Module/SpellEffectModules.h"
 
@@ -349,7 +350,8 @@ void CloudBreakSpecialPower::doSpecialPowerAtLocation(const Coord3D &loc, unsign
 	baseDo(&loc, nullptr, options);
 	emitCentreFX(m_data->m_fx, nullptr); // RW 0x8C8B01
 	makeSunbeams();                       // RW 0x8C8B57
-	// RW 0x8C8A3B: every object the filter allows for the caster's player has its outermost container's fire put out (RW 0x68F383): S-921
+	// BFME2 1.06 0x4C4582 (RW 0x8C8A3B): every object the filter (data + 0x24) allows for the caster's player gets the emotion 5 from this object for one frame:
+	// 0x28EC68(5, object, 1), its top container's EmotionTrackerUpdate::PulseEmotion 0x4B0D70
 	Object *obj = getObject();
 	if (m_data->m_attributeModifierAffects)
 	{
@@ -357,7 +359,7 @@ void CloudBreakSpecialPower::doSpecialPowerAtLocation(const Coord3D &loc, unsign
 		{
 			if (ObjectFilterMatch::allows(obj->logic(), *m_data->m_attributeModifierAffects, *o, obj->getControllingPlayer()))
 			{
-				++m_unported;
+				EmotionTrackerUpdate::requestEmotion(*o, EMOTION_UNCONTROLLABLE_FEAR, obj, 1);
 			}
 		}
 	}
@@ -612,8 +614,8 @@ std::vector<std::string> SpellBookPowers::stopLines()
 		"Scavenger, UntamedAllegiance and Devastate run their logic do* paths, with the map-centre FX (TerrainLogic vslot 0x20 = RW 0x462637, the "
 		"active boundary, switched by MAP_SWITCH_BORDER) and CloudBreak's SunbeamObject grid (RW 0x8C8B57: every created sunbeam draws what its "
 		"constructor and sendObjectCreated draw, TWO logic random draws each for the retail CloudBreakSunbeam (LifetimeUpdate's lifetime and the seed), "
-		"2 * N per cast for N grid points); FreezingRain sets the burn rate of the fire grid (RW 0x687C4C); not ported (counted per cast): CloudBreak's fire put-out (RW 0x68F383) "
-		"and the sunbeams' Lua terror (their panic gameplay), the production speed bonus consumer (RW 0x6AF3C8 is stored only), the defect side effects "
+		"2 * N per cast for N grid points); FreezingRain sets the burn rate of the fire grid (RW 0x687C4C); CloudBreak gives the enemies uncontrollable fear for one frame (S-7781); not ported: "
+		"the sunbeams' Lua terror (their panic gameplay), the production speed bonus consumer (RW 0x6AF3C8 is stored only), the defect side effects "
 		"(RW 0x699368 / 0x6938BD); the client's taint tree tint and ground decal (RW 0x67F6F0, 0x67D4CE: TheTerrainVisual) are not sent; lane TAINTAREA-1 "
 		"ported Taint / ElvenWood's area object on the caster's team (RW 0x69954A) and its circle in TheTaintManager (RW 0xAD4C10, GameLogic/System/"
 		"TaintManager.h); Devastate's FireWeapon (lane DECOMP-1) and its trees, FX and money (lane SPELL-3, S-930) run",

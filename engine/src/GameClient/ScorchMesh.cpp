@@ -41,6 +41,10 @@ void ScorchMesh::build(const std::vector<ScorchFx> &scorches, const WorldHeightM
 	for (int s = (int)scorches.size() - 1; s >= 0; --s)
 	{
 		const ScorchFx &mark = scorches[(size_t)s];
+		if (mark.removed)
+		{
+			continue; // 0x67A44: a mark the radius clear 0x69C5F took away
+		}
 		++marks;
 		const int type = mark.type < 0 || mark.type >= 9 ? 0 : mark.type;
 		const float uOffset = (float)(type % 3) * (1.0f / 3);

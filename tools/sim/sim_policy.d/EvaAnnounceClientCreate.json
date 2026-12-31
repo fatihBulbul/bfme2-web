@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GameClient/EvaAnnounceClientCreate.cpp",
+  "reason": "a ClientUpdate module of the drawables (BFME2 1.06 0x4C9A82): reads the snapshot and reports an event to the announcer, never read back by the logic"
+ }
+]

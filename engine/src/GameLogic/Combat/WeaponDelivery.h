@@ -47,6 +47,7 @@ struct ProjectileShot
 	WeaponBonus bonus;
 	int barrel = 0;
 	int slot = 0;                                   ///< the firing weapon slot (RW ctx + 0xC)
+	ObjectID projectileStream = INVALID_ID;         ///< the firing weapon's stream object (1.06 Weapon + 0x5C)
 	const ProjectileNugget *nugget = nullptr;       ///< the nugget that fired (the projectile template, the launch bone slot override)
 };
 
@@ -120,6 +121,7 @@ public:
 	void fireWeaponTemplate(const WeaponBonus &bonus, int curBarrel, const WeaponShotTarget &target, bool scattered, const WeaponFireGate &gate) override;
 	void fireProjectileDetonation(const WeaponBonus &bonus, const WeaponShotTarget &target) override;
 	void requestAssistance(const WeaponShotTarget &target) override;
+	void prepareProjectileStream(Weapon &weapon) override;
 
 private:
 	void emitFireFX(int curBarrel, Object *victim, const Coord3D &victimPos); // lane FX-2: the fire FX block of RW 0x6CC915

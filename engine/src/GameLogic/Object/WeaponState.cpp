@@ -83,6 +83,7 @@ Weapon &Weapon::operator=(const Weapon &that)
 		m_numShotsForCurBarrel = m_template ? m_template->m_shotsPerBarrel : 1;
 		m_scatterTargets.clear();
 		m_pitchLimited = m_template && (m_template->m_minTargetPitch > -kPi || m_template->m_maxTargetPitch < kPi);
+		m_projectileStreamID = 0; // 1.06 0x2C94EA
 		m_leechRangeDeadline = 0;
 		m_linearTargetCursor = 0;
 		m_preAttackJitter = 0;
@@ -415,7 +416,7 @@ bool Weapon::privateFireWeapon(WeaponHost &host, WeaponDeliverer &out, const Fir
 	{
 		return false;
 	}
-	// 6: the projectile stream object is the host's
+	out.prepareProjectileStream(*this); // 6: 1.06 0x2CE3AF
 	const std::uint32_t now = host.currentFrame();
 	const float rof = host.rateOfFireAttributeProduct(); // 7
 	const unsigned delay = getDelayBetweenShots(t, bonus, rof, host.logicRandom()); // 8: drawn BEFORE the ammo test
@@ -1071,6 +1072,10 @@ void Weapon::crc(StateHasher &h) const
 	h.addU32(m_leechRangeDeadline);
 	h.addU32(m_linearTargetCursor);
 	h.addI32(m_preAttackJitter);
+	if (m_projectileStreamID != 0)
+	{
+		h.addU32(m_projectileStreamID);
+	}
 }
 
 void FiringTracker::crc(StateHasher &h) const
@@ -1097,7 +1102,8 @@ void FiringTracker::crc(StateHasher &h) const
 // checked: the owner's ObjectWeapons made this weapon from the same set before it loads.
 void Weapon::xfer(Xfer &x)
 {
-	SnapshotXfer::version(x, 1, 1);
+	XferVersion v{ 1, 2 }; // 2: the projectile stream
+	x.xferVersion(v);
 	std::string name = (!x.isLoading() && m_template) ? m_template->getName() : std::string();
 	x.xferAsciiString(&name);
 	if (x.isLoading() && name != (m_template ? m_template->getName() : std::string()))
@@ -1133,6 +1139,10 @@ void Weapon::xfer(Xfer &x)
 	x.xferUnsignedInt(&m_leechRangeDeadline);
 	x.xferUnsignedInt(&m_linearTargetCursor);
 	x.xferInt(&m_preAttackJitter);
+	if (v.current >= 2)
+	{
+		x.xferUnsignedInt(&m_projectileStreamID);
+	}
 }
 
 // retail FiringTracker is a helper module (FiringTrackerHelper, RW 0x8E2EB2); this one is ObjectWeapons' member: native layout, the crc's fields

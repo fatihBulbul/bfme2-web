@@ -107,6 +107,8 @@ public:
 	virtual void fireProjectileDetonation(const WeaponBonus &bonus, const WeaponShotTarget &target) = 0;
 	// RW 0x6CAB32: processRequestAssistance (RequestAssistRange != 0 with a victim)
 	virtual void requestAssistance(const WeaponShotTarget &target) = 0;
+	// 1.06 0x2CC4DD prepareProjectileStreamForFiring (ProjectileStreamUpdate.h); the unit tests' deliverers have no objects
+	virtual void prepareProjectileStream(class Weapon &) {}
 };
 
 class StateHasher;
@@ -197,6 +199,8 @@ public:
 	const std::vector<int> &scatterTargetIndices() const { return m_scatterTargets; } // +0x40
 	std::uint32_t leechRangeDeadline() const { return m_leechRangeDeadline; } // +0x50
 	int preAttackJitter() const { return m_preAttackJitter; }            // +0x58
+	unsigned projectileStreamID() const { return m_projectileStreamID; } // 1.06 +0x5C: the ProjectileStreamName object (0: none)
+	void setProjectileStreamID(unsigned id) { m_projectileStreamID = id; }
 	void setWhenWeCanFireAgain(std::uint32_t f) { m_whenWeCanFireAgain = f; }
 	void setWhenPreAttackFinished(std::uint32_t f) { m_whenPreAttackFinished = f; } // ZH AIAttackFireWeaponState::onExit (lane COMBAT-1)
 	void setAmmoInClip(unsigned a) { m_ammoInClip = a; }
@@ -230,6 +234,7 @@ private:
 	std::uint32_t m_leechRangeDeadline = 0;
 	unsigned m_linearTargetCursor = 0;
 	int m_preAttackJitter = 0;
+	unsigned m_projectileStreamID = 0;
 };
 
 // =============================================================================================================================

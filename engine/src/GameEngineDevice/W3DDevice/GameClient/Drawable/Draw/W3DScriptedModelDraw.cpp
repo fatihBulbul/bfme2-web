@@ -305,10 +305,12 @@ void W3DScriptedModelDraw::applyModelState(const ModelConditionInfo *state)
 		}
 		// lane RENDER-3: the permanent records (RW 0x4C3B25, draw + 0x68) apply by name to the new render object; a record whose sub object this model
 		// lacks stays recorded for the next one (e.g. the BeingConstructed BeginScript's HideSubObjectPermanently("V1") reaches the finished model)
+		m_subObjectOpacity.clear();
 		m_subObjectOps.clear(); // a new render object drops the plain hide / show records (S-098: RetainSubObjects is not decoded)
 		for (const auto &op : m_permanentSubObjectOps)
 		{
-			applySubObjectHidden(op.first, op.second);
+			applyPermanentRecord(op);
+			m_fadeDirty = m_fadeDirty || op.fadeRate != 0.0f; // BFME2 0xC5BBB: a new render object sets the dirty byte
 		}
 		if (state->retainSubObjects)
 		{
@@ -1177,6 +1179,19 @@ void W3DScriptedModelDraw::syncSpeedToMovement()
 void W3DScriptedModelDraw::advance(double elapsedMsD)
 {
 	const float elapsedMs = (float)elapsedMsD;
+	if (m_fadeDirty) // BFME2 0xC8192 .. 0xC81BA (doDrawModule): one updateSubObjects per client frame while dirty
+	{
+		m_fadeMs += elapsedMsD;
+		while (m_fadeDirty && m_fadeMs >= SubObjectFade::CLIENT_FRAME_MS)
+		{
+			m_fadeMs -= SubObjectFade::CLIENT_FRAME_MS;
+			updateSubObjects();
+		}
+	}
+	else
+	{
+		m_fadeMs = 0.0;
+	}
 	if (!m_model || !m_curAnimState)
 	{
 		return; // RW 0x4BF56C / 0x4BF575
@@ -1390,6 +1405,7 @@ void W3DScriptedModelDraw::poseView(W3DDrawPoseView &v) const
 	v.blendPercentage = blending ? 1.0f - m_blendCountdown / m_blendInitial : 0.0f;
 	v.hiddenSubObjects = m_model ? &m_hiddenSubObjects : &noHidden;
 	v.hiddenGeneration = m_hiddenGeneration;
+	v.subObjectOpacity = &m_subObjectOpacity;
 	static const std::vector<TextureSwap> noSwaps;
 	if (m_upgradeTextures.empty())
 	{
@@ -1504,19 +1520,7 @@ void W3DScriptedModelDraw::setSubObjectHidden(const std::string &name, bool hide
 		// lane RENDER-3, TARGET RW 0x4C3B25 (vslot 0x88 of the draw's +0xC interface, reached from CurDrawableHide/ShowSubObjectPermanently RW 0x73501F /
 		// Drawable RW 0x672823 with permanent = 1): the list at +0x68..+0x6C is searched by name with _strcmpi; a match takes the new hide flag, no match
 		// appends a record; the dirty byte +0x1BD makes the next draw apply the list by name. Nothing tests the current render object here.
-		bool found = false;
-		for (auto &op : m_permanentSubObjectOps)
-		{
-			if (AsciiStringUtil::compareNoCase(op.first, name) == 0)
-			{
-				op.second = hide;
-				found = true;
-			}
-		}
-		if (!found)
-		{
-			m_permanentSubObjectOps.emplace_back(name, hide);
-		}
+		SubObjectFade::record(m_permanentSubObjectOps, name, hide, 0.0f, 0.0f);
 		if (m_model)
 		{
 			applySubObjectRecords();
@@ -1559,8 +1563,83 @@ void W3DScriptedModelDraw::applySubObjectRecords()
 	}
 	for (const auto &op : m_permanentSubObjectOps)
 	{
-		applySubObjectHidden(op.first, op.second); // RW 0x4B31C9
+		applyPermanentRecord(op); // RW 0x4B31C9
 	}
+}
+
+void W3DScriptedModelDraw::fadeSubObjectPermanently(const std::string &name, bool visible, float fadeRate, float waitRate)
+{
+	SubObjectFade::record(m_permanentSubObjectOps, name, !visible, fadeRate, waitRate);
+	m_fadeDirty = true;
+}
+
+void W3DScriptedModelDraw::updateSubObjects()
+{
+	if (!m_model)
+	{
+		return; // the records wait for a render object
+	}
+	m_fadeDirty = false;
+	for (SubObjectRecord &r : m_permanentSubObjectOps)
+	{
+		if (r.fadeRate == 0.0f || W3DFindSubObjectByName(*m_model, r.name) < 0)
+		{
+			continue; // no rate: applied when it was recorded (0xB39C3); no such sub object in this model: 0xB38F9 is not called for it
+		}
+		if (!SubObjectFade::step(r) || (r.opacity > 0.0f && r.opacity < 1.0f)) // 0xB3988 / 0xB3814
+		{
+			m_fadeDirty = true;
+		}
+	}
+	applySubObjectRecords();
+}
+
+void W3DScriptedModelDraw::applyPermanentRecord(const SubObjectRecord &r)
+{
+	const int index = m_model ? W3DFindSubObjectByName(*m_model, r.name) : -1;
+	if (index < 0)
+	{
+		return;
+	}
+	const bool own = m_hiddenSubObjects.count(index) != 0;
+	applySubObjectHidden(r.name, r.hide); // 0xB39D3 .. 0xB3A23: the sub objects on the bones below take the flag at once
+	if (r.fadeRate == 0.0f)
+	{
+		return; // 0xB39C3: Set_Hidden(hide) for the sub object itself too
+	}
+	if (own) // with a rate the sub object itself follows the opacity (0xB3814), and during the wait nothing touches it (0xB3988)
+	{
+		m_hiddenSubObjects.insert(index);
+	}
+	else
+	{
+		m_hiddenSubObjects.erase(index);
+	}
+	if (!SubObjectFade::waiting(r))
+	{
+		applySubObjectOpacity(index, r.opacity);
+	}
+}
+
+void W3DScriptedModelDraw::applySubObjectOpacity(int index, float opacity)
+{
+	if (opacity <= 0.0f)
+	{
+		m_hiddenSubObjects.insert(index);
+	}
+	else
+	{
+		m_hiddenSubObjects.erase(index);
+	}
+	if (opacity >= 1.0f)
+	{
+		m_subObjectOpacity.erase(index);
+	}
+	else
+	{
+		m_subObjectOpacity[index] = opacity <= 0.0f ? 0.0f : opacity;
+	}
+	++m_hiddenGeneration;
 }
 
 bool W3DScriptedModelDraw::applySubObjectHidden(const std::string &name, bool hide)

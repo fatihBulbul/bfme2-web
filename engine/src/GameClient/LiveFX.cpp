@@ -632,7 +632,7 @@ void LiveFX::onFXEvent(const FXEvent &e)
 			lists.push_back(fx);
 		}
 	};
-	if (e.kind != FXEvent::OBJECT_SOUND && e.kind != FXEvent::ATTACH_PARTICLE_SYSTEM && e.kind != FXEvent::DESTROY_PARTICLE_SYSTEM)
+	if (e.kind != FXEvent::OBJECT_SOUND && e.kind != FXEvent::ATTACH_PARTICLE_SYSTEM && e.kind != FXEvent::DESTROY_PARTICLE_SYSTEM && e.kind != FXEvent::CLEAR_SCORCHES)
 	{
 		if (e.choices)
 		{
@@ -707,6 +707,12 @@ void LiveFX::flushPending()
 void LiveFX::play(const Pending &pending)
 {
 	const FXEvent &e = pending.event;
+	if (e.kind == FXEvent::CLEAR_SCORCHES)
+	{
+		m_playback.removeScorches(e.position, e.radius);
+		++m_stats.played[e.site];
+		return;
+	}
 	// a list call: the pick is a client draw (RW 0x6D32E4) made here, in the call order of the logic's synchronous events
 	const std::string *name = e.fxList;
 	if (e.choices)

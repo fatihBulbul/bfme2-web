@@ -22,7 +22,7 @@
 //       - CloudBreakSpecialPower (RW 0x8C8991; table RW 0xC74000: CloudBreakRadius + 0x7C, CloudBreakFX + 0x80, SunbeamObject + 0x84,
 //         ObjectSpacing + 0x88): AtLocation RW 0x8C8CE4: the base, RW 0x8C8ADA (CloudBreakFX at the centre; a SunbeamObject on the neutral team
 //         every ObjectSpacing over the extent of TerrainLogic vslot 0x20 (RW 0x462637), RW 0x8C8A88: two logic draws per retail sunbeam), RW 0x8C8A3B (every object the AttributeModifierAffects filter allows
-//         for the caster's player: its outermost container's fire is put out, RW 0x68F383 -> 0x8B4E75: S-921), then the burn decay value = 0;
+//         for the caster's player: UNCONTROLLABLE_FEAR from the caster for one frame, RW 0x68F383 -> 0x8B4E75; 1.06 0x4C4582: S-7781), then the burn decay value = 0;
 //       - TaintSpecialPower (RW 0x8C8D4F; table RW 0xC741A0: TaintObject + 0x7C, TaintRadius + 0x80, TaintFX + 0x84, TaintOCL + 0x88): AtLocation
 //         RW 0x8C8FF5: not disabled and a TaintObject name: the base, then RW 0x8C8E67: the terrain's tree tint and ground decal (RW 0x67F6F0 /
 //         0x67D4CE, kind 1: TheTerrainVisual, the client's, not sent), TaintFX at the location, TaintOCL at the location (source: the object), the

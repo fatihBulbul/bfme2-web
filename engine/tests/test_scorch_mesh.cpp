@@ -4,7 +4,10 @@
 #include "GameClient/MapChunks.h"
 #include "GameClient/ScorchMesh.h"
 #include "GameEngineDevice/W3DDevice/GameClient/WorldHeightMap.h"
+#include "GameLogic/FXEvents.h"
+#include "GameLogic/GameLogic.h"
 #include "doctest.h"
+#include "LogicTestUtil.h"
 
 #include <algorithm>
 #include <limits>
@@ -123,4 +126,64 @@ TEST_CASE("scorch mesh: a mark off the map or with damaged numbers adds nothing 
 	CHECK(mesh.vertices.size() == 49);
 	CHECK(mesh.indices.size() == 216);
 	CHECK(*std::max_element(mesh.indices.begin(), mesh.indices.end()) == 48);
+}
+
+TEST_CASE("scorch mesh: the radius clear hides every mark whose circle meets the circle, a duplicate brings it back (BFME2 0x69C5F, 0x67EA3, 0x678BB)")
+{
+	const WorldHeightMap map = makeMap(40);
+	ScorchBuffer b;
+	b.add(Coord3D{ 100.0f, 100.0f, 0.0f }, 20.0f, 1);
+	b.add(Coord3D{ 140.0f, 100.0f, 0.0f }, 20.0f, 1);
+	b.add(Coord3D{ 100.0f, 160.0f, 30.0f }, 20.0f, 1);
+	std::uint64_t version = b.version();
+	// the first is exactly 30 away (18, 24, 0): 20 + 10 is not above 30, so it stays
+	b.removeInRadius(Coord3D{ 118.0f, 124.0f, 0.0f }, 10.0f);
+	CHECK(!b.entries()[0].removed);
+	CHECK(!b.entries()[1].removed); // sqrt(22 * 22 + 24 * 24) = 32.56 is above 30 too
+	CHECK(b.version() == version + 1); // m_scorchesInBuffer = 0: the mesh is built again
+	b.removeInRadius(Coord3D{ 118.0f, 124.0f, 0.0f }, 10.5f);
+	CHECK(b.entries()[0].removed);
+	CHECK(!b.entries()[1].removed);
+	// the height counts: 30 below the third mark, a radius of 10 does not reach it
+	b.removeInRadius(Coord3D{ 100.0f, 160.0f, 0.0f }, 10.0f);
+	CHECK(!b.entries()[2].removed);
+	ScorchMesh mesh;
+	mesh.build(b.entries(), map);
+	CHECK(mesh.marks == 2);
+	// a duplicate of the hidden mark clears the flag, adds nothing and does not ask for a new mesh while two marks are in it
+	version = b.version();
+	b.add(Coord3D{ 101.0f, 100.0f, 0.0f }, 20.0f, 1);
+	CHECK(b.entries().size() == 3);
+	CHECK(!b.entries()[0].removed);
+	CHECK(b.version() == version);
+	mesh.build(b.entries(), map);
+	CHECK(mesh.marks == 3);
+	// with at most one mark in the mesh updateScorches builds it every frame: the mark is back at once
+	b.removeInRadius(Coord3D{ 100.0f, 100.0f, 0.0f }, 500.0f);
+	mesh.build(b.entries(), map);
+	CHECK(mesh.marks == 0);
+	CHECK(mesh.vertices.empty());
+	version = b.version();
+	b.add(Coord3D{ 100.0f, 100.0f, 0.0f }, 20.0f, 1);
+	CHECK(b.version() == version + 1);
+}
+
+TEST_CASE("scorch mesh: the logic's radius clear asks the client to clear the marks there (BFME2 0x282CFB -> 0x91EEC)")
+{
+	struct Sink : FXEventSink
+	{
+		std::vector<FXEvent> events;
+		void onFXEvent(const FXEvent &e) override { events.push_back(e); }
+	} sink;
+	logictest::LogicWorld f;
+	GameLogic &logic = *f.logic;
+	logic.fxEvents().setSink(&sink);
+	logic.clearTaintArea(Coord3D{ 30.0f, 40.0f, 5.0f }, 75.0f, -1);
+	REQUIRE(sink.events.size() == 1);
+	CHECK(sink.events[0].kind == FXEvent::CLEAR_SCORCHES);
+	CHECK(sink.events[0].position.x == 30.0f);
+	CHECK(sink.events[0].position.y == 40.0f);
+	CHECK(sink.events[0].position.z == 5.0f);
+	CHECK(sink.events[0].radius == 75.0f);
+	logic.fxEvents().setSink(nullptr);
 }

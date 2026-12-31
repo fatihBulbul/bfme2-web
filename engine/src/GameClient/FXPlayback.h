@@ -170,6 +170,7 @@ public:
 	void addProjectedShadow(const class Shadow &shadow);
 	// the map's Scorch objects (S-117) enter the same 500-entry buffer at map load
 	void addMapScorch(const Coord3D &pos, float radius, int type) { m_scorches.add(pos, radius, type); }
+	void removeScorches(const Coord3D &pos, float radius) { m_scorches.removeInRadius(pos, radius); } // BFME2 0x91EEC
 	void clearClientEffects();
 
 	// One client step: the frame advances, then the manager updates (RW 0x632431 / 0x449d48). The W3D emitter clock advances by
