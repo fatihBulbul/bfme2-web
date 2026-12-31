@@ -37,7 +37,7 @@ void fragment() {
 		discard;
 	}
 	float scene = texture(depth_tex, SCREEN_UV).r;
-	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, scene, 1.0);
+	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, scene), 1.0); // OpenGL: -1 .. 1 (fxshadergen.cpp softUniforms)
 	float scene_dist = -sv.z / sv.w;
 	float frag_dist = -VERTEX.z;
 	float behind = max(scene_dist - frag_dist, 0.0);

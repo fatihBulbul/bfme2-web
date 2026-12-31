@@ -83,6 +83,9 @@ void fragment() {
 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL) {
-		DIFFUSE_LIGHT += retail_output(v_shadow_color * mix(w3d_shadow.rgb, vec3(1.0), ATTENUATION));
+		vec3 lit = v_shadow_color * mix(w3d_shadow.rgb, vec3(1.0), ATTENUATION);
+		// the OpenGL renderer encodes the light sum before the blend (gles3 scene.glsl), so it takes the decoded value; the gamma value itself was
+		// encoded twice there and the browser's roads were too bright
+		DIFFUSE_LIGHT += OUTPUT_IS_SRGB ? shadow_to_linear(lit) : retail_output(lit);
 	}
 }

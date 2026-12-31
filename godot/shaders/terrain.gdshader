@@ -89,6 +89,7 @@ void fragment() {
 	float enabled = debug_mode == 0 ? w3d_shadow.w : 0.0;
 	EMISSION = ALBEDO - ground * ground_weight * enabled;
 	ALBEDO = vec3(ground_weight * enabled);
+	OBJECT_SHADOW_HAND_OVER
 }
 
 void light() {

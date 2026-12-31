@@ -168,10 +168,18 @@ def test_the_browser_bridge_opens_no_connection():
                 # what is put into the code: JSON or a number, nothing else
                 '_web_mp_js_eval("window.BFME2X(%s)" % url)', '_web_mp_js_eval("window.BFME2X(" + url + ")")',
                 '_web_mp_js_eval("window.BFME2X(%s)" % (JSON.stringify(a) + b))', '_web_mp_js_eval("window.BFME2X(%d, %s)" % [n, s])',
+                # nothing joined after the number, and no second argument of JSON.stringify (its indent goes into the code as it is)
+                '_web_mp_js_eval("window.BFME2X(%d)" % n + code)', '_web_mp_js_eval("window.BFME2X(%d)" % [n] + a[0])',
+                '_web_report("desync(%d)" % n + text)', '_web_mp_js_eval("window.BFME2X(%d)" % (n + 1))',
+                '_web_mp_js_eval("window.BFME2X(%d)" % int(n) + str(m))', '_web_mp_js_eval("window.BFME2X(%d)" % str(n))',
+                '_web_mp_js_eval("window.BFME2X(%d)" % int(n, base))', '_web_mp_js_eval("window.BFME2X(%d)" % "1")',
+                '_web_mp_js_eval("window.BFME2X(%s)" % JSON.stringify(a, "x"))', '_web_mp_js_eval("window.BFME2X(%s)" % JSON.stringify(a, indent))',
+                '_web_mp_js_eval("window.BFME2X(" + JSON.stringify([a], indent) + ")")',
                 '_web_report("fail(%s)" % message)', '_web_report("x(1);y(2)")', 'func _web_report(t):\n\tJavaScriptBridge.eval(t)'):
         assert net_guard.web_bridge_problems(bad), bad
     for good in ('_web_mp_js_eval("window.BFME2X(%s, %d)" % [JSON.stringify({"a": [1, "https://x"]}), int(n)])',
                  'JavaScriptBridge.eval("window.BFME2X(" + JSON.stringify(str(d.get("a", ""))) + ") : false")',
+                 '_web_mp_js_eval("window.BFME2X(%d)" % 12)', '_web_mp_js_eval("window.BFME2X(%d, %d)" % [n, self.count])',
                  '_web_mp_js_eval("window.BFME2X(%s)" % ("true" if a == "b" else "false"))'):
         assert net_guard.web_bridge_problems(good) == [], good
     # the wrappers are game.gd's own: another script may not name them, as a call or as a string

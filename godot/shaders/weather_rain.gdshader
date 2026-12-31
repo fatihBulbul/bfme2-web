@@ -104,7 +104,7 @@ void fragment() {
 	}
 	// soft where the drop meets the ground: the scene's depth behind the fragment
 	float scene = texture(depth_tex, SCREEN_UV).r;
-	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, scene, 1.0);
+	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, scene), 1.0); // OpenGL: -1 .. 1 (fxshadergen.cpp softUniforms)
 	float scene_dist = -sv.z / sv.w;
 	float frag_dist = -VERTEX.z;
 	a *= clamp((scene_dist - frag_dist) / (snow ? 12.0 : 25.0), 0.0, 1.0);

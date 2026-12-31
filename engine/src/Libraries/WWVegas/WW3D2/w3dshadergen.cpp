@@ -954,6 +954,7 @@ std::string Generate_W3D_Shader_Code(const W3DShaderKey &k, W3DSamplerPolicy sam
 		// The overlays remain above object shadows, as on terrain.gdshader.
 		line("\tEMISSION = ALBEDO - sel_ground * sel_keep * shadow_enabled;");
 		line("\tALBEDO = vec3(sel_keep * shadow_enabled);");
+		line("\tOBJECT_SHADOW_HAND_OVER"); // object_shadow.gdshaderinc: the shares as the OpenGL renderer takes them
 	}
 	line("}");
 	if (shadowReceiver)

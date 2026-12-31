@@ -464,25 +464,43 @@ def _split_operands(toks: list[tuple[str, str, int, int]]) -> list[list[tuple[st
         return [items]
     out, depth = [[]], 0
     for item in items[1:-1]:
+        if depth < 0:  # the opening [ closed before the last token: `% [n] + a[0]`
+            return [[]]
         depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(item[1], 0) if item[0] == "punct" else 0
         if item == ("punct", ",") and depth == 0:
             out.append([])
         else:
             out[-1].append(item)
-    return out if items[-1] == ("punct", "]") else [[]]
+    return out if items[-1] == ("punct", "]") and depth == 0 else [[]]
+
+
+def _is_call(operand: list[tuple[str, str]], head: list[tuple[str, str]]) -> bool:
+    """the operand is one head( ... ) call with one argument and nothing after it"""
+    if operand[:len(head) + 1] != [*head, ("punct", "(")]:
+        return False
+    depth, last = 0, len(operand) - 1
+    for k, (kind, value) in enumerate(operand):
+        if kind != "punct":
+            continue
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(value, 0)
+        if value == "," and depth == 1:  # JSON.stringify's second argument is an indent string that goes into the code as it is
+            return False
+        if depth == 0 and value in ")]}":
+            return value == ")" and k == last
+    return False
 
 
 def _is_json(operand: list[tuple[str, str]]) -> bool:
-    """the operand is one JSON.stringify( ... ) call and nothing after it"""
-    if operand[:4] != [("ident", "JSON"), ("punct", "."), ("ident", "stringify"), ("punct", "(")]:
-        return False
-    depth = 0
-    for k, (kind, value) in enumerate(operand):
-        if kind == "punct" and value in "()":
-            depth += 1 if value == "(" else -1
-            if depth == 0:
-                return k == len(operand) - 1
-    return False
+    return _is_call(operand, [("ident", "JSON"), ("punct", "."), ("ident", "stringify")])
+
+
+def _is_number(operand: list[tuple[str, str]]) -> bool:
+    """what a %d takes: an integer literal, a name or member chain, or one int( ... ) call; no operator after it that would join more code"""
+    if operand and all(kind == "punct" and value in "0123456789" for kind, value in operand):  # the lexer hands out a literal digit by digit
+        return True
+    if _is_call(operand, [("ident", "int")]):
+        return True
+    return len(operand) % 2 == 1 and all(item[0] == "ident" if k % 2 == 0 else item == ("punct", ".") for k, item in enumerate(operand))
 
 
 def _is_word_choice(operand: list[tuple[str, str]]) -> bool:
@@ -504,7 +522,7 @@ def _page_code_ok(arg: list[tuple[str, str, int, int]], first: re.Pattern) -> bo
     if rest[0][:2] == ("punct", "%"):
         places = re.findall(r"%[sd]", arg[0][1])
         operands = _split_operands(rest[1:])
-        return len(places) == len(operands) and all(o and (p == "%d" or _is_json(o) or _is_word_choice(o)) for p, o in zip(places, operands))
+        return len(places) == len(operands) and all(_is_number(o) if p == "%d" else (_is_json(o) or _is_word_choice(o)) for p, o in zip(places, operands))
     parts, depth = [[]], 0
     for kind, value, _, _ in rest:
         depth += {"(": 1, ")": -1}.get(value, 0) if kind == "punct" else 0

@@ -95,13 +95,15 @@ constexpr float kSoftMinDistance = 2.0f;
 constexpr float kSoftMaxDistance = 16.0f;
 constexpr float kSoftMeshDistance = 8.0f;
 
+// The depth texture holds 0 (far) .. 1 (near) in every renderer; the clip space z of the far plane is CLIP_SPACE_FAR: 0 in Vulkan / Metal / D3D12, -1 in
+// OpenGL (the browser's WebGL2). Taking d itself put the scene in front of every particle there: the fade was 0 and no soft particle was drawn (S-1440).
 std::string softUniforms()
 {
 	return "uniform sampler2D soft_depth : hint_depth_texture, filter_nearest, repeat_disable;\n"
 		   "varying float soft_dist;\n"
 		   "float soft_fade(vec2 suv, float frag_z, mat4 inv_proj, float dist) {\n"
 		   "\tfloat d = texture(soft_depth, suv).r;\n"
-		   "\tvec4 v = inv_proj * vec4(suv * 2.0 - 1.0, d, 1.0);\n"
+		   "\tvec4 v = inv_proj * vec4(suv * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, d), 1.0);\n"
 		   "\tfloat scene_z = -v.z / v.w;\n"
 		   "\treturn clamp((scene_z - frag_z) / dist, 0.0, 1.0);\n"
 		   "}\n";
@@ -144,7 +146,8 @@ std::string fragmentFor(const BlendSpec &b, const char *colorExpr, bool soft = f
 	case BlendSpec::TEST:
 		// ONE / ZERO with the reference test and depth writes: ALPHA is left unwritten so Godot draws it in the opaque pass with depth writes
 		f += "\tif (c.a < " + refExpr(b.alphaByte) + ") discard;\n\tvec3 g = clamp(c.rgb, 0.0, 1.0);\n"
-			 "\tALBEDO = mix(g / 12.92, pow((g + 0.055) / 1.055, vec3(2.4)), step(0.04045, g));\n";
+			 // the OpenGL renderer decodes ALBEDO itself (gles3 scene.glsl: albedo = srgb_to_linear(albedo)): the gamma value goes over as it is
+			 "\tALBEDO = OUTPUT_IS_SRGB ? g : mix(g / 12.92, pow((g + 0.055) / 1.055, vec3(2.4)), step(0.04045, g));\n";
 		break;
 	case BlendSpec::MUL:
 		f += fade ? fadeLine + "\tALBEDO = mix(vec3(1.0), c.rgb, soft);\n\tALPHA = 1.0;\n" : "\tALBEDO = c.rgb;\n\tALPHA = 1.0;\n"; // ZERO / SRCCOLOR = DESTCOLOR / ZERO

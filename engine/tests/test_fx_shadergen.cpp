@@ -15,6 +15,29 @@
 #include <sstream>
 #include <string>
 
+namespace
+{
+
+// The builders' text as recorded: the two forms the OpenGL renderer needs, each checked to be there exactly once, are put back to the recorded ones.
+// Forward+ computes the same with either: CLIP_SPACE_FAR is 0 and OUTPUT_IS_SRGB false there.
+std::string withoutOpenGlForms(std::string code, bool soft, bool alphaTest)
+{
+	const auto putBack = [&code](const std::string &form, const std::string &recorded, bool expected) {
+		const size_t at = code.find(form);
+		CHECK((at != std::string::npos) == expected);
+		if (at != std::string::npos)
+		{
+			code.replace(at, form.size(), recorded);
+			CHECK(code.find(form) == std::string::npos);
+		}
+	};
+	putBack("vec4(suv * 2.0 - 1.0, mix(CLIP_SPACE_FAR, 1.0, d), 1.0)", "vec4(suv * 2.0 - 1.0, d, 1.0)", soft);
+	putBack("ALBEDO = OUTPUT_IS_SRGB ? g : mix(", "ALBEDO = mix(", alphaTest);
+	return code;
+}
+
+} // namespace
+
 TEST_CASE("fx shader budget: every sprite, mesh and GPU particle variant fits and is byte-identical")
 {
 	std::map<std::string, std::pair<std::string, size_t>> golden;
@@ -50,11 +73,12 @@ TEST_CASE("fx shader budget: every sprite, mesh and GPU particle variant fits an
 				const std::string key = "sprite " + std::to_string(shader) + " " + std::to_string(ground) + " " + std::to_string(soft);
 				CAPTURE(key);
 				const std::string code = FXShaderGen::SpriteShader(shader, ground != 0, soft != 0);
-				const auto hash = Sha256::hash(code.data(), code.size());
+				const std::string pinned = withoutOpenGlForms(code, soft != 0 && !(shader == FXParticleSystem::PARTICLE_SHADER_ALPHA_TEST), shader == FXParticleSystem::PARTICLE_SHADER_ALPHA_TEST);
+				const auto hash = Sha256::hash(pinned.data(), pinned.size());
 				const auto it = golden.find(key);
 				REQUIRE(it != golden.end());
 				CHECK(HexBytes(hash.data(), hash.size()) == it->second.first);
-				CHECK(code.size() == it->second.second);
+				CHECK(pinned.size() == it->second.second);
 				const ShaderVaryings::Result count = ShaderVaryings::Count(code, key, [](const std::string &, std::string &) { return false; });
 				REQUIRE(count.ok);
 				const bool effectiveSoft = soft != 0 && shader != FXParticleSystem::PARTICLE_SHADER_ALPHA_TEST;
@@ -72,11 +96,12 @@ TEST_CASE("fx shader budget: every sprite, mesh and GPU particle variant fits an
 			const std::string key = "mesh " + std::to_string(shader) + " 0 " + std::to_string(soft);
 			CAPTURE(key);
 			const std::string code = FXShaderGen::MeshShader(shader, soft != 0);
-			const auto hash = Sha256::hash(code.data(), code.size());
+			const std::string pinned = withoutOpenGlForms(code, soft != 0 && !(shader == FXParticleSystem::PARTICLE_SHADER_ALPHA_TEST), shader == FXParticleSystem::PARTICLE_SHADER_ALPHA_TEST);
+			const auto hash = Sha256::hash(pinned.data(), pinned.size());
 			const auto it = golden.find(key);
 			REQUIRE(it != golden.end());
 			CHECK(HexBytes(hash.data(), hash.size()) == it->second.first);
-			CHECK(code.size() == it->second.second);
+			CHECK(pinned.size() == it->second.second);
 			const ShaderVaryings::Result count = ShaderVaryings::Count(code, key, [](const std::string &, std::string &) { return false; });
 			REQUIRE(count.ok);
 			const bool effectiveSoft = soft != 0 && shader != FXParticleSystem::PARTICLE_SHADER_ALPHA_TEST;
@@ -93,11 +118,12 @@ TEST_CASE("fx shader budget: every sprite, mesh and GPU particle variant fits an
 			const std::string key = "gpu " + std::to_string(shader) + " 0 " + std::to_string(soft);
 			CAPTURE(key);
 			const std::string code = FXShaderGen::GpuShader(shader, soft != 0);
-			const auto hash = Sha256::hash(code.data(), code.size());
+			const std::string pinned = withoutOpenGlForms(code, soft != 0, false);
+			const auto hash = Sha256::hash(pinned.data(), pinned.size());
 			const auto it = golden.find(key);
 			REQUIRE(it != golden.end());
 			CHECK(HexBytes(hash.data(), hash.size()) == it->second.first);
-			CHECK(code.size() == it->second.second);
+			CHECK(pinned.size() == it->second.second);
 			const ShaderVaryings::Result count = ShaderVaryings::Count(code, key, [](const std::string &, std::string &) { return false; });
 			REQUIRE(count.ok);
 			CHECK(count.used == 15 + 4 + (shader == FXParticleSystem::PARTICLE_SHADER_ALPHA ? 1 : 0) + (soft ? 1 : 0)); // vcol, uv0, uv1, lerp_t (+ fog_range, soft_dist)
